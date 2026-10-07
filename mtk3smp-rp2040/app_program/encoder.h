@@ -7,9 +7,10 @@ typedef struct
 {
     W left;
     W right;
-} ENCODER_COUNTS;
+} encoder_counts_t;
 
 ER encoder_init(void);
-void encoder_get_counts(ENCODER_COUNTS *counts);
+void encoder_get_counts(encoder_counts_t *p_counts);
+void encoder_reset_counts(void);
 
 #endif /* ENCODER_H */

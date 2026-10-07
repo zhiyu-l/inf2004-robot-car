@@ -1,19 +1,25 @@
 #include <sys/machine.h>
-#include "motor.h"
 #include <bsp/libbsp.h>
 #include <tm/tmonitor.h>
 
-#define MOTOR_M1_A_PIN    (8U)
-#define MOTOR_M1_B_PIN    (9U)
-#define MOTOR_M2_A_PIN    (10U)
-#define MOTOR_M2_B_PIN    (11U)
+#include "motor.h"
 
-#define MOTOR_PWM_TOP     (6249U)
-#define MOTOR_PWM_DIV     (1U << 4)
+#define MOTOR_M1_A_PIN              (8U)
+#define MOTOR_M1_B_PIN              (9U)
+#define MOTOR_M2_A_PIN              (10U)
+#define MOTOR_M2_B_PIN              (11U)
 
-static BOOL motor_ready = FALSE;
+#define MOTOR_PWM_TOP               (6249U)
+#define MOTOR_PWM_DIV               (1U << 4)
 
-static const UINT motor_pins[] =
+#define MOTOR_PIN_COUNT             (4U)
+#define MOTOR_RESET_WAIT_LIMIT      (100U)
+#define MOTOR_DUTY_MAX_PERCENT      (100)
+#define MOTOR_PWM_LEVEL_MAX         (MOTOR_PWM_TOP + 1U)
+
+static BOOL g_motor_ready = FALSE;
+
+static const UINT g_motor_pins[MOTOR_PIN_COUNT] =
 {
     MOTOR_M1_A_PIN,
     MOTOR_M1_B_PIN,
@@ -23,24 +29,35 @@ static const UINT motor_pins[] =
 
 static void motor_configure_slice(UW slice_base)
 {
-    /* Disable before changing the counter configuration. */
     out_w(slice_base + PWM_CHx_CSR, 0U);
-
     out_w(slice_base + PWM_CHx_DIV, MOTOR_PWM_DIV);
     out_w(slice_base + PWM_CHx_CTR, 0U);
     out_w(slice_base + PWM_CHx_CC, 0U);
     out_w(slice_base + PWM_CHx_TOP, MOTOR_PWM_TOP);
 }
 
-static void motor_print_pwm(UINT motor, UW slice_base)
+static UW motor_calculate_pwm_level(INT duty_percent)
+{
+    UW level;
+
+    level = (MOTOR_PWM_LEVEL_MAX * (UW)duty_percent) / (UW)MOTOR_DUTY_MAX_PERCENT;
+
+    if (level > MOTOR_PWM_LEVEL_MAX)
+    {
+        level = MOTOR_PWM_LEVEL_MAX;
+    }
+
+    return level;
+}
+
+static void motor_print_pwm_status(UINT motor, UW slice_base)
 {
     UINT pin_a;
     UINT pin_b;
     UW counter_before;
     UW counter_after;
 
-    pin_a = (motor == MOTOR_1) ?
-            MOTOR_M1_A_PIN : MOTOR_M2_A_PIN;
+    pin_a = (motor == MOTOR_1) ? MOTOR_M1_A_PIN : MOTOR_M2_A_PIN;
     pin_b = pin_a + 1U;
 
     counter_before = in_w(slice_base + PWM_CHx_CTR);
@@ -73,12 +90,11 @@ ER motor_init(void)
     UINT attempt;
     ER error;
 
-    motor_ready = FALSE;
+    g_motor_ready = FALSE;
 
-    /* Preload all GPIO output latches low. */
-    for (index = 0U; index < 4U; index++)
+    for (index = 0U; index < MOTOR_PIN_COUNT; index++)
     {
-        error = gpio_set_val(motor_pins[index], 0U);
+        error = gpio_set_val(g_motor_pins[index], 0U);
 
         if (error != E_OK)
         {
@@ -86,10 +102,9 @@ ER motor_init(void)
         }
     }
 
-    /* Keep motor inputs low while preparing PWM. */
-    for (index = 0U; index < 4U; index++)
+    for (index = 0U; index < MOTOR_PIN_COUNT; index++)
     {
-        error = gpio_set_pin(motor_pins[index], GPIO_MODE_OUT);
+        error = gpio_set_pin(g_motor_pins[index], GPIO_MODE_OUT);
 
         if (error != E_OK)
         {
@@ -103,11 +118,9 @@ ER motor_init(void)
         (UINT)in_w(RESETS_RESET_DONE)
     );
 
-    /* Release only PWM from reset. */
     clr_w(RESETS_RESET, RESETS_RESET_PWM);
 
-    /* Wait up to approximately 100 ms for PWM to become ready. */
-    for (attempt = 0U; attempt < 100U; attempt++)
+    for (attempt = 0U; attempt < MOTOR_RESET_WAIT_LIMIT; attempt++)
     {
         if ((in_w(RESETS_RESET_DONE) & RESETS_RESET_PWM) != 0U)
         {
@@ -132,10 +145,9 @@ ER motor_init(void)
     motor_configure_slice(PWM_CH4_BASE);
     motor_configure_slice(PWM_CH5_BASE);
 
-    /* Select PWM only after both channels are configured to zero. */
-    for (index = 0U; index < 4U; index++)
+    for (index = 0U; index < MOTOR_PIN_COUNT; index++)
     {
-        error = pwm_set_pin(motor_pins[index]);
+        error = pwm_set_pin(g_motor_pins[index]);
 
         if (error != E_OK)
         {
@@ -146,18 +158,17 @@ ER motor_init(void)
     out_w(PWM_CH4_BASE + PWM_CHx_CSR, PWM_CH_CSR_EN);
     out_w(PWM_CH5_BASE + PWM_CHx_CSR, PWM_CH_CSR_EN);
 
-    motor_ready = TRUE;
+    g_motor_ready = TRUE;
 
     tm_printf((UB *)"[pwm] initial configuration\n");
-    motor_print_pwm(MOTOR_1, PWM_CH4_BASE);
-    motor_print_pwm(MOTOR_2, PWM_CH5_BASE);
+    motor_print_pwm_status(MOTOR_1, PWM_CH4_BASE);
+    motor_print_pwm_status(MOTOR_2, PWM_CH5_BASE);
 
     return E_OK;
 }
 
 ER motor_stop_all(void)
 {
-    /* Command zero duty on both channels of both slices. */
     out_w(PWM_CH4_BASE + PWM_CHx_CC, 0U);
     out_w(PWM_CH5_BASE + PWM_CHx_CC, 0U);
 
@@ -169,65 +180,54 @@ ER motor_set_duty(UINT motor, INT duty_percent)
     UW slice_base;
     UW level;
     UW compare_value;
+    INT commanded_duty;
+    INT actual_duty;
 
-    if (motor_ready == FALSE)
+    if (g_motor_ready == FALSE)
     {
         return E_OBJ;
     }
 
-    if ((duty_percent < -100) || (duty_percent > 100))
+    if ((duty_percent < -MOTOR_DUTY_MAX_PERCENT) ||
+        (duty_percent > MOTOR_DUTY_MAX_PERCENT))
     {
         return E_PAR;
     }
+
+    commanded_duty = -duty_percent;
 
     switch (motor)
     {
     case MOTOR_1:
         slice_base = PWM_CH4_BASE;
+        actual_duty = commanded_duty;
         break;
 
     case MOTOR_2:
         slice_base = PWM_CH5_BASE;
+        actual_duty = -commanded_duty;
         break;
 
     default:
         return E_PAR;
     }
 
-    /*
-     * Invert the electrical direction to match the observed wiring:
-     * positive API duty means forward; negative means backward.
-     */
-    duty_percent = -duty_percent;
-
-    if (duty_percent >= 0)
+    if (actual_duty >= 0)
     {
-        level = ((MOTOR_PWM_TOP + 1U) *
-                 (UW)duty_percent) / 100U;
-
-        /* Channel A active; channel B low. */
+        level = motor_calculate_pwm_level(actual_duty);
         compare_value = level;
     }
     else
     {
-        level = ((MOTOR_PWM_TOP + 1U) *
-                 (UW)(-duty_percent)) / 100U;
-
-        /* Channel B active; channel A low. */
-        compare_value = level << 16;
+        level = motor_calculate_pwm_level(-actual_duty);
+        compare_value = (level << 16);
     }
 
-    /*
-     * Retain the diagnostic per-command configuration for now.
-     * Only the motor task should own these slices.
-     */
     motor_configure_slice(slice_base);
-
-    /* Load the requested duty before enabling the counter. */
     out_w(slice_base + PWM_CHx_CC, compare_value);
     out_w(slice_base + PWM_CHx_CSR, PWM_CH_CSR_EN);
 
-    motor_print_pwm(motor, slice_base);
+    motor_print_pwm_status(motor, slice_base);
 
     return E_OK;
 }

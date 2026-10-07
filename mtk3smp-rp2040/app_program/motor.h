@@ -3,11 +3,8 @@
 
 #include <tk/tkernel.h>
 
-#define MOTOR_1    (1U)
-#define MOTOR_2    (2U)
-
-ER motor_init(void);
-ER motor_stop_all(void);
+#define MOTOR_1                     (1U)
+#define MOTOR_2                     (2U)
 
 /*
  * duty_percent: -100 to 100.
@@ -16,6 +13,8 @@ ER motor_stop_all(void);
  *
  * Call from one owning task only.
  */
+ER motor_init(void);
+ER motor_stop_all(void);
 ER motor_set_duty(UINT motor, INT duty_percent);
 
 #endif /* MOTOR_H */
