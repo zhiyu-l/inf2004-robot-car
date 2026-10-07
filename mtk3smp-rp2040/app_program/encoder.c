@@ -5,83 +5,80 @@
 
 #include "encoder.h"
 
-#define ENC_LEFT_A_PIN     (2U)
-#define ENC_LEFT_B_PIN     (3U)
-#define ENC_RIGHT_A_PIN    (4U)
-#define ENC_RIGHT_B_PIN    (5U)
+#define ENC_LEFT_A_PIN          (2U)
+#define ENC_LEFT_B_PIN          (3U)
+#define ENC_RIGHT_A_PIN         (4U)
+#define ENC_RIGHT_B_PIN         (5U)
 
-#define ENC_IRQ_NUMBER     (13U)
-#define ENC_IRQ_PRIORITY   (2)
+#define ENC_IRQ_NUMBER          (13U)
+#define ENC_IRQ_PRIORITY        (2)
 
-/* RP2040 GPIO interrupt registers for GPIO0 through GPIO7. */
-#define ENC_INTR0          (IO_BANK0_BASE + 0x0F0U)
-#define ENC_PROC0_INTE0    (IO_BANK0_BASE + 0x100U)
-#define ENC_PROC0_INTS0    (IO_BANK0_BASE + 0x120U)
-#define ENC_PROC1_INTE0    (IO_BANK0_BASE + 0x130U)
-#define ENC_PROC1_INTS0    (IO_BANK0_BASE + 0x150U)
+#define ENC_INTR0               (IO_BANK0_BASE + 0x0F0U)
+#define ENC_PROC0_INTE0         (IO_BANK0_BASE + 0x100U)
+#define ENC_PROC0_INTS0         (IO_BANK0_BASE + 0x120U)
+#define ENC_PROC1_INTE0         (IO_BANK0_BASE + 0x130U)
+#define ENC_PROC1_INTS0         (IO_BANK0_BASE + 0x150U)
 
-/* SIO CPUID: 0 for hardware core 0, 1 for hardware core 1. */
-#define ENC_CPUID          (0xD0000000U)
+#define ENC_CPUID               (0xD0000000U)
 
-/* Each GPIO has four interrupt bits; rising edge is bit 3. */
-#define ENC_RISE_BIT(pin)  (1U << ((4U * (pin)) + 3U))
+#define ENC_INT_RISE_BIT(pin)   (1U << ((4U * (pin)) + 3U))
 
-#define ENC_LEFT_RISE      ENC_RISE_BIT(ENC_LEFT_A_PIN)
-#define ENC_RIGHT_RISE     ENC_RISE_BIT(ENC_RIGHT_A_PIN)
-#define ENC_EDGE_MASK      (ENC_LEFT_RISE | ENC_RIGHT_RISE)
+#define ENC_LEFT_RISE           ENC_INT_RISE_BIT(ENC_LEFT_A_PIN)
+#define ENC_RIGHT_RISE          ENC_INT_RISE_BIT(ENC_RIGHT_A_PIN)
+#define ENC_EDGE_MASK           (ENC_LEFT_RISE | ENC_RIGHT_RISE)
 
-static volatile W left_count = 0;
-static volatile W right_count = 0;
+#define ENC_COUNT_MAX           (2147483647L)
+#define ENC_COUNT_MIN           (-2147483647L - 1L)
 
-static UW encoder_ints_reg;
-static BOOL encoder_ready = FALSE;
+static volatile W g_encoder_left_count = 0;
+static volatile W g_encoder_right_count = 0;
 
-/* Keep signed counters within range without signed overflow. */
-static W encoder_next_count(W value, BOOL positive)
+static UW g_encoder_ints_reg = 0U;
+static BOOL g_encoder_ready = FALSE;
+
+static W encoder_next_count(W current_value, BOOL positive_direction)
 {
-    if (positive)
+    if (positive_direction != FALSE)
     {
-        return (value == 2147483647L) ?
-               (-2147483647L - 1L) : value + 1;
+        return (current_value == ENC_COUNT_MAX) ?
+               ENC_COUNT_MIN : (current_value + 1);
     }
 
-    return (value == (-2147483647L - 1L)) ?
-           2147483647L : value - 1;
+    return (current_value == ENC_COUNT_MIN) ?
+           ENC_COUNT_MAX : (current_value - 1);
 }
 
 static void encoder_inthdr(UINT intno)
 {
-    UW pending;
-    UW inputs;
+    UW pending_edges;
+    UW gpio_inputs;
 
     (void)intno;
 
-    pending = in_w(encoder_ints_reg) & ENC_EDGE_MASK;
+    pending_edges = in_w(g_encoder_ints_reg) & ENC_EDGE_MASK;
 
-    if (pending == 0U)
+    if (pending_edges == 0U)
     {
         return;
     }
 
-    /* Acknowledge only our rising edges: write-one-to-clear. */
-    out_w(ENC_INTR0, pending);
+    out_w(ENC_INTR0, pending_edges);
 
-    /* Sample both B channels from one GPIO input register read. */
-    inputs = in_w(GPIO_IN);
+    gpio_inputs = in_w(GPIO_IN);
 
-    if ((pending & ENC_LEFT_RISE) != 0U)
+    if ((pending_edges & ENC_LEFT_RISE) != 0U)
     {
-        left_count = encoder_next_count(
-            left_count,
-            (inputs & (1U << ENC_LEFT_B_PIN)) != 0U
+        g_encoder_left_count = encoder_next_count(
+            g_encoder_left_count,
+            (gpio_inputs & (1U << ENC_LEFT_B_PIN)) != 0U
         );
     }
 
-    if ((pending & ENC_RIGHT_RISE) != 0U)
+    if ((pending_edges & ENC_RIGHT_RISE) != 0U)
     {
-        right_count = encoder_next_count(
-            right_count,
-            (inputs & (1U << ENC_RIGHT_B_PIN)) != 0U
+        g_encoder_right_count = encoder_next_count(
+            g_encoder_right_count,
+            (gpio_inputs & (1U << ENC_RIGHT_B_PIN)) != 0U
         );
     }
 }
@@ -93,7 +90,7 @@ ER encoder_init(void)
         .inthdr = encoder_inthdr
     };
 
-    const UINT pins[] = {
+    const UINT encoder_pins[] = {
         ENC_LEFT_A_PIN,
         ENC_LEFT_B_PIN,
         ENC_RIGHT_A_PIN,
@@ -101,39 +98,35 @@ ER encoder_init(void)
     };
 
     UINT index;
-    UW core;
+    UW core_id;
     UW inte_reg;
     ER error;
 
-    if (encoder_ready)
+    if (g_encoder_ready != FALSE)
     {
         return E_OBJ;
     }
 
-    core = in_w(ENC_CPUID) & 1U;
+    core_id = in_w(ENC_CPUID) & 1U;
 
-    if (core == 0U)
+    if (core_id == 0U)
     {
         inte_reg = ENC_PROC0_INTE0;
-        encoder_ints_reg = ENC_PROC0_INTS0;
+        g_encoder_ints_reg = ENC_PROC0_INTS0;
     }
     else
     {
         inte_reg = ENC_PROC1_INTE0;
-        encoder_ints_reg = ENC_PROC1_INTS0;
+        g_encoder_ints_reg = ENC_PROC1_INTS0;
     }
 
-    /*
-     * This test owns IO_IRQ_BANK0 on this core.
-     * No other GPIO interrupt handler may share it yet.
-     */
     DisableInt(ENC_IRQ_NUMBER);
 
     clr_w(inte_reg, ENC_EDGE_MASK);
 
     for (index = 0U; index < 4U; index++)
     {
-        error = gpio_set_pin(pins[index], GPIO_MODE_IN);
+        error = gpio_set_pin(encoder_pins[index], GPIO_MODE_IN);
 
         if (error != E_OK)
         {
@@ -148,32 +141,46 @@ ER encoder_init(void)
         return error;
     }
 
-    left_count = 0;
-    right_count = 0;
+    g_encoder_left_count = 0;
+    g_encoder_right_count = 0;
 
-    /* Clear stale peripheral edges and NVIC pending state. */
     out_w(ENC_INTR0, ENC_EDGE_MASK);
     ClearInt(ENC_IRQ_NUMBER);
 
     set_w(inte_reg, ENC_EDGE_MASK);
     EnableInt(ENC_IRQ_NUMBER, ENC_IRQ_PRIORITY);
 
-    encoder_ready = TRUE;
+    g_encoder_ready = TRUE;
+
     return E_OK;
 }
 
-void encoder_get_counts(ENCODER_COUNTS *counts)
+void encoder_get_counts(encoder_counts_t *p_counts)
 {
-    /*
-     * Caller must run on the same pinned core as encoder_init().
-     * Disabling that core's IRQ makes the two-count snapshot coherent.
-     */
+    if (p_counts == NULL)
+    {
+        return;
+    }
+
     DisableInt(ENC_IRQ_NUMBER);
 
-    counts->left = left_count;
-    counts->right = right_count;
+    p_counts->left = g_encoder_left_count;
+    p_counts->right = g_encoder_right_count;
 
-    if (encoder_ready)
+    if (g_encoder_ready != FALSE)
+    {
+        EnableInt(ENC_IRQ_NUMBER, ENC_IRQ_PRIORITY);
+    }
+}
+
+void encoder_reset_counts(void)
+{
+    DisableInt(ENC_IRQ_NUMBER);
+
+    g_encoder_left_count = 0;
+    g_encoder_right_count = 0;
+
+    if (g_encoder_ready != FALSE)
     {
         EnableInt(ENC_IRQ_NUMBER, ENC_IRQ_PRIORITY);
     }

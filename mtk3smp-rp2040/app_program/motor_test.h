@@ -5,4 +5,4 @@
 
 void motor_test_task(INT start_code, void *p_context);
 
-#endif
+#endif /* MOTOR_TEST_H */
