@@ -1,4 +1,5 @@
 #include <sys/machine.h>
+#include <tk/tkernel.h>
 #include <bsp/libbsp.h>
 #include <tm/tmonitor.h>
 

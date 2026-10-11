@@ -48,6 +48,8 @@
 #include "usb_console_compat.h"
 #include "demo_tasks.h"
 #include "motor_test.h"
+#include "servo_test.h"
+#include "obstacle_sim_test.h"
 
 #if TM_WIFI_CYW43
 /* Plain C types on purpose - see the note in cyw43_utk.h. */
@@ -465,6 +467,20 @@ LOCAL T_CTSK ctsk_motor_test = {
     .tskatr = TA_HLNG | TA_RNG3,
 };
 
+LOCAL T_CTSK ctsk_servo_test = {
+	.itskpri = 9,
+	.stksz = STACK_SZ,
+	.task = servo_test_task,
+	.tskatr = TA_HLNG | TA_RNG3,
+};
+
+LOCAL T_CTSK ctsk_obstacle_sim_test = {
+	.itskpri = 8,
+	.stksz = STACK_SZ,
+	.task = obstacle_sim_test_task,
+	.tskatr = TA_HLNG | TA_RNG3,
+};
+
 LOCAL T_CMPF cmpf = {
 	.mpfatr		= TA_TFIFO | TA_RNG3,
 	.mpfcnt		= N_RECORDS,
@@ -527,22 +543,10 @@ EXPORT INT usermain(void)
 #if TM_WIFI_CYW43
 	tid = tk_cre_tsk(&ctsk_wifi);     if(made("tsk(wifi)",     tid)) tk_sta_tsk(tid, 0);
 #endif
+	tid = tk_cre_tsk(&ctsk_servo_test); if(made("tsk(servo_test)", tid)) tk_sta_tsk(tid, 0);
+	tid = tk_cre_tsk(&ctsk_obstacle_sim_test); if(made("tsk(obstacle_sim_test)", tid)) tk_sta_tsk(tid, 0);
 
-	tid = tk_cre_tsk(&ctsk_motor_test);
-
-	if (!made("tsk(motor_test)", tid))
-	{
-		return 1;
-	}
-
-	error = tk_sta_tsk(tid, 0);
-
-	if (E_OK != error)
-	{
-		tm_printf((UB *)"[init] motor_test start failed, er=%d\n",
-				error);
-		return 1;
-	}
+	/* Motor calibration is disabled while the stationary sensor test is run. */
 
 	/* The initial task has nothing left to do.  It must not return: on
 	   return the kernel shuts the system down. */

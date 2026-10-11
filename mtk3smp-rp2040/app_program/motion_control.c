@@ -89,7 +89,7 @@ static int32_t motion_abs32(int32_t value)
 
 static void motion_refresh_encoder_counts(void)
 {
-    ENCODER_COUNTS counts;
+    encoder_counts_t counts;
 
     encoder_get_counts(&counts);
 
