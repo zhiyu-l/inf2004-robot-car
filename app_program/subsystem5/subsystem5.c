@@ -4,6 +4,15 @@
 #include "drv_ultrasonic.h"
 #include "obstacle_scan.h"
 
+#define S5_SAMPLE_COUNT       (5U)
+#define S5_MIN_VALID_SAMPLES  (3U)
+#define S5_SAMPLE_GAP_MS      (70U)
+
+typedef struct
+{
+	uint16_t distance_cm_x10 : 12;
+} s5_sample_value_t;
+
 static void print_distance(uint16_t distance_cm_x10)
 {
 	tm_printf((UB *)"%u.%u", (UINT)(distance_cm_x10 / 10U),
@@ -22,18 +31,53 @@ static const char *status_name(s5_ultrasonic_status_t status)
 	}
 }
 
-static s5_ultrasonic_status_t scan_position(
+static s5_ultrasonic_status_t scan_position_filtered(
 	UINT pulse_us,
 	s5_ultrasonic_reading_t *reading
 )
 {
+	s5_sample_value_t samples[S5_SAMPLE_COUNT];
+	s5_ultrasonic_reading_t sample;
+	s5_ultrasonic_status_t status;
+	s5_ultrasonic_status_t last_status;
+	UINT sample_count;
+	UINT i;
+	UINT j;
+	s5_sample_value_t temporary;
 	ER servo_error;
 
 	servo_error = s5_servo_set_pulse_us(pulse_us);
 	if (servo_error != E_OK) return S5_ULTRASONIC_INVALID;
 
 	tk_dly_tsk(300);
-	return s5_ultrasonic_read(reading);
+	sample_count = 0U;
+	last_status = S5_ULTRASONIC_TIMEOUT;
+
+	for (i = 0U; i < S5_SAMPLE_COUNT; i++) {
+		status = s5_ultrasonic_read(&sample);
+		last_status = status;
+		if (status == S5_ULTRASONIC_OK && sample.valid != 0U) {
+			samples[sample_count].distance_cm_x10 = sample.distance_cm_x10;
+			sample_count++;
+		}
+		tk_dly_tsk(S5_SAMPLE_GAP_MS);
+	}
+
+	if (sample_count < S5_MIN_VALID_SAMPLES) return last_status;
+
+	for (i = 0U; i < sample_count; i++) {
+		for (j = i + 1U; j < sample_count; j++) {
+			if (samples[j].distance_cm_x10 < samples[i].distance_cm_x10) {
+				temporary = samples[i];
+				samples[i] = samples[j];
+				samples[j] = temporary;
+			}
+		}
+	}
+
+	reading->distance_cm_x10 = samples[sample_count / 2U].distance_cm_x10;
+	reading->valid = 1U;
+	return S5_ULTRASONIC_OK;
 }
 
 static void print_profile(const s5_obstacle_profile_t *profile)
@@ -85,9 +129,9 @@ static void subsystem5_task(INT stacd, void *exinf)
 
 	while (1) {
 		tm_printf((UB *)"\n[scan] starting left / centre / right\n");
-		left_status = scan_position(1300U, &left);
-		centre_status = scan_position(1500U, &centre);
-		right_status = scan_position(1700U, &right);
+		left_status = scan_position_filtered(1300U, &left);
+		centre_status = scan_position_filtered(1500U, &centre);
+		right_status = scan_position_filtered(1700U, &right);
 
 		if (left_status != S5_ULTRASONIC_OK ||
 			centre_status != S5_ULTRASONIC_OK ||
