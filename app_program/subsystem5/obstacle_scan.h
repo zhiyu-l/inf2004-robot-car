@@ -19,20 +19,43 @@ typedef enum
 
 typedef struct
 {
+    /* Signed tenths of a degree; negative is left, positive is right. */
+    int16_t angle_deg_x10;
+    uint16_t distance_cm_x10;
+    uint8_t valid;
+} s5_scan_sample_t;
+
+typedef struct
+{
     uint16_t left_distance_cm_x10 : 12;
     uint16_t centre_distance_cm_x10 : 12;
     uint16_t right_distance_cm_x10 : 12;
-    uint16_t recommended_direction : 2;
+    /* Candidate is a relative preference; clearance is not inferred here. */
+    uint16_t candidate_direction : 2;
     uint16_t obstacle_detected : 1;
     uint16_t safe_to_bypass : 1;
+    uint16_t clearance_valid : 1;
     uint16_t valid : 1;
     uint16_t reserved : 1;
+    /* Location is the nearest return; width is only the sampled hit span. */
+    int16_t obstacle_lateral_cm_x10;
+    uint16_t obstacle_forward_cm_x10;
+    uint16_t obstacle_width_sampled_cm_x10;
+    uint8_t geometry_valid;
+    uint8_t width_valid;
 } s5_obstacle_profile_t;
 
 s5_profile_status_t s5_profile_from_readings(
     uint16_t left_distance_cm_x10,
     uint16_t centre_distance_cm_x10,
     uint16_t right_distance_cm_x10,
+    s5_obstacle_profile_t *profile
+);
+
+/* Adds geometry to a valid coarse profile; accepts 1..17 monotonic samples. */
+s5_profile_status_t s5_profile_geometry_from_scan(
+    const s5_scan_sample_t *samples,
+    uint8_t sample_count,
     s5_obstacle_profile_t *profile
 );
 

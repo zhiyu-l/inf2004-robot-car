@@ -127,6 +127,9 @@ EXPORT INT usermain(void)
 	/* Test build (make TEST=1): run every subsystem's tests in turn,
 	   here in the initial task, while the system is running.  Tests may
 	   call tk_dly_tsk() to let the other tasks work for a while. */
+        /* Give USB CDC time to enumerate so the initial test report is not
+           lost before the serial monitor connects. */
+        tk_dly_tsk(2000);
 	tm_printf((UB*)"[TEST] === test run start ===\n");
 	subsystem1_test();
 	subsystem2_test();

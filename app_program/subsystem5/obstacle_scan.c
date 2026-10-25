@@ -4,14 +4,82 @@
 #include "obstacle_scan.h"
 
 #define S5_DETECT_DISTANCE_X10    (300U)
-#define S5_MIN_CLEARANCE_X10      (250U)
+#define S5_MIN_SIDE_RANGE_X10     (250U)
 #define S5_MIN_VALID_DISTANCE_X10 (20U)
 #define S5_MAX_VALID_DISTANCE_X10 (4000U)
+#define S5_MAX_SCAN_SAMPLES       (17U)
+
+static const uint16_t s5_sin_deg_q1000[13] = {
+    0U, 87U, 174U, 259U, 342U, 423U, 500U,
+    574U, 643U, 707U, 766U, 819U, 866U
+};
+
+static const uint16_t s5_cos_deg_q1000[13] = {
+    1000U, 996U, 985U, 966U, 940U, 906U, 866U,
+    819U, 766U, 707U, 643U, 574U, 500U
+};
 
 static bool s5_distance_valid(uint16_t distance_cm_x10)
 {
     return distance_cm_x10 >= S5_MIN_VALID_DISTANCE_X10 &&
            distance_cm_x10 <= S5_MAX_VALID_DISTANCE_X10;
+}
+
+static bool s5_scan_lateral_cm_x10(
+    const s5_scan_sample_t *sample,
+    int16_t *lateral_cm_x10
+)
+{
+    uint16_t angle_abs_x10;
+    uint16_t index;
+    uint16_t remainder;
+    uint16_t sin_q1000;
+    int32_t lateral;
+
+    if (sample == 0 || lateral_cm_x10 == 0 ||
+        sample->angle_deg_x10 < -600 || sample->angle_deg_x10 > 600) {
+        return false;
+    }
+
+    angle_abs_x10 = (uint16_t)(sample->angle_deg_x10 < 0
+        ? -sample->angle_deg_x10 : sample->angle_deg_x10);
+    index = (uint16_t)(angle_abs_x10 / 50U);
+    remainder = (uint16_t)(angle_abs_x10 % 50U);
+    if (index >= 12U && remainder != 0U) return false;
+    if (index >= 12U) {
+        sin_q1000 = s5_sin_deg_q1000[12];
+    } else {
+        sin_q1000 = (uint16_t)(s5_sin_deg_q1000[index] +
+            ((uint32_t)(s5_sin_deg_q1000[index + 1U] -
+                s5_sin_deg_q1000[index]) * remainder) / 50U);
+    }
+
+    lateral = ((int32_t)sample->distance_cm_x10 * sin_q1000) / 1000;
+    if (sample->angle_deg_x10 < 0) lateral = -lateral;
+    *lateral_cm_x10 = (int16_t)lateral;
+    return true;
+}
+
+static uint16_t s5_scan_forward_cm_x10(const s5_scan_sample_t *sample)
+{
+    uint16_t angle_abs_x10;
+    uint16_t index;
+    uint16_t remainder;
+    uint16_t cos_q1000;
+
+    angle_abs_x10 = (uint16_t)(sample->angle_deg_x10 < 0
+        ? -sample->angle_deg_x10 : sample->angle_deg_x10);
+    index = (uint16_t)(angle_abs_x10 / 50U);
+    remainder = (uint16_t)(angle_abs_x10 % 50U);
+    if (index >= 12U) {
+        cos_q1000 = s5_cos_deg_q1000[12];
+    } else {
+        cos_q1000 = (uint16_t)(s5_cos_deg_q1000[index] -
+            ((uint32_t)(s5_cos_deg_q1000[index] -
+                s5_cos_deg_q1000[index + 1U]) * remainder) / 50U);
+    }
+
+    return (uint16_t)(((uint32_t)sample->distance_cm_x10 * cos_q1000) / 1000U);
 }
 
 s5_profile_status_t s5_profile_from_readings(
@@ -21,41 +89,160 @@ s5_profile_status_t s5_profile_from_readings(
     s5_obstacle_profile_t *profile
 )
 {
-    if (profile == 0 ||
-        !s5_distance_valid(left_distance_cm_x10) ||
+    if (profile == 0) return S5_PROFILE_INVALID;
+
+    profile->valid = 0U;
+    profile->left_distance_cm_x10 = 0U;
+    profile->centre_distance_cm_x10 = 0U;
+    profile->right_distance_cm_x10 = 0U;
+    profile->obstacle_detected = 0U;
+    profile->candidate_direction = S5_DIRECTION_NONE;
+    profile->clearance_valid = 0U;
+    profile->safe_to_bypass = 0U;
+    profile->obstacle_lateral_cm_x10 = 0;
+    profile->obstacle_forward_cm_x10 = 0U;
+    profile->obstacle_width_sampled_cm_x10 = 0U;
+    profile->geometry_valid = 0U;
+    profile->width_valid = 0U;
+
+    if (!s5_distance_valid(left_distance_cm_x10) ||
         !s5_distance_valid(centre_distance_cm_x10) ||
-        !s5_distance_valid(right_distance_cm_x10))
-    {
+        !s5_distance_valid(right_distance_cm_x10)) {
         return S5_PROFILE_INVALID;
     }
 
     profile->left_distance_cm_x10 = left_distance_cm_x10;
     profile->centre_distance_cm_x10 = centre_distance_cm_x10;
     profile->right_distance_cm_x10 = right_distance_cm_x10;
-    profile->recommended_direction = S5_DIRECTION_NONE;
+    profile->candidate_direction = S5_DIRECTION_NONE;
     profile->obstacle_detected = centre_distance_cm_x10 < S5_DETECT_DISTANCE_X10;
+    profile->clearance_valid = 0U;
     profile->safe_to_bypass = 0U;
     profile->valid = 1U;
 
     if (!profile->obstacle_detected) return S5_PROFILE_OK;
 
-    if (left_distance_cm_x10 < S5_MIN_CLEARANCE_X10 &&
-        right_distance_cm_x10 < S5_MIN_CLEARANCE_X10)
+    if (left_distance_cm_x10 < S5_MIN_SIDE_RANGE_X10 &&
+        right_distance_cm_x10 < S5_MIN_SIDE_RANGE_X10)
     {
         return S5_PROFILE_OK;
     }
 
     if (left_distance_cm_x10 >= right_distance_cm_x10 &&
-        left_distance_cm_x10 >= S5_MIN_CLEARANCE_X10)
+        left_distance_cm_x10 >= S5_MIN_SIDE_RANGE_X10)
     {
-        profile->recommended_direction = S5_DIRECTION_LEFT;
-        profile->safe_to_bypass = 1U;
+        profile->candidate_direction = S5_DIRECTION_LEFT;
     }
-    else if (right_distance_cm_x10 >= S5_MIN_CLEARANCE_X10)
+    else if (right_distance_cm_x10 >= S5_MIN_SIDE_RANGE_X10)
     {
-        profile->recommended_direction = S5_DIRECTION_RIGHT;
-        profile->safe_to_bypass = 1U;
+        profile->candidate_direction = S5_DIRECTION_RIGHT;
     }
 
+    return S5_PROFILE_OK;
+}
+
+s5_profile_status_t s5_profile_geometry_from_scan(
+    const s5_scan_sample_t *samples,
+    uint8_t sample_count,
+    s5_obstacle_profile_t *profile
+)
+{
+    uint8_t nearest;
+    uint8_t first;
+    uint8_t last;
+    uint8_t i;
+    uint8_t hit_count;
+    int8_t angle_direction;
+    int16_t angle_delta;
+    int16_t lateral;
+    int16_t min_lateral;
+    int16_t max_lateral;
+
+    if (profile == 0) return S5_PROFILE_INVALID;
+
+    if (profile->valid == 0U) return S5_PROFILE_INVALID;
+
+    profile->geometry_valid = 0U;
+    profile->width_valid = 0U;
+    profile->obstacle_lateral_cm_x10 = 0;
+    profile->obstacle_forward_cm_x10 = 0U;
+    profile->obstacle_width_sampled_cm_x10 = 0U;
+    profile->safe_to_bypass = 0U;
+    profile->clearance_valid = 0U;
+
+    if (samples == 0 || sample_count == 0U ||
+        sample_count > S5_MAX_SCAN_SAMPLES) {
+        return S5_PROFILE_INVALID;
+    }
+
+    angle_direction = 0;
+    for (i = 0U; i < sample_count; i++) {
+        if (samples[i].valid == 0U ||
+            !s5_distance_valid(samples[i].distance_cm_x10) ||
+            samples[i].angle_deg_x10 < -600 ||
+            samples[i].angle_deg_x10 > 600) {
+            return S5_PROFILE_INVALID;
+        }
+        if (i > 0U) {
+            angle_delta = (int16_t)(samples[i].angle_deg_x10 -
+                samples[i - 1U].angle_deg_x10);
+            if (angle_delta == 0) return S5_PROFILE_INVALID;
+            if (angle_direction == 0) {
+                angle_direction = (angle_delta > 0) ? 1 : -1;
+            } else if ((angle_direction > 0 && angle_delta < 0) ||
+                (angle_direction < 0 && angle_delta > 0)) {
+                return S5_PROFILE_INVALID;
+            }
+        }
+    }
+
+    nearest = sample_count;
+    for (i = 0U; i < sample_count; i++) {
+        if (samples[i].distance_cm_x10 < S5_DETECT_DISTANCE_X10 &&
+            (nearest == sample_count || samples[i].distance_cm_x10 <
+                samples[nearest].distance_cm_x10)) {
+            nearest = i;
+        }
+    }
+    if (nearest == sample_count) return S5_PROFILE_OK;
+
+    first = nearest;
+    while (first > 0U && samples[first - 1U].distance_cm_x10 <
+        S5_DETECT_DISTANCE_X10) first--;
+    last = nearest;
+    while ((uint8_t)(last + 1U) < sample_count &&
+        samples[last + 1U].distance_cm_x10 < S5_DETECT_DISTANCE_X10) last++;
+
+    if (!s5_scan_lateral_cm_x10(&samples[nearest], &lateral)) {
+        return S5_PROFILE_INVALID;
+    }
+    profile->obstacle_lateral_cm_x10 = lateral;
+    profile->obstacle_forward_cm_x10 =
+        s5_scan_forward_cm_x10(&samples[nearest]);
+    profile->geometry_valid = 1U;
+
+    min_lateral = lateral;
+    max_lateral = lateral;
+    hit_count = 0U;
+    for (i = first; i <= last; i++) {
+        if (!s5_scan_lateral_cm_x10(&samples[i], &lateral)) {
+            profile->geometry_valid = 0U;
+            return S5_PROFILE_INVALID;
+        }
+        if (lateral < min_lateral) min_lateral = lateral;
+        if (lateral > max_lateral) max_lateral = lateral;
+        hit_count++;
+    }
+
+    if (hit_count >= 2U && first > 0U &&
+        (uint8_t)(last + 1U) < sample_count) {
+        profile->obstacle_width_sampled_cm_x10 =
+            (uint16_t)(max_lateral - min_lateral);
+        profile->width_valid = 1U;
+    }
+
+    /* No scan can prove lateral clearance without course bounds and car width. */
+    profile->clearance_valid = 0U;
+    profile->safe_to_bypass = 0U;
     return S5_PROFILE_OK;
 }

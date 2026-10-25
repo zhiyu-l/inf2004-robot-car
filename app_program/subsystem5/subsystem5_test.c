@@ -5,16 +5,104 @@
  */
 
 #include "subsystem5.h"
+#include "obstacle_scan.h"
 #include "../test_report.h"
 
 #if APP_TEST
 
 EXPORT void subsystem5_test(void)
 {
+	s5_obstacle_profile_t profile;
+	s5_profile_status_t status;
+	s5_scan_sample_t scan[5];
+	INT no_obstacle;
+	INT left_candidate_is_unverified;
+	INT no_side_candidate;
+	INT invalid_input_rejected;
+
 	TEST_INIT();
 
-	/* Replace with real checks of this subsystem's behaviour */
-	TEST_CHECK("S5-U01", tk_get_tid() > 0, "example: running in a task context");
+	status = s5_profile_from_readings(500U, 350U, 450U, &profile);
+	no_obstacle = status == S5_PROFILE_OK && profile.valid != 0U &&
+		profile.obstacle_detected == 0U &&
+		profile.candidate_direction == S5_DIRECTION_NONE;
+	TEST_CHECK("S5-U01", no_obstacle,
+		   "clear centre reading reports no obstacle");
+
+	status = s5_profile_from_readings(400U, 200U, 300U, &profile);
+	left_candidate_is_unverified = status == S5_PROFILE_OK &&
+		profile.obstacle_detected != 0U &&
+		profile.candidate_direction == S5_DIRECTION_LEFT &&
+		profile.clearance_valid == 0U && profile.safe_to_bypass == 0U;
+	TEST_CHECK("S5-U02", left_candidate_is_unverified,
+		   "side preference never claims unmeasured clearance is safe");
+
+	status = s5_profile_from_readings(200U, 200U, 220U, &profile);
+	no_side_candidate = status == S5_PROFILE_OK &&
+		profile.obstacle_detected != 0U &&
+		profile.candidate_direction == S5_DIRECTION_NONE &&
+		profile.safe_to_bypass == 0U;
+	TEST_CHECK("S5-U03", no_side_candidate,
+		   "blocked side readings produce no bypass candidate");
+
+	status = s5_profile_from_readings(0U, 200U, 300U, &profile);
+	invalid_input_rejected = status == S5_PROFILE_INVALID &&
+		profile.valid == 0U && profile.safe_to_bypass == 0U;
+	TEST_CHECK("S5-U04", invalid_input_rejected,
+		   "out-of-range scan reading invalidates the profile");
+
+	scan[0].angle_deg_x10 = -200;
+	scan[0].distance_cm_x10 = 500U;
+	scan[1].angle_deg_x10 = -100;
+	scan[1].distance_cm_x10 = 250U;
+	scan[2].angle_deg_x10 = 0;
+	scan[2].distance_cm_x10 = 200U;
+	scan[3].angle_deg_x10 = 100;
+	scan[3].distance_cm_x10 = 250U;
+	scan[4].angle_deg_x10 = 200;
+	scan[4].distance_cm_x10 = 500U;
+	scan[0].valid = 1U;
+	scan[1].valid = 1U;
+	scan[2].valid = 1U;
+	scan[3].valid = 1U;
+	scan[4].valid = 1U;
+
+	status = s5_profile_from_readings(200U, 200U, 300U, &profile);
+	if (status == S5_PROFILE_OK) {
+		status = s5_profile_geometry_from_scan(scan, 5U, &profile);
+	}
+	TEST_CHECK("S5-U05", status == S5_PROFILE_OK && profile.valid != 0U &&
+		   profile.geometry_valid != 0U &&
+		   profile.candidate_direction == S5_DIRECTION_RIGHT &&
+		   profile.obstacle_lateral_cm_x10 >= -5 &&
+		   profile.obstacle_lateral_cm_x10 <= 5 &&
+		   profile.obstacle_forward_cm_x10 >= 190U &&
+		   profile.obstacle_forward_cm_x10 <= 210U,
+		   "scan geometry estimates obstacle position from angle and range");
+
+	TEST_CHECK("S5-U06", profile.width_valid != 0U &&
+		   profile.obstacle_width_sampled_cm_x10 >= 80U &&
+		   profile.obstacle_width_sampled_cm_x10 <= 100U &&
+		   profile.clearance_valid == 0U && profile.safe_to_bypass == 0U,
+		   "bracketed hits produce sampled width span, not clearance");
+
+	scan[2].angle_deg_x10 = -100;
+	status = s5_profile_geometry_from_scan(scan, 5U, &profile);
+	TEST_CHECK("S5-U07", status == S5_PROFILE_INVALID && profile.valid != 0U &&
+		   profile.geometry_valid == 0U && profile.safe_to_bypass == 0U,
+		   "unordered scan angles reject geometry without erasing coarse data");
+
+	scan[0].angle_deg_x10 = 200;
+	scan[1].angle_deg_x10 = 100;
+	scan[2].angle_deg_x10 = 0;
+	scan[3].angle_deg_x10 = -100;
+	scan[4].angle_deg_x10 = -200;
+	status = s5_profile_geometry_from_scan(scan, 5U, &profile);
+	TEST_CHECK("S5-U08", status == S5_PROFILE_OK &&
+		   profile.geometry_valid != 0U &&
+		   profile.obstacle_lateral_cm_x10 >= -5 &&
+		   profile.obstacle_lateral_cm_x10 <= 5,
+		   "reverse servo direction preserves geometry sign convention");
 
 	TEST_SUMMARY("subsystem5");
 }
