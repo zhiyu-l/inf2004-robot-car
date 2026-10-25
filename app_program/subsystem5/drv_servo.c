@@ -19,7 +19,7 @@
 
 ER s5_servo_init(void)
 {
-    UINT attempt;
+    uint8_t attempt;
     ER error;
 
     clr_w(RESETS_RESET, RESETS_RESET_PWM);
@@ -41,7 +41,7 @@ ER s5_servo_init(void)
     return s5_servo_set_pulse_us(1500U);
 }
 
-ER s5_servo_set_pulse_us(UINT pulse_us)
+ER s5_servo_set_pulse_us(uint16_t pulse_us)
 {
     UW compare;
 

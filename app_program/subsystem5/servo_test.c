@@ -1,4 +1,5 @@
 /* Buddy 5 optional servo calibration task retained for bench testing. */
+#include <stdint.h>
 #include <sys/machine.h>
 #include <tk/tkernel.h>
 #include <tm/tmonitor.h>
@@ -20,7 +21,7 @@
 #define S5_SERVO_PWM_CC              (PWM_BASE + PWM_CHx_CC + (S5_SERVO_PWM_SLICE * 0x14U))
 #define S5_SERVO_PWM_TOP_REG         (PWM_BASE + PWM_CHx_TOP + (S5_SERVO_PWM_SLICE * 0x14U))
 
-static void s5_servo_set_pulse(UINT pulse_us)
+static void s5_servo_set_pulse(uint16_t pulse_us)
 {
     UW compare;
 
@@ -30,7 +31,7 @@ static void s5_servo_set_pulse(UINT pulse_us)
 
 static ER s5_servo_init(void)
 {
-    UINT attempt;
+    uint8_t attempt;
     ER error;
 
     clr_w(RESETS_RESET, RESETS_RESET_PWM);

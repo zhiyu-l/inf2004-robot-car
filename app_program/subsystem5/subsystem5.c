@@ -13,8 +13,17 @@
 #define S5_SERVO_MOVE_DELAY_MS (20U)
 #define S5_SERVO_SCAN_MIN_PULSE_US (1300U)
 #define S5_SERVO_SCAN_MAX_PULSE_US (1700U)
+/* Accumulate Buddy 5 fault causes in one five-bit mask for scan reporting. */
+#define S5_FAULT_NO_ECHO       (1U << 0)
+#define S5_FAULT_INVALID_RANGE (1U << 1)
+#define S5_FAULT_SERVO         (1U << 2)
+#define S5_FAULT_SWEEP         (1U << 3)
+#define S5_FAULT_GEOMETRY      (1U << 4)
 
-static UINT g_s5_servo_current_pulse_us = 1500U;
+static struct
+{
+	uint16_t current_pulse_us : 11;
+} g_s5_servo_state = {1500U};
 
 typedef struct
 {
@@ -34,14 +43,30 @@ static const char *status_name(s5_ultrasonic_status_t status)
 		return "OK";
 	case S5_ULTRASONIC_TIMEOUT:
 		return "TIMEOUT";
+	case S5_ULTRASONIC_SERVO_ERROR:
+		return "SERVO";
 	default:
 		return "INVALID";
 	}
 }
 
-static ER s5_servo_move_smooth(UINT target_pulse_us)
+static uint8_t fault_bit_for_status(s5_ultrasonic_status_t status)
 {
-	UINT next_pulse_us;
+	switch (status) {
+	case S5_ULTRASONIC_TIMEOUT:
+		return S5_FAULT_NO_ECHO;
+	case S5_ULTRASONIC_SERVO_ERROR:
+		return S5_FAULT_SERVO;
+	case S5_ULTRASONIC_INVALID:
+		return S5_FAULT_INVALID_RANGE;
+	default:
+		return 0U;
+	}
+}
+
+static ER s5_servo_move_smooth(uint16_t target_pulse_us)
+{
+	uint16_t next_pulse_us;
 	ER error;
 
 	if (target_pulse_us < S5_SERVO_SCAN_MIN_PULSE_US ||
@@ -49,16 +74,16 @@ static ER s5_servo_move_smooth(UINT target_pulse_us)
 		return E_PAR;
 	}
 
-	while (g_s5_servo_current_pulse_us != target_pulse_us) {
-		if (g_s5_servo_current_pulse_us < target_pulse_us) {
-			next_pulse_us = g_s5_servo_current_pulse_us +
-				S5_SERVO_MOVE_STEP_US;
+	while (g_s5_servo_state.current_pulse_us != target_pulse_us) {
+		if (g_s5_servo_state.current_pulse_us < target_pulse_us) {
+			next_pulse_us = (uint16_t)(g_s5_servo_state.current_pulse_us +
+				S5_SERVO_MOVE_STEP_US);
 			if (next_pulse_us > target_pulse_us) {
 				next_pulse_us = target_pulse_us;
 			}
 		} else {
-			next_pulse_us = g_s5_servo_current_pulse_us -
-				S5_SERVO_MOVE_STEP_US;
+			next_pulse_us = (uint16_t)(g_s5_servo_state.current_pulse_us -
+				S5_SERVO_MOVE_STEP_US);
 			if (next_pulse_us < target_pulse_us) {
 				next_pulse_us = target_pulse_us;
 			}
@@ -66,7 +91,7 @@ static ER s5_servo_move_smooth(UINT target_pulse_us)
 
 		error = s5_servo_set_pulse_us(next_pulse_us);
 		if (error != E_OK) return error;
-		g_s5_servo_current_pulse_us = next_pulse_us;
+		g_s5_servo_state.current_pulse_us = next_pulse_us;
 		tk_dly_tsk(S5_SERVO_MOVE_DELAY_MS);
 	}
 
@@ -74,7 +99,7 @@ static ER s5_servo_move_smooth(UINT target_pulse_us)
 }
 
 static s5_ultrasonic_status_t scan_position_filtered(
-	UINT pulse_us,
+	uint16_t pulse_us,
 	s5_ultrasonic_reading_t *reading
 )
 {
@@ -82,9 +107,9 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	s5_ultrasonic_reading_t sample;
 	s5_ultrasonic_status_t status;
 	s5_ultrasonic_status_t last_status;
-	UINT sample_count;
-	UINT i;
-	UINT j;
+	uint8_t sample_count;
+	uint8_t i;
+	uint8_t j;
 	s5_sample_value_t temporary;
 	ER servo_error;
 
@@ -93,7 +118,7 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	reading->valid = 0U;
 
 	servo_error = s5_servo_move_smooth(pulse_us);
-	if (servo_error != E_OK) return S5_ULTRASONIC_INVALID;
+	if (servo_error != E_OK) return S5_ULTRASONIC_SERVO_ERROR;
 
 	tk_dly_tsk(300);
 	sample_count = 0U;
@@ -131,7 +156,7 @@ static s5_ultrasonic_status_t scan_position_filtered(
 }
 
 static void print_profile(
-	UINT scan_number,
+	uint16_t scan_number,
 	const s5_ultrasonic_reading_t *left,
 	const s5_ultrasonic_reading_t *centre,
 	const s5_ultrasonic_reading_t *right,
@@ -208,12 +233,12 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 	s5_scan_sample_t *samples
 )
 {
-	UINT i;
-	UINT pulse_us;
-	INT angle_deg_x10;
+	uint8_t i;
+	uint16_t pulse_us;
+	int16_t angle_deg_x10;
 	s5_ultrasonic_reading_t reading;
 	s5_ultrasonic_status_t status;
-	INT pulse_delta_us;
+	int16_t pulse_delta_us;
 
 	if (samples == 0) {
 		return S5_ULTRASONIC_INVALID;
@@ -225,13 +250,13 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 		status = scan_position_filtered(pulse_us, &reading);
 		if (status != S5_ULTRASONIC_OK) return status;
 
-		pulse_delta_us = (INT)pulse_us - 1500;
+		pulse_delta_us = (int16_t)((int32_t)pulse_us - 1500);
 		angle_deg_x10 = (S5_SERVO_PULSE_TO_ANGLE_SIGN * pulse_delta_us * 100) /
-			(INT)S5_SERVO_PULSE_US_PER_DEGREE_X10;
+			(int16_t)S5_SERVO_PULSE_US_PER_DEGREE_X10;
 		if (angle_deg_x10 < -600 || angle_deg_x10 > 600) {
 			return S5_ULTRASONIC_INVALID;
 		}
-		samples[i].angle_deg_x10 = (int16_t)angle_deg_x10;
+		samples[i].angle_deg_x10 = angle_deg_x10;
 		samples[i].distance_cm_x10 = reading.distance_cm_x10;
 		samples[i].valid = reading.valid;
 	}
@@ -251,8 +276,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t left_status;
 	s5_ultrasonic_status_t centre_status;
 	s5_ultrasonic_status_t right_status;
-	UINT scan_number;
-	const char *fault_reason;
+	uint16_t scan_number;
+	uint8_t fault_mask;
 #if S5_SERVO_PULSE_US_PER_DEGREE_X10 > 0U && S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 	s5_ultrasonic_status_t sweep_status;
 #endif
@@ -269,31 +294,42 @@ static void subsystem5_task(INT stacd, void *exinf)
 		left_status = S5_ULTRASONIC_INVALID;
 		centre_status = S5_ULTRASONIC_INVALID;
 		right_status = S5_ULTRASONIC_INVALID;
-		fault_reason = "coarse scan/profile invalid";
+		fault_mask = 0U;
 		left_status = scan_position_filtered(1300U, &left);
-		if (left_status != S5_ULTRASONIC_OK) goto scan_fault;
+		if (left_status != S5_ULTRASONIC_OK) {
+			fault_mask |= fault_bit_for_status(left_status);
+			goto scan_fault;
+		}
 		centre_status = scan_position_filtered(1500U, &centre);
-		if (centre_status != S5_ULTRASONIC_OK) goto scan_fault;
+		if (centre_status != S5_ULTRASONIC_OK) {
+			fault_mask |= fault_bit_for_status(centre_status);
+			goto scan_fault;
+		}
 		right_status = scan_position_filtered(1700U, &right);
-		if (right_status != S5_ULTRASONIC_OK) goto scan_fault;
+		if (right_status != S5_ULTRASONIC_OK) {
+			fault_mask |= fault_bit_for_status(right_status);
+			goto scan_fault;
+		}
 
 		if (s5_profile_from_readings(
 				left.distance_cm_x10,
 				centre.distance_cm_x10,
 				right.distance_cm_x10,
 				&profile) != S5_PROFILE_OK) {
+			fault_mask |= S5_FAULT_INVALID_RANGE;
 			goto scan_fault;
 		}
 		if (profile.obstacle_detected != 0U) {
 #if S5_SERVO_PULSE_US_PER_DEGREE_X10 > 0U && S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 			sweep_status = scan_profile_sweep(profile_samples);
 			if (sweep_status != S5_ULTRASONIC_OK) {
-				fault_reason = "dense sweep failed";
+				fault_mask |= (uint8_t)(S5_FAULT_SWEEP |
+					fault_bit_for_status(sweep_status));
 				goto scan_fault;
 			}
 			if (s5_profile_geometry_from_scan(profile_samples,
 					S5_PROFILE_SWEEP_COUNT, &profile) != S5_PROFILE_OK) {
-				fault_reason = "geometry calculation failed";
+				fault_mask |= S5_FAULT_GEOMETRY;
 				goto scan_fault;
 			}
 #endif
@@ -311,10 +347,10 @@ static void subsystem5_task(INT stacd, void *exinf)
 scan_fault:
 		/* Never continue scanning or publish a bypass from partial data. */
 		s5_servo_move_smooth(1500U);
-		tm_printf((UB *)"[S5 %u] FAULT %s; p1300=%s p1500=%s "
-			  "p1700=%s; scanning stopped\n",
+		tm_printf((UB *)"[S5 %u] FAULT mask=0x%02x; p1300=%s "
+			  "p1500=%s p1700=%s; scanning stopped\n",
 			  scan_number,
-			  (UB *)fault_reason,
+			  (UINT)fault_mask,
 			  (UB *)status_name(left_status),
 			  (UB *)status_name(centre_status),
 			  (UB *)status_name(right_status));
@@ -332,7 +368,7 @@ EXPORT ER subsystem5_init(void)
 	if (error != E_OK) return error;
 
 	error = s5_servo_init();
-	if (error == E_OK) g_s5_servo_current_pulse_us = 1500U;
+	if (error == E_OK) g_s5_servo_state.current_pulse_us = 1500U;
 	return error;
 }
 

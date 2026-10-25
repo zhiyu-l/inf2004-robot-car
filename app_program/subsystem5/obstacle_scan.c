@@ -9,14 +9,19 @@
 #define S5_MAX_VALID_DISTANCE_X10 (4000U)
 #define S5_MAX_SCAN_SAMPLES       (17U)
 
-static const uint16_t s5_sin_deg_q1000[13] = {
-    0U, 87U, 174U, 259U, 342U, 423U, 500U,
-    574U, 643U, 707U, 766U, 819U, 866U
+typedef struct
+{
+    uint16_t q1000 : 10;
+} s5_trig_value_t;
+
+static const s5_trig_value_t s5_sin_deg_q1000[13] = {
+    {0U}, {87U}, {174U}, {259U}, {342U}, {423U}, {500U},
+    {574U}, {643U}, {707U}, {766U}, {819U}, {866U}
 };
 
-static const uint16_t s5_cos_deg_q1000[13] = {
-    1000U, 996U, 985U, 966U, 940U, 906U, 866U,
-    819U, 766U, 707U, 643U, 574U, 500U
+static const s5_trig_value_t s5_cos_deg_q1000[13] = {
+    {1000U}, {996U}, {985U}, {966U}, {940U}, {906U}, {866U},
+    {819U}, {766U}, {707U}, {643U}, {574U}, {500U}
 };
 
 static bool s5_distance_valid(uint16_t distance_cm_x10)
@@ -47,11 +52,11 @@ static bool s5_scan_lateral_cm_x10(
     remainder = (uint16_t)(angle_abs_x10 % 50U);
     if (index >= 12U && remainder != 0U) return false;
     if (index >= 12U) {
-        sin_q1000 = s5_sin_deg_q1000[12];
+        sin_q1000 = s5_sin_deg_q1000[12].q1000;
     } else {
-        sin_q1000 = (uint16_t)(s5_sin_deg_q1000[index] +
-            ((uint32_t)(s5_sin_deg_q1000[index + 1U] -
-                s5_sin_deg_q1000[index]) * remainder) / 50U);
+        sin_q1000 = (uint16_t)(s5_sin_deg_q1000[index].q1000 +
+            ((uint32_t)(s5_sin_deg_q1000[index + 1U].q1000 -
+                s5_sin_deg_q1000[index].q1000) * remainder) / 50U);
     }
 
     lateral = ((int32_t)sample->distance_cm_x10 * sin_q1000) / 1000;
@@ -72,11 +77,11 @@ static uint16_t s5_scan_forward_cm_x10(const s5_scan_sample_t *sample)
     index = (uint16_t)(angle_abs_x10 / 50U);
     remainder = (uint16_t)(angle_abs_x10 % 50U);
     if (index >= 12U) {
-        cos_q1000 = s5_cos_deg_q1000[12];
+        cos_q1000 = s5_cos_deg_q1000[12].q1000;
     } else {
-        cos_q1000 = (uint16_t)(s5_cos_deg_q1000[index] -
-            ((uint32_t)(s5_cos_deg_q1000[index] -
-                s5_cos_deg_q1000[index + 1U]) * remainder) / 50U);
+        cos_q1000 = (uint16_t)(s5_cos_deg_q1000[index].q1000 -
+            ((uint32_t)(s5_cos_deg_q1000[index].q1000 -
+                s5_cos_deg_q1000[index + 1U].q1000) * remainder) / 50U);
     }
 
     return (uint16_t)(((uint32_t)sample->distance_cm_x10 * cos_q1000) / 1000U);

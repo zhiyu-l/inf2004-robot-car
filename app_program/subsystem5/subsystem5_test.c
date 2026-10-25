@@ -4,6 +4,8 @@
  *	Record results in testing/subsystem5/TEST_LOG.md.  IDs: S5-U01, ...
  */
 
+#include <stdbool.h>
+
 #include "subsystem5.h"
 #include "obstacle_scan.h"
 #include "../test_report.h"
@@ -15,10 +17,10 @@ EXPORT void subsystem5_test(void)
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
 	s5_scan_sample_t scan[5];
-	INT no_obstacle;
-	INT left_candidate_is_unverified;
-	INT no_side_candidate;
-	INT invalid_input_rejected;
+	bool no_obstacle;
+	bool left_candidate_is_unverified;
+	bool no_side_candidate;
+	bool invalid_input_rejected;
 
 	TEST_INIT();
 

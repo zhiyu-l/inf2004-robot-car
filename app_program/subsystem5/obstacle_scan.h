@@ -11,18 +11,21 @@ typedef enum
     S5_DIRECTION_RIGHT = 2
 } s5_obstacle_direction_t;
 
-typedef enum
+typedef uint8_t s5_profile_status_t;
+
+enum
 {
     S5_PROFILE_OK = 0,
     S5_PROFILE_INVALID
-} s5_profile_status_t;
+};
 
 typedef struct
 {
-    /* Signed tenths of a degree; negative is left, positive is right. */
-    int16_t angle_deg_x10;
-    uint16_t distance_cm_x10;
-    uint8_t valid;
+    /* -600..600 tenths of a degree; signed 11-bit range is sufficient. */
+    int16_t angle_deg_x10 : 11;
+    /* 20..4000 tenths of a cm; requires 12 bits. */
+    uint16_t distance_cm_x10 : 12;
+    uint16_t valid : 1;
 } s5_scan_sample_t;
 
 typedef struct
@@ -36,13 +39,14 @@ typedef struct
     uint16_t safe_to_bypass : 1;
     uint16_t clearance_valid : 1;
     uint16_t valid : 1;
-    uint16_t reserved : 1;
-    /* Location is the nearest return; width is only the sampled hit span. */
-    int16_t obstacle_lateral_cm_x10;
-    uint16_t obstacle_forward_cm_x10;
-    uint16_t obstacle_width_sampled_cm_x10;
-    uint8_t geometry_valid;
-    uint8_t width_valid;
+    /* ±3464 tenths of a cm at the validated 60-degree scan limit: 13 bits. */
+    int16_t obstacle_lateral_cm_x10 : 13;
+    /* 0..4000 tenths of a cm: 12 bits. */
+    uint16_t obstacle_forward_cm_x10 : 12;
+    /* 0..6928 tenths of a cm sampled span: 13 bits. */
+    uint16_t obstacle_width_sampled_cm_x10 : 13;
+    uint16_t geometry_valid : 1;
+    uint16_t width_valid : 1;
 } s5_obstacle_profile_t;
 
 s5_profile_status_t s5_profile_from_readings(

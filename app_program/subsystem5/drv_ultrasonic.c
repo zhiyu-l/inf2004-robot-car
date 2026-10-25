@@ -1,5 +1,4 @@
 /* Buddy 5 ultrasonic driver: bounded bench timing for one HC-SR04P reading. */
-#include <stdbool.h>
 #include <tk/tkernel.h>
 #include <tk/syslib.h>
 #include <bsp/libbsp.h>
@@ -11,7 +10,10 @@
 #define S5_MIN_DISTANCE_X10 (20U)
 #define S5_MAX_DISTANCE_X10 (4000U)
 
-static bool g_s5_ultrasonic_ready;
+static struct
+{
+	uint8_t ready : 1;
+} g_s5_ultrasonic_state;
 
 ER s5_ultrasonic_init(void)
 {
@@ -24,7 +26,7 @@ ER s5_ultrasonic_init(void)
     error = gpio_set_pin(S5_ULTRASONIC_ECHO_PIN, GPIO_MODE_IN);
     if (error != E_OK) return error;
 
-    g_s5_ultrasonic_ready = true;
+    g_s5_ultrasonic_state.ready = 1U;
     return E_OK;
 }
 
@@ -38,7 +40,7 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
     reading->distance_cm_x10 = 0U;
     reading->valid = 0U;
 
-    if (!g_s5_ultrasonic_ready) return S5_ULTRASONIC_INVALID;
+    if (g_s5_ultrasonic_state.ready == 0U) return S5_ULTRASONIC_INVALID;
 
     gpio_set_val(S5_ULTRASONIC_TRIG_PIN, 0U);
     WaitUsec(2U);
