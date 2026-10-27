@@ -15,4 +15,7 @@
  */
 void mqtt_utk_start(void);
 
+/* 1 while the client holds an accepted connection to the broker, else 0. */
+int mqtt_utk_is_connected(void);
+
 #endif /* MQTT_UTK_H */

@@ -22,7 +22,22 @@
 #include "mqtt_utk.h"
 #include <tm/tmonitor.h>
 
+/* Commands for the car arrive on this topic (e.g. "stop", "start 3").
+ * Override in config/wifi_secrets.h if needed. */
+#ifndef MQTT_CMD_TOPIC
+#define MQTT_CMD_TOPIC          "car22/cmd"
+#endif
+
+/* Hooks provided by app_program/subsystem_wifi/subsystem_wifi.c. Weak, so an
+ * image without that subsystem still links; each is checked for NULL before
+ * use. All of them are called from cyw43_utk_task (a task, not an ISR). */
+extern int  mqtt_utk_app_tx_take(char *topic, int topic_max,
+				 char *payload, int payload_max) __attribute__((weak));
+extern void mqtt_utk_app_tx_done(int ok) __attribute__((weak));
+extern void mqtt_utk_app_rx(const char *topic, const char *payload) __attribute__((weak));
+
 #define MQTT_UTK_HEARTBEAT_MS   5000
+#define MQTT_UTK_TICK_MS        100  // timer for telemetry drain
 #define MQTT_UTK_KEEPALIVE_S    60
 #define MQTT_UTK_RETRY_MS       3000
 
@@ -43,7 +58,15 @@ static UB		rx_data[MQTT_UTK_RX_DATA_MAX];
 static u16_t		rx_len;
 static u8_t		rx_truncated;
 
-static void heartbeat_timeout(void *arg);
+#define MQTT_UTK_TX_TOPIC_MAX  48
+#define MQTT_UTK_TX_DATA_MAX   24
+#define MQTT_UTK_TX_DRAIN_MAX  16
+
+static char    tx_topic[MQTT_UTK_TX_TOPIC_MAX];
+static char    tx_data[MQTT_UTK_TX_DATA_MAX];
+static int     tx_len;
+
+static void tick_timeout(void *arg);
 
 /* mqtt.c NUL-terminates the topic before handing it over, but it is only
  * valid for the duration of this call -- copy it out. */
@@ -84,16 +107,21 @@ static void incoming_data_cb(void *arg, const u8_t *data, u16_t len, u8_t flags)
 		rx_data[rx_len] = '\0';
 		tm_printf((UB*)"mqtt: RX [%s] \"%s\"%s\n", rx_topic, rx_data,
 			  rx_truncated? " (truncated)": "");
+		if(mqtt_utk_app_rx != NULL) {
+			mqtt_utk_app_rx(rx_topic, (const char *)rx_data);
+		}
 	}
 }
 
 static void subscribe_done_cb(void *arg, err_t result)
 {
-	(void)arg;
+	const char *topic = (arg != NULL)? (const char *)arg: "?";
+
 	if(result == ERR_OK) {
-		tm_printf((UB*)"mqtt: subscribed to " MQTT_TOPIC "\n");
+		tm_printf((UB*)"mqtt: subscribed to %s\n", topic);
 	} else {
-		tm_printf((UB*)"mqtt: subscribe failed, err=%d\n", (int)result);
+		tm_printf((UB*)"mqtt: subscribe to %s failed, err=%d\n",
+			  topic, (int)result);
 	}
 }
 
@@ -105,26 +133,70 @@ static void publish_done_cb(void *arg, err_t result)
 	}
 }
 
-static void heartbeat_timeout(void *arg)
+static void heartbeat_publish(void)
 {
 	static unsigned int	count = 0;
 	UB			payload[48];
 	int			len;
 
+	len = tm_sprintf(payload, (const UB*)"hb %u", count++);
+	tm_printf((UB*)"mqtt: TX [" MQTT_TOPIC "] \"%s\"\n", payload);
+	(void)mqtt_publish(client, MQTT_TOPIC, payload, (u16_t)len,
+				0 /* qos */, 0 /* retain */,
+				publish_done_cb, NULL);
+}
+
+static void tx_drain(void)
+{
+	int n;
+	err_t err;
+
+	if(mqtt_utk_app_tx_take == NULL) {
+		return;
+	}
+
+	for (n = 0; n < MQTT_UTK_TX_DRAIN_MAX; n++) {
+		if (tx_len <= 0) {
+			tx_len = mqtt_utk_app_tx_take(tx_topic, sizeof(tx_topic),
+							tx_data, sizeof(tx_data));
+			if(tx_len <= 0) {
+				tx_len = 0;
+				return;
+			}
+		}
+
+		err = mqtt_publish(client, tx_topic, tx_data, (u16_t)tx_len,
+					0, 0, publish_done_cb, NULL);
+		if(err == ERR_MEM) {
+			return;
+		}
+
+		if(mqtt_utk_app_tx_done != NULL) {
+			mqtt_utk_app_tx_done(err == ERR_OK);
+		}
+		if(err != ERR_OK) {
+			tm_printf((UB*)"mqtt: telemetry publish to %s failed, err=%d\n", 
+				tx_topic, (int)err);
+		}
+		tx_len = 0;
+	}
+}
+
+static void tick_timeout(void *arg)
+{
+	static unsigned int ticks = 0;
+
 	(void)arg;
 
 	if(mqtt_client_is_connected(client)) {
-		len = tm_sprintf(payload, (const UB*)"hb %u", count++);
-		tm_printf((UB*)"mqtt: TX [" MQTT_TOPIC "] \"%s\"\n", payload);
-		(void)mqtt_publish(client, MQTT_TOPIC, payload, (u16_t)len,
-				   0 /* qos */, 0 /* retain */,
-				   publish_done_cb, NULL);
+		tx_drain();
+		if(++ticks >= (MQTT_UTK_HEARTBEAT_MS / MQTT_UTK_TICK_MS)) {
+			ticks = 0;
+			heartbeat_publish();
+		}
 	}
 
-	/* Re-arms itself every call -- mqtt.c's connection callback (below)
-	 * only starts this chain once, on the transition into MQTT_CONNECT_
-	 * ACCEPTED, so there is exactly one heartbeat chain alive at a time. */
-	sys_timeout(MQTT_UTK_HEARTBEAT_MS, heartbeat_timeout, NULL);
+	sys_timeout(MQTT_UTK_TICK_MS, tick_timeout, NULL);
 }
 
 static void retry_timeout(void *arg)
@@ -160,18 +232,27 @@ static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t 
 					incoming_data_cb, NULL);
 
 		err = mqtt_subscribe(client, MQTT_TOPIC, 0 /* qos */,
-				     subscribe_done_cb, NULL);
+				     subscribe_done_cb, (void *)MQTT_TOPIC);
 		if(err != ERR_OK) {
 			tm_printf((UB*)"mqtt: mqtt_subscribe() failed, err=%d\n",
 				  (int)err);
+		}
+
+		/* Command topic: payloads go to subsystem_wifi via
+		 * mqtt_utk_app_rx(). QoS 1 so a STOP is not silently lost. */
+		err = mqtt_subscribe(client, MQTT_CMD_TOPIC, 1 /* qos */,
+				     subscribe_done_cb, (void *)MQTT_CMD_TOPIC);
+		if(err != ERR_OK) {
+			tm_printf((UB*)"mqtt: mqtt_subscribe(" MQTT_CMD_TOPIC
+				  ") failed, err=%d\n", (int)err);
 		}
 
 		/* Drop any chain left over from a previous connection before
 		 * arming a new one. Each reconnect would otherwise add another
 		 * self-perpetuating heartbeat, and every one of them holds a
 		 * MEMP_SYS_TIMEOUT slot until the pool is exhausted. */
-		sys_untimeout(heartbeat_timeout, NULL);
-		sys_timeout(MQTT_UTK_HEARTBEAT_MS, heartbeat_timeout, NULL);
+		sys_untimeout(tick_timeout, NULL);
+		sys_timeout(MQTT_UTK_TICK_MS, tick_timeout, NULL);
 	} else {
 		/* mqtt_client_connect() reconnects on its own for a dropped
 		 * keepalive; a rejected/never-established connection does not
@@ -217,4 +298,9 @@ void mqtt_utk_start(void)
 		tm_printf((UB*)"mqtt: mqtt_client_connect() failed, err=%d\n", (int)err);
 		connecting = 0;
 	}
+}
+
+int mqtt_utk_is_connected(void)
+{
+	return (client != NULL && mqtt_client_is_connected(client))? 1:0;
 }

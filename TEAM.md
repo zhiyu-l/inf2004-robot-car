@@ -22,6 +22,7 @@ subsystem, ask its owner or open a pull request for them to review.
 | 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
 | 4 | *example:* Monitor: prints reports, pauses the LED | | | `app_program/subsystem4/` | `testing/subsystem4/` |
 | 5 | | | | `app_program/subsystem5/` | `testing/subsystem5/` |
+| W | WiFi, MQTT commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem_wifi/` | `testing/subsystem_wifi/` |
 
 Shared files (`app_program/app_main.c`, `app_program/app.h`, this file)
 are changed only by agreement of the team. The exception is claiming an empty
@@ -151,6 +152,7 @@ change it only by team agreement. Write down every task you create.
 | 3 | 16–17 | *example:* consumer_task – 16 – core 0 |
 | 4 | 18–19 | *example:* monitor_task – 18 – any |
 | 5 | 20–21 | |
+| W | 22 | wifi_task – 22 – any (lowest: never delays control) |
 
 Core: `TP_PRC1` = core 0, `TP_PRC2` = core 1, or "any".
 
@@ -167,7 +169,8 @@ sends to it or waits on it. Agree on the data format before coding.
 | IF-03 | S3 → S4 | message buffer + event flag (owned by S4) | `mbf_summary`, `flg_events` | text line ≤ `S4_SUMMARY_MAX` bytes, then `FLG_BATCH` | *example* |
 | IF-04 | S4 → S3 | shared data under a mutex (owned by S3) | `app_stats`, `mtx_stats` | `APP_STATS`, read only while locked | *example* |
 | IF-05 | S4 → S1 | task control | `tid_led` | `tk_sus_tsk` / `tk_rsm_tsk` / `tk_chg_pri` | *example* |
-| IF-06 | | | | | |
+| IF-06 | any → W | message buffer (owned by W) | `mbf_wifi_tx` via `wifi_telemetry_publish()` | `WIFI_TOPIC` + `INT` value, non-blocking, dropped if full; not from ISRs | zhiyu-l |
+| IF-07 | W → controller | message buffer (owned by W) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND` (STOP/START/ESTOP + arg), from MQTT `car22/cmd`; `E_TMOUT` = none | zhiyu-l |
 
 Each interface is tested by at least one integration test
 (`testing/integration/TEST_LOG.md`).
