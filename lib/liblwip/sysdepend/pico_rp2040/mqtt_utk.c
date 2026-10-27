@@ -67,6 +67,7 @@ static char    tx_data[MQTT_UTK_TX_DATA_MAX];
 static int     tx_len;
 
 static void tick_timeout(void *arg);
+static void schedule_retry(void);
 
 /* mqtt.c NUL-terminates the topic before handing it over, but it is only
  * valid for the duration of this call -- copy it out. */
@@ -206,6 +207,16 @@ static void retry_timeout(void *arg)
 	mqtt_utk_start();
 }
 
+/* Only one reconnect path at a time. While a retry is pending, connecting
+ * stays set, so the cyw43 poll loop's mqtt_utk_start() calls are no-ops and
+ * cannot race the timer (that race caused an ERR_ISCONN flood). */
+static void schedule_retry(void)
+{
+	connecting = 1;
+	sys_untimeout(retry_timeout, NULL);
+	sys_timeout(MQTT_UTK_RETRY_MS, retry_timeout, NULL);
+}
+
 static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t status)
 {
 	(void)c;
@@ -219,6 +230,7 @@ static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t 
 		 * is allowed to reconnect. Leaving it set would wedge the client
 		 * permanently after the first disconnect. */
 		connecting = 0;
+		sys_untimeout(retry_timeout, NULL);
 
 		tm_printf((UB*)"mqtt: connected to " MQTT_BROKER_IP "\n");
 
@@ -261,7 +273,7 @@ static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t 
 		 * into a tight reconnect loop. */
 		tm_printf((UB*)"mqtt: connection status %d, retrying in %ds\n",
 			  (int)status, MQTT_UTK_RETRY_MS / 1000);
-		sys_timeout(MQTT_UTK_RETRY_MS, retry_timeout, NULL);
+		schedule_retry();
 	}
 }
 
@@ -294,9 +306,15 @@ void mqtt_utk_start(void)
 	connecting = 1;
 	err = mqtt_client_connect(client, &broker_addr, MQTT_BROKER_PORT,
 				  connection_cb, NULL, &client_info);
+	if(err == ERR_ISCONN) {
+		/* An attempt is already in flight; its connection_cb() will
+		 * report the outcome. Not an error -- just wait for it. */
+		return;
+	}
 	if(err != ERR_OK) {
-		tm_printf((UB*)"mqtt: mqtt_client_connect() failed, err=%d\n", (int)err);
-		connecting = 0;
+		tm_printf((UB*)"mqtt: mqtt_client_connect() failed, err=%d,"
+			  " retrying in %ds\n", (int)err, MQTT_UTK_RETRY_MS / 1000);
+		schedule_retry();
 	}
 }
 
