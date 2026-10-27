@@ -27,3 +27,8 @@ Add a new row for every run. Never edit or delete old rows.
 
 | Date | Test ID | Commit | Tester | Result | Log / evidence | Notes |
 |---|---|---|---|---|---|---|
+| 2026-10-27 | W-I01 | 2859576 | zhiyu-l | PASS | serial + mosquitto -v screenshots | Pico W standalone, broker on laptop (Windows). `car22/telemetry/distance` 1/s, heartbeat round trip, published=161 sent=160 dropped=0 failed=0. Messages queued while joining WiFi were flushed on connect. |
+| 2026-10-27 | W-I02 | 2859576 | zhiyu-l | PASS | serial screenshot | `ping` -> RX on car22/cmd, cmds=1; `stop 7` -> `command 1 arg=7 seq=2 queued`. |
+| 2026-10-27 | W-I01 | 2859576 | zhiyu-l | PASS | serial screenshot | Repeated with Pico mounted on Robo Pico alongside S5 obstacle scan: CONNECTED, dropped=0 failed=0. |
+| 2026-10-27 | W-I03 | 2859576 | zhiyu-l | FAIL | serial screenshot | Broker loss detected, but reconnect flooded `mqtt_client_connect() failed, err=-10` (ERR_ISCONN): poll loop and retry timer both called mqtt_utk_start(). Fixed in 48f13ee. |
+| 2026-10-27 | W-I03 | 48f13ee | zhiyu-l | PASS | serial screenshots | Broker stopped: `status 256`, CONNECTED -> CONNECTING, calm retries, telemetry dropped (not blocked) once the 16-slot queue filled. Broker restarted: CONNECTING -> CONNECTED, both topics resubscribed, backlog flushed (sent 16 -> 39), reconnects=1, failed=0. |
