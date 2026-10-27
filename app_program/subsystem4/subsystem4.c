@@ -6,6 +6,7 @@
  */
 
 #include "subsystem4.h"
+#include "imu.h"
 
 EXPORT ID	mbf_summary;	/* IF-03 */
 EXPORT ID	flg_events;	/* IF-03 */
@@ -48,5 +49,13 @@ EXPORT ER subsystem4_start(void)
 {
 	/* No affinity: the scheduler may run it on either core */
 	ID tid = app_start_task(monitor_task, S4_PRI_MONITOR, 0, "monitor_task");
-	return (tid < E_OK) ? tid : E_OK;
+	if (tid < E_OK)
+	{
+		return tid;
+	}
+
+	ID imu_start = app_start_task(imu_task, 19, 0, "imu_start");
+	return (imu_start < E_OK) ? imu_start : E_OK;
+
+	
 }
