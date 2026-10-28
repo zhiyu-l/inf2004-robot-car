@@ -28,13 +28,13 @@
 #define MQTT_CMD_TOPIC          "car22/cmd"
 #endif
 
-/* Hooks provided by app_program/subsystem_wifi/subsystem_wifi.c. Weak, so an
+/* Hooks provided by app_program/subsystem1/subsystem1.c. Weak, so an
  * image without that subsystem still links; each is checked for NULL before
  * use. All of them are called from cyw43_utk_task (a task, not an ISR). */
 extern int  mqtt_utk_app_tx_take(char *topic, int topic_max,
 				 char *payload, int payload_max) __attribute__((weak));
 extern void mqtt_utk_app_tx_done(int ok) __attribute__((weak));
-extern void mqtt_utk_app_rx(const char *topic, const char *payload) __attribute__((weak));
+extern void mqtt_utk_app_rx(const char *topic, const UB *data, int len) __attribute__((weak));
 
 #define MQTT_UTK_HEARTBEAT_MS   5000
 #define MQTT_UTK_TICK_MS        100  // timer for telemetry drain
@@ -43,11 +43,13 @@ extern void mqtt_utk_app_rx(const char *topic, const char *payload) __attribute_
 
 /* Inbound message staging. A publish arrives as one topic callback followed by
  * one or more data callbacks, so the topic has to be kept until the fragment
- * carrying MQTT_DATA_FLAG_LAST shows up. Both buffers are sized well past the
- * heartbeat this demo publishes; anything longer is truncated and flagged
- * rather than being allowed to run off the end. */
+ * carrying MQTT_DATA_FLAG_LAST shows up. Payloads are compact binary: the
+ * largest valid one is a 3-byte command (the heartbeat echo is 2), so 8
+ * bytes leaves margin. Anything longer -- e.g. an old text command -- is
+ * flagged as too long and dropped rather than being delivered or allowed to
+ * run off the end. */
 #define MQTT_UTK_RX_TOPIC_MAX   64
-#define MQTT_UTK_RX_DATA_MAX    128
+#define MQTT_UTK_RX_DATA_MAX    8
 
 static mqtt_client_t	*client;
 static ip_addr_t	broker_addr;
@@ -87,6 +89,20 @@ static void incoming_publish_cb(void *arg, const char *topic, u32_t tot_len)
 	rx_truncated = 0;
 }
 
+static int topic_is(const char *a, const char *b)
+{
+	while (*a != '\0' && *a == *b) {
+		a++;
+		b++;
+	}
+	return (*a == *b)? 1: 0;
+}
+
+/* Payloads are binary (change requirement: compact binary fields), so the
+ * bytes are passed through untouched with their length -- no filtering to
+ * printable characters and no NUL terminator. A truncated message is
+ * dropped rather than delivered half-decoded. Only the 5 s heartbeat echo
+ * is printed; the command topic (the e-stop path) never prints here. */
 static void incoming_data_cb(void *arg, const u8_t *data, u16_t len, u8_t flags)
 {
 	u16_t	i;
@@ -94,22 +110,24 @@ static void incoming_data_cb(void *arg, const u8_t *data, u16_t len, u8_t flags)
 	(void)arg;
 
 	for(i = 0; i < len; i++) {
-		if(rx_len < (MQTT_UTK_RX_DATA_MAX - 1)) {
-			/* The console is a terminal -- keep raw bytes from a
-			 * payload this demo did not publish from scrambling it. */
-			UB c = data[i];
-			rx_data[rx_len++] = (c >= 0x20 && c < 0x7f)? c: '.';
+		if(rx_len < MQTT_UTK_RX_DATA_MAX) {
+			rx_data[rx_len++] = data[i];
 		} else {
 			rx_truncated = 1;
 		}
 	}
 
 	if((flags & MQTT_DATA_FLAG_LAST) != 0) {
-		rx_data[rx_len] = '\0';
-		tm_printf((UB*)"mqtt: RX [%s] \"%s\"%s\n", rx_topic, rx_data,
-			  rx_truncated? " (truncated)": "");
+		if(rx_truncated) {
+			tm_printf((UB*)"mqtt: RX [%s] too long, dropped\n", rx_topic);
+			return;
+		}
+		if(topic_is(rx_topic, MQTT_TOPIC) && rx_len == 2) {
+			tm_printf((UB*)"mqtt: RX heartbeat %u\n",
+				  (unsigned)(rx_data[0] | (rx_data[1] << 8)));
+		}
 		if(mqtt_utk_app_rx != NULL) {
-			mqtt_utk_app_rx(rx_topic, (const char *)rx_data);
+			mqtt_utk_app_rx(rx_topic, rx_data, (int)rx_len);
 		}
 	}
 }
@@ -134,15 +152,17 @@ static void publish_done_cb(void *arg, err_t result)
 	}
 }
 
+/* Binary heartbeat: a 16-bit counter, little-endian (2 bytes, was text). */
 static void heartbeat_publish(void)
 {
-	static unsigned int	count = 0;
-	UB			payload[48];
-	int			len;
+	static UH	count = 0;
+	UB		payload[2];
 
-	len = tm_sprintf(payload, (const UB*)"hb %u", count++);
-	tm_printf((UB*)"mqtt: TX [" MQTT_TOPIC "] \"%s\"\n", payload);
-	(void)mqtt_publish(client, MQTT_TOPIC, payload, (u16_t)len,
+	payload[0] = (UB)(count & 0xFFU);
+	payload[1] = (UB)(count >> 8);
+	tm_printf((UB*)"mqtt: TX heartbeat %u\n", (unsigned)count);
+	count++;
+	(void)mqtt_publish(client, MQTT_TOPIC, payload, (u16_t)sizeof(payload),
 				0 /* qos */, 0 /* retain */,
 				publish_done_cb, NULL);
 }
@@ -250,7 +270,7 @@ static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t 
 				  (int)err);
 		}
 
-		/* Command topic: payloads go to subsystem_wifi via
+		/* Command topic: payloads go to subsystem 1 (WiFi) via
 		 * mqtt_utk_app_rx(). QoS 1 so a STOP is not silently lost. */
 		err = mqtt_subscribe(client, MQTT_CMD_TOPIC, 1 /* qos */,
 				     subscribe_done_cb, (void *)MQTT_CMD_TOPIC);

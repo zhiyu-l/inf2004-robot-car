@@ -1,10 +1,14 @@
 /*
  *	subsystem1_test.c
- *	On-target tests for subsystem 1.  Built only with: make TEST=1
+ *	On-target tests for the WiFi subsystem.  Built only with: make TEST=1
+ *	Record results in testing/subsystem1/TEST_LOG.md.  IDs: S1-U01, ...
  *
- *	Each TEST_CHECK prints a PASS/FAIL line on the console.  Save the
- *	console output to testing/subsystem1/logs/ and record the result
- *	in testing/subsystem1/TEST_LOG.md.  Test IDs: S1-U01, S1-U02, ...
+ *	S1-U05..S1-U07 tested the old text commands and are retired (IDs are
+ *	never reused).  S1-U08 onwards test the minimum-bit change requirement:
+ *	binary commands, range limits, frame packing and the fault flag.
+ *
+ *	Until 2026-10-28 this code lived in subsystem_wifi/ and the IDs were
+ *	W-U01..., W-I01...; each S1- ID keeps the number of its W- ID.
  */
 
 #include "subsystem1.h"
@@ -12,31 +16,224 @@
 
 #if APP_TEST
 
+/* Defined in subsystem1.c; normally called by mqtt_utk.c when a
+   message arrives.  Called directly here to inject commands.  The
+   signature must match subsystem1.c exactly: C does not check it
+   across files. */
+IMPORT void mqtt_utk_app_rx(const char *topic, const UB *data, int len);
+IMPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo);
+
+#define CMD_TOPIC "car22/cmd"
+
+/* Command byte 0, as the laptop tool builds it: id bits 0-2, seq 3-7. */
+#define CMD_BYTE(id, seq) ((UB)(((id) & 0x07U) | (((seq) & 0x1FU) << 3)))
+
+/* Empty the command queue so each test starts clean. */
+static void drain_commands(void)
+{
+	WIFI_COMMAND c;
+
+	while (wifi_command_poll(&c) == E_OK) {
+	}
+}
+
+/* Read nbits at bit position *pos, LSB first: the inverse of the
+   firmware's put_bits(), written separately so the test checks it. */
+static UW get_bits(const UB *buf, UH *pos, UB nbits)
+{
+	UW v = 0;
+	UB i;
+
+	for (i = 0; i < nbits; i++) {
+		if ((buf[*pos >> 3] >> (*pos & 7U)) & 1U) {
+			v |= (UW)1U << i;
+		}
+		(*pos)++;
+	}
+	return v;
+}
+
+typedef struct {
+	UW seq, link, present, state, distance, hump, obstacle, barcode, fault;
+} FRAME_FIELDS;
+
+static void unpack(const UB *f, FRAME_FIELDS *o)
+{
+	UH pos = 0;
+
+	o->seq      = get_bits(f, &pos, WIFI_BITS_SEQ);
+	o->link     = get_bits(f, &pos, WIFI_BITS_LINK);
+	o->present  = get_bits(f, &pos, WIFI_TOPIC_COUNT);
+	o->state    = get_bits(f, &pos, WIFI_BITS_STATE);
+	o->distance = get_bits(f, &pos, WIFI_BITS_DISTANCE_CM);
+	o->hump     = get_bits(f, &pos, WIFI_BITS_HUMP_PEAK_MM);
+	o->obstacle = get_bits(f, &pos, WIFI_BITS_OBSTACLE_CM_X10);
+	o->barcode  = get_bits(f, &pos, WIFI_BITS_BARCODE);
+	o->fault    = get_bits(f, &pos, WIFI_BITS_FAULT);
+}
+
+/* Publish one value for every field, build a frame, unpack it and
+   compare.  The WiFi-loss bit depends on the live link, so it is
+   masked out of the fault comparison. */
+static BOOL frame_round_trip(INT state, INT dist, INT hump, INT obst,
+			     INT code, INT fault)
+{
+	UB f[WIFI_FRAME_BYTES];
+	FRAME_FIELDS o;
+
+	if (wifi_telemetry_publish(WIFI_TOPIC_STATE, state) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, dist) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_HUMP_PEAK_MM, hump) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10, obst) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_BARCODE, code) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_FAULT, fault) != E_OK) {
+		return FALSE;
+	}
+	if (wifi_build_frame(f, (INT)sizeof(f), TMO_FEVR) != WIFI_FRAME_BYTES) {
+		return FALSE;
+	}
+	unpack(f, &o);
+	return (o.present == 0x3FU && o.state == (UW)state &&
+		o.distance == (UW)dist && o.hump == (UW)hump &&
+		o.obstacle == (UW)obst && o.barcode == (UW)code &&
+		(o.fault & ~(UW)WIFI_FAULT_WIFI_LOSS) ==
+		((UW)fault & ~(UW)WIFI_FAULT_WIFI_LOSS) &&
+		o.link <= (UW)WIFI_LINK_RADIO_FAULT) ? TRUE : FALSE;
+}
+
 EXPORT void subsystem1_test(void)
 {
-	T_RCYC	rcyc;
-	T_RTSK	rtsk;
-	ER	er;
+	WIFI_COMMAND c = {0};
+	WIFI_STATS before, after;
+	UB cmd[3];
+	UB f[WIFI_FRAME_BYTES];
+	FRAME_FIELDS o;
+	T_CFLG cflg = {0};
+	T_RFLG rflg;
+	ID flg;
+	ER er;
+	BOOL ok;
 
 	TEST_INIT();
 
-	/* S1-U01: the cyclic handler exists and is running */
-	er = tk_ref_cyc(cyc_led, &rcyc);
-	TEST_CHECK("S1-U01", er == E_OK && (rcyc.cycstat & TCYC_STA),
-		   "cyclic handler is running");
+	TEST_CHECK("S1-U01", tk_get_tid() > 0, "running in a task context");
 
-	/* S1-U02: between ticks the LED task is asleep, not busy-looping.
-	   Sample it 10 times over ~1 s; it should almost always be waiting. */
-	{
-		INT	i, waiting = 0;
-		for (i = 0; i < 10; i++) {
-			tk_dly_tsk(97);	/* not a multiple of the tick */
-			if (tk_ref_tsk(tid_led, &rtsk) == E_OK &&
-			    (rtsk.tskstat & TTS_WAI)) {
-				waiting++;
-			}
-		}
-		TEST_CHECK("S1-U02", waiting >= 9, "LED task sleeps between ticks");
+	/* Telemetry API */
+	TEST_CHECK("S1-U02", wifi_telemetry_publish(WIFI_TOPIC_COUNT, 0) == E_PAR,
+		   "publish rejects an invalid topic");
+
+	wifi_get_stats(&before);
+	er = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, 123);
+	wifi_get_stats(&after);
+	TEST_CHECK("S1-U03", er == E_OK &&
+		   (UH)(after.published - before.published) == 1U,
+		   "valid publish is stored and counted");
+
+	/* Command API */
+	TEST_CHECK("S1-U04", wifi_command_poll(NULL) == E_PAR,
+		   "command_poll rejects NULL");
+
+	/* ---- Change requirement: binary commands ---------------------- */
+
+	drain_commands();
+	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 9);
+	cmd[1] = 7;
+	cmd[2] = 0;
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	er = wifi_command_poll(&c);
+	TEST_CHECK("S1-U08", er == E_OK && c.id == WIFI_CMD_STOP &&
+		   c.seq == 9 && c.arg == 7,
+		   "3-byte binary STOP, seq 9, arg 7 is decoded");
+
+	drain_commands();
+	cmd[0] = CMD_BYTE(WIFI_CMD_START, 31);
+	cmd[1] = 0xFF;
+	cmd[2] = 0xFF;
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	er = wifi_command_poll(&c);
+	TEST_CHECK("S1-U09", er == E_OK && c.id == WIFI_CMD_START &&
+		   c.seq == 31 && c.arg == -1,
+		   "max seq (31) and negative arg (-1) survive packing");
+
+	drain_commands();
+	wifi_get_stats(&before);
+	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 1);
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 2);		/* bad length    */
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 0);		/* empty payload */
+	cmd[0] = CMD_BYTE(WIFI_CMD_NONE, 1);
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);		/* id NONE       */
+	cmd[0] = CMD_BYTE(7, 1);
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);		/* id out of range */
+	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 1);
+	mqtt_utk_app_rx("car22/other", cmd, 1);	/* other topic   */
+	wifi_get_stats(&after);
+	TEST_CHECK("S1-U10", wifi_command_poll(&c) == E_TMOUT &&
+		   (UH)(after.commands_rejected - before.commands_rejected) == 4U,
+		   "bad length/empty/bad id rejected and counted; other topics ignored");
+
+	TEST_CHECK("S1-U11", sizeof(WIFI_COMMAND) == 4U,
+		   "WIFI_COMMAND queue message is 4 bytes (was 12)");
+
+	/* ---- Change requirement: ranges and frame packing ------------- */
+
+	ok = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM,
+				    WIFI_MAX_DISTANCE_CM) == E_OK &&
+	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM,
+				    WIFI_MAX_DISTANCE_CM + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, -1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_STATE, WIFI_MAX_STATE + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10,
+				    WIFI_MAX_OBSTACLE_CM_X10 + 1) == E_PAR;
+	TEST_CHECK("S1-U12", ok, "values outside their bit range are rejected");
+
+	TEST_CHECK("S1-U13", WIFI_FRAME_BITS == 71 && WIFI_FRAME_BYTES == 9,
+		   "telemetry frame is 71 bits = 9 bytes");
+
+	TEST_CHECK("S1-U14", frame_round_trip(WIFI_MAX_STATE, WIFI_MAX_DISTANCE_CM,
+					     WIFI_MAX_HUMP_PEAK_MM,
+					     WIFI_MAX_OBSTACLE_CM_X10,
+					     WIFI_MAX_BARCODE,
+					     WIFI_MAX_FAULT & ~WIFI_FAULT_WIFI_LOSS),
+		   "frame round trip, every field at its maximum");
+
+	TEST_CHECK("S1-U15", frame_round_trip(0, 0, 0, 0, 0, 0),
+		   "frame round trip, every field at 0 (no bleed between fields)");
+
+	TEST_CHECK("S1-U16", frame_round_trip(5, 0x2AA, 0x55, 0xAAA, 0x15, 0x2AAA),
+		   "frame round trip, alternating bit patterns");
+
+	/* ---- Change requirement: shared fault bitmask ----------------- */
+
+	cflg.flgatr = TA_TFIFO | TA_WMUL;
+	flg = tk_cre_flg(&cflg);
+	if (flg > 0) {
+		drain_commands();
+		er = wifi_attach_fault_flag(flg);
+		cmd[0] = CMD_BYTE(WIFI_CMD_ESTOP, 2);
+		mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+		(void)tk_ref_flg(flg, &rflg);
+		TEST_CHECK("S1-U17", er == E_OK &&
+			   (rflg.flgptn & WIFI_EVT_ESTOP_REQ) != 0 &&
+			   wifi_command_poll(&c) == E_OK && c.id == WIFI_CMD_ESTOP,
+			   "ESTOP sets the request bit at once and is still queued");
+
+		/* Another subsystem's fault bit must reach the frame, and
+		   WiFi must not disturb it.  Bit 0 is a stand-in. */
+		(void)tk_set_flg(flg, 1U << 0);
+		(void)wifi_telemetry_publish(WIFI_TOPIC_FAULT, 0);
+		(void)wifi_build_frame(f, (INT)sizeof(f), TMO_FEVR);
+		unpack(f, &o);
+		(void)tk_ref_flg(flg, &rflg);
+		TEST_CHECK("S1-U18", (o.fault & 1U) != 0 &&
+			   (rflg.flgptn & 1U) != 0 &&
+			   ((rflg.flgptn & WIFI_FAULT_WIFI_LOSS) != 0) ==
+			   (wifi_get_state() != WIFI_LINK_CONNECTED),
+			   "shared fault word reaches the frame; WiFi-loss bit matches the link");
+
+		(void)wifi_attach_fault_flag(0);	/* detach again */
+		(void)tk_del_flg(flg);
+	} else {
+		TEST_CHECK("S1-U17", FALSE, "could not create a test event flag");
 	}
 
 	TEST_SUMMARY("subsystem1");

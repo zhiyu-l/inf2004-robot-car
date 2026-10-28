@@ -1,10 +1,14 @@
 /*
  *	subsystem1.h
- *	Subsystem 1 -- LED heartbeat.  Student ID: <student ID>.
+ *	Subsystem 1: WiFi, commands and telemetry (Buddy 1).  Student ID: 2501129
  *
- *	This header is subsystem 1's PUBLIC interface: only what other
- *	subsystems are allowed to use.  Everything else stays LOCAL in the .c
- *	files.  Other subsystems include it as "../subsystem1/subsystem1.h".
+ *	Put here only what OTHER subsystems may use (object IDs, message
+ *	formats, priorities); keep everything else LOCAL in the .c files.
+ *
+ *	Change requirement (Tribunal 1): minimum-bit data representation.
+ *	Every field below is stored in exactly the bits its valid range needs.
+ *	Ranges marked PROVISIONAL are Buddy 1's placeholders until the owning
+ *	buddy confirms them; change the WIFI_BITS_ / WIFI_MAX_ pair together.
  */
 
 #ifndef SUBSYSTEM1_H
@@ -12,16 +16,155 @@
 
 #include "../app.h"
 
-#define S1_PRI_LED	12		/* priority band 12-13 (TEAM.md) */
-#define S1_LED_PIN	19		/* GP19: LED + 330R resistor to GND */
-#define S1_TICK_MS	250		/* LED toggles every tick */
+/* WiFi is the least important task in the car: lowest band, below every
+   other subsystem (TEAM.md section 4 lists bands 12-21). */
+#define WIFI_PRI_MAIN 22
 
-/* IF-05: the LED task's ID, so subsystem 4 may pause/resume it */
-IMPORT ID	tid_led;
+#define WIFI_FRAME_DEPTH     4	/* telemetry frames held while offline */
+#define WIFI_RX_DEPTH        8	/* commands waiting for the controller  */
+#define WIFI_FRAME_PERIOD_MS 1000
 
-/* Private to subsystem 1, shared between its own .c files */
-IMPORT ID	cyc_led;
-IMPORT void	led_task(INT stacd, void *exinf);
-IMPORT void	led_cyclic_handler(void *exinf);
+/* ------------------------------------------------------------------ *
+ *  Telemetry fields                                    3 bits (<= 8)
+ * ------------------------------------------------------------------ */
+typedef UB WIFI_TOPIC;
+enum {
+   WIFI_TOPIC_STATE = 0,	/* vehicle/controller state            */
+   WIFI_TOPIC_DISTANCE_CM,	/* distance travelled, whole cm        */
+   WIFI_TOPIC_HUMP_PEAK_MM,	/* highest hump peak, whole mm         */
+   WIFI_TOPIC_OBSTACLE_CM_X10,	/* nearest obstacle, tenths of a cm    */
+   WIFI_TOPIC_BARCODE,		/* last decoded barcode symbol         */
+   WIFI_TOPIC_FAULT,		/* system fault bitmask                */
+   WIFI_TOPIC_COUNT
+};
+
+/* Valid range of each field is 0..WIFI_MAX_x; values outside it are
+   rejected by wifi_telemetry_publish() with E_PAR. */
+#define WIFI_BITS_STATE            3	/* PROVISIONAL (team): <= 8 states   */
+#define WIFI_MAX_STATE             7
+#define WIFI_BITS_DISTANCE_CM     10	/* PROVISIONAL (Buddy 2): <= 10.23 m */
+#define WIFI_MAX_DISTANCE_CM       1023
+#define WIFI_BITS_HUMP_PEAK_MM     7	/* PROVISIONAL (Buddy 4): <= 127 mm  */
+#define WIFI_MAX_HUMP_PEAK_MM      127
+#define WIFI_BITS_OBSTACLE_CM_X10 12	/* Buddy 5 s5_scan_sample_t: 0..4000 */
+#define WIFI_MAX_OBSTACLE_CM_X10   4000
+#define WIFI_BITS_BARCODE          6	/* PROVISIONAL (Buddy 3): 64 symbols */
+#define WIFI_MAX_BARCODE           63
+#define WIFI_BITS_FAULT           16	/* PROVISIONAL (team): fault word    */
+#define WIFI_MAX_FAULT             0xFFFF
+
+/* Buddy 1's bit in the system fault word.  PROVISIONAL bit number until
+   the team agrees one shared fault bitmask. */
+#define WIFI_FAULT_WIFI_LOSS       (1U << 15)
+
+/* Bits 0-15 of the shared fault flag are the 16-bit system fault word
+   carried in every telemetry frame.  Bit 16 is not a fault but a request:
+   WiFi sets it the moment an ESTOP command arrives; the Safety Monitor
+   waits on it and clears it (TWF_BITCLR).  PROVISIONAL bit number. */
+#define WIFI_FAULT_WORD_MASK       0xFFFFU
+#define WIFI_EVT_ESTOP_REQ         (1U << 16)
+
+/* ------------------------------------------------------------------ *
+ *  MQTT telemetry payload (topic car22/telemetry)
+ *
+ *  WIFI_FRAME_BYTES bytes, packed LSB-first with masks and shifts:
+ *  bit n of the frame is bit (n % 8) of byte (n / 8).
+ *    bits  0- 7  seq              frame counter, wraps at 255
+ *    bits  8-10  link             WIFI_LINK_STATE
+ *    bits 11-16  present          1 bit per WIFI_TOPIC: value received
+ *    bits 17-19  state
+ *    bits 20-29  distance_cm
+ *    bits 30-36  hump_peak_mm
+ *    bits 37-48  obstacle_cm_x10
+ *    bits 49-54  barcode
+ *    bits 55-70  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
+ *  tools/wifi_mqtt_tool.py decodes it.  Change both together.
+ * ------------------------------------------------------------------ */
+#define WIFI_BITS_SEQ    8
+#define WIFI_BITS_LINK   3
+#define WIFI_FRAME_BITS  (WIFI_BITS_SEQ + WIFI_BITS_LINK + WIFI_TOPIC_COUNT + \
+			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_CM +        \
+			  WIFI_BITS_HUMP_PEAK_MM + WIFI_BITS_OBSTACLE_CM_X10 + \
+			  WIFI_BITS_BARCODE + WIFI_BITS_FAULT)
+#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 71 bits -> 9 */
+
+/* ------------------------------------------------------------------ *
+ *  Commands (topic car22/cmd)                          3 bits (<= 8)
+ *
+ *  MQTT payload: byte 0 = id (bits 0-2) | seq (bits 3-7);
+ *  optional bytes 1-2 = signed 16-bit argument, little-endian.
+ *  Any other length, or id NONE / out of range, is rejected.
+ * ------------------------------------------------------------------ */
+typedef UB WIFI_CMD_ID;
+enum {
+   WIFI_CMD_NONE = 0,
+   WIFI_CMD_STOP,
+   WIFI_CMD_START,
+   WIFI_CMD_PING,		/* answered by WiFi itself: sends a frame */
+   WIFI_CMD_ESTOP,
+   WIFI_CMD_COUNT
+};
+
+typedef struct {
+   UB id  : 3;		/* WIFI_CMD_ID                          */
+   UB seq : 5;		/* sender's sequence number, wraps at 31 */
+   H  arg;		/* optional argument, 0 if none          */
+} WIFI_COMMAND;		/* 4 bytes (was 12)                      */
+
+/* ------------------------------------------------------------------ *
+ *  Link state                                          3 bits (7 states)
+ * ------------------------------------------------------------------ */
+typedef UB WIFI_LINK_STATE;
+enum {
+   WIFI_LINK_INIT = 0,
+   WIFI_LINK_JOINING,
+   WIFI_LINK_WAIT_IP,
+   WIFI_LINK_CONNECTING,
+   WIFI_LINK_CONNECTED,
+   WIFI_LINK_RECOVERING,
+   WIFI_LINK_RADIO_FAULT
+};
+
+/* Diagnostic counters.  16 bits each: they wrap (after 65535), but the
+   difference between two snapshots stays correct modulo 65536. */
+typedef struct {
+   UH published;		/* telemetry values accepted              */
+   UH range_errors;		/* telemetry values rejected (out of range) */
+   UH dropped;			/* frames discarded, queue full (offline) */
+   UH sent;			/* frames handed to MQTT                  */
+   UH send_failed;
+   UH commands_received;
+   UH commands_rejected;	/* bad length or id                       */
+   UH commands_dropped;		/* controller queue full                  */
+   UH flag_errors;		/* fault flag set/clear/read failed       */
+   UH reconnects;
+   UB state : 3;		/* WIFI_LINK_STATE                        */
+} WIFI_STATS;
+
+/* Store the latest value of one field; sent in the next 1 s frame.
+   Never waits on the network.  Task context only (takes a mutex). */
+IMPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value);
+
+/* Next command for the Vehicle Controller; E_TMOUT if none. */
+IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
+
+IMPORT WIFI_LINK_STATE wifi_get_state(void);
+
+/* Connect WiFi to the team's shared fault bitmask, a micro T-Kernel event
+   flag created by its owner (team decision pending).  Call once after
+   creating it; 0 detaches.  From then on WiFi:
+     - sets WIFI_FAULT_WIFI_LOSS while the MQTT link is down, clears it
+       when the link is back;
+     - sets WIFI_EVT_ESTOP_REQ as soon as an ESTOP command arrives
+       (the command is still queued for the Vehicle Controller as well);
+     - copies bits 0-15 of the flag into each frame's fault field.
+   An event flag is used because tk_set_flg / tk_clr_flg change single
+   bits atomically, even with tasks on both cores (SMP=1): a plain
+   "faults |= bit" on a shared variable could lose another task's bit.
+   Until a flag is attached, WiFi still reports its own loss bit in the
+   frame. */
+IMPORT ER wifi_attach_fault_flag(ID flgid);
+
+IMPORT void wifi_get_stats(WIFI_STATS *out);
 
 #endif /* SUBSYSTEM1_H */

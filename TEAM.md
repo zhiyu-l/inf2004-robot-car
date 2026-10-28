@@ -17,12 +17,11 @@ subsystem, ask its owner or open a pull request for them to review.
 
 | # | Subsystem (what it does) | Student ID | GitHub username | Code | Tests |
 |---|---|---|---|---|---|
-| 1 | *example:* LED heartbeat on GP19 | | | `app_program/subsystem1/` | `testing/subsystem1/` |
+| 1 | WiFi, MQTT commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
 | 2 | *example:* Producer: makes a sample every 300 ms | | | `app_program/subsystem2/` | `testing/subsystem2/` |
 | 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
-| 4 | *example:* Monitor: prints reports, pauses the LED | | | `app_program/subsystem4/` | `testing/subsystem4/` |
+| 4 | *example:* Monitor: prints reports | | | `app_program/subsystem4/` | `testing/subsystem4/` |
 | 5 | | | | `app_program/subsystem5/` | `testing/subsystem5/` |
-| W | WiFi, MQTT commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem_wifi/` | `testing/subsystem_wifi/` |
 
 Shared files (`app_program/app_main.c`, `app_program/app.h`, this file)
 are changed only by agreement of the team. The exception is claiming an empty
@@ -68,7 +67,7 @@ fixed.
 | GP16 | | |
 | GP17 | | |
 | GP18 | | |
-| GP19 | *example:* S1 | external LED (LED + 330 Ω to GND) |
+| GP19 | | |
 | GP20 | | |
 | GP21 | | |
 | GP22 | | |
@@ -147,12 +146,11 @@ change it only by team agreement. Write down every task you create.
 
 | Subsystem | Priority band | Tasks (name – priority – core) |
 |---|---|---|
-| 1 | 12–13 | *example:* led_task – 12 – any |
+| 1 | 22 | wifi_task – 22 – any (WiFi; deliberately below every other band so it never delays control; 12–13 unused) |
 | 2 | 14–15 | *example:* producer_task – 14 – core 1 |
 | 3 | 16–17 | *example:* consumer_task – 16 – core 0 |
 | 4 | 18–19 | *example:* monitor_task – 18 – any |
 | 5 | 20–21 | |
-| W | 22 | wifi_task – 22 – any (lowest: never delays control) |
 
 Core: `TP_PRC1` = core 0, `TP_PRC2` = core 1, or "any".
 
@@ -168,9 +166,10 @@ sends to it or waits on it. Agree on the data format before coding.
 | IF-02 | S3 → S2 | semaphore + fixed memory pool (owned by S2) | `sem_slots`, `mpf_samples` | receiver returns the block, then 1 slot | *example* |
 | IF-03 | S3 → S4 | message buffer + event flag (owned by S4) | `mbf_summary`, `flg_events` | text line ≤ `S4_SUMMARY_MAX` bytes, then `FLG_BATCH` | *example* |
 | IF-04 | S4 → S3 | shared data under a mutex (owned by S3) | `app_stats`, `mtx_stats` | `APP_STATS`, read only while locked | *example* |
-| IF-05 | S4 → S1 | task control | `tid_led` | `tk_sus_tsk` / `tk_rsm_tsk` / `tk_chg_pri` | *example* |
-| IF-06 | any → W | message buffer (owned by W) | `mbf_wifi_tx` via `wifi_telemetry_publish()` | `WIFI_TOPIC` + `INT` value, non-blocking, dropped if full; not from ISRs | zhiyu-l |
-| IF-07 | W → controller | message buffer (owned by W) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND` (STOP/START/ESTOP + arg), from MQTT `car22/cmd`; `E_TMOUT` = none | zhiyu-l |
+| IF-05 | — | *removed 2026-10-28* | — | S4 no longer pauses an LED task: subsystem 1 is now WiFi | — |
+| IF-06 | any → S1 | function + mutex (owned by S1) | `wifi_telemetry_publish()` → packed `latest` → 9-byte frame on `car22/telemetry` every 1 s | `WIFI_TOPIC` + value within its bit range (`WIFI_MAX_*` in `subsystem1.h`, else `E_PAR`); latest value wins; not from ISRs | zhiyu-l |
+| IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary MQTT `car22/cmd`; `E_TMOUT` = none | zhiyu-l |
+| IF-08 | S1 → Safety Monitor | event flag (owner TBD, team) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP, Safety Monitor clears it; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
 
 Each interface is tested by at least one integration test
 (`testing/integration/TEST_LOG.md`).
@@ -186,11 +185,11 @@ limit there. The numbers below are the example's usage.
 | Semaphore | 16 | | 1 | | | |
 | Event flag | 16 | | | | 1 | |
 | Mailbox | 12 | | | 1 | | |
-| Mutex | 12 | | | 1 | | |
-| Message buffer | 12 | | | | 1 | |
+| Mutex | 12 | 1 | | 1 | | |
+| Message buffer | 12 | 2 | | | 1 | |
 | Fixed memory pool | 12 | | 1 | | | |
 | Variable memory pool | 12 | | | | | |
-| Cyclic handler | 12 | 1 | | | | |
+| Cyclic handler | 12 | | | | | |
 | Alarm handler | 12 | | | | 1 | |
 
 (The kernel's USB and WiFi service tasks also use a few of these.)

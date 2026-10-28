@@ -18,10 +18,10 @@
  *
  *	The example system: one subsystem per folder, one task each
  *	------------------------------------------------------------
- *	  subsystem1/  LED       blinks GP19, paced by a cyclic handler
+ *	  subsystem1/  WiFi      MQTT telemetry and commands (Buddy 1)
  *	  subsystem2/  Producer  makes a "sample" every 300 ms     (core 1)
  *	  subsystem3/  Consumer  collects samples into statistics  (core 0)
- *	  subsystem4/  Monitor   prints reports, pauses/resumes the LED
+ *	  subsystem4/  Monitor   prints reports
  *	  subsystem5/  (empty template for the fifth student)
  *
  *	How they talk to each other (the interfaces, see TEAM.md section 5):
@@ -31,7 +31,8 @@
  *	  IF-03  S3 -> S4  message buffer mbf_summary + event flag flg_events
  *	                   (owned by S4)
  *	  IF-04  S4 -> S3  reads app_stats under mutex mtx_stats (owned by S3)
- *	  IF-05  S4 -> S1  suspends/resumes the LED task tid_led (owned by S1)
+ *	  IF-05  (removed: was S4 pausing subsystem 1's LED demo task)
+ *	  IF-06..08  WiFi (S1): telemetry, commands, fault flag -- TEAM.md
  *	The subsystem that RECEIVES or OWNS the data creates the object and
  *	publishes its ID in its header; the other side just uses it.
  *
@@ -113,7 +114,6 @@ EXPORT INT usermain(void)
 	CHECK(subsystem3_init(), "subsystem3_init");
 	CHECK(subsystem4_init(), "subsystem4_init");
 	CHECK(subsystem5_init(), "subsystem5_init");
-	CHECK(subsystem_wifi_init(), "subsystem_wifi_init");
 
 	/* Phase 2: every subsystem starts its tasks */
 	CHECK(subsystem1_start(), "subsystem1_start");
@@ -121,7 +121,6 @@ EXPORT INT usermain(void)
 	CHECK(subsystem3_start(), "subsystem3_start");
 	CHECK(subsystem4_start(), "subsystem4_start");
 	CHECK(subsystem5_start(), "subsystem5_start");
-	CHECK(subsystem_wifi_start(), "subsystem_wifi_start");
 
 	tm_printf((UB*)"all subsystems started\n\n");
 
@@ -138,7 +137,6 @@ EXPORT INT usermain(void)
 	subsystem3_test();
 	subsystem4_test();
 	subsystem5_test();
-	subsystem_wifi_test();
 	tm_printf((UB*)"[TEST] === test run end ===\n");
 #endif
 
