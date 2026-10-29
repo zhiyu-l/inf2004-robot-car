@@ -479,3 +479,25 @@ include mtkernel_3/lib/libbsp/sysdepend/cpu/rp2040/subdir.mk
 include mtkernel_3/kernel/sysdepend/pico_rp2040/subdir.mk
 include mtkernel_3/kernel/sysdepend/cpu/rp2040/subdir.mk
 include mtkernel_3/kernel/sysdepend/cpu/core/armv6m/subdir.mk
+# SDK headers for the IMU's I2C and GPIO calls
+INCPATH += -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_i2c/include"
+INCPATH += -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_gpio/include"
+INCPATH += -I"$(PICO_SDK_PATH)/src/common/pico_time/include"
+
+# Compile the SDK I2C implementation
+OBJS += ./mtkernel_3/imu_sdk/i2c.o
+C_DEPS += ./mtkernel_3/imu_sdk/i2c.d
+
+mtkernel_3/imu_sdk/i2c.o: $(PICO_SDK_PATH)/src/rp2_common/hardware_i2c/i2c.c
+	@mkdir -p "$(@D)"
+	$(GCC) $(CFLAGS) -ffunction-sections -fdata-sections -D$(TARGET) $(INCPATH) -MF"$(@:.o=.d)" -MT"$@" -c -o "$@" "$<"
+
+# Wi-Fi already compiles SDK gpio.c, so add it here only if Wi-Fi is off
+ifeq ($(WIFI),none)
+OBJS += ./mtkernel_3/imu_sdk/gpio.o
+C_DEPS += ./mtkernel_3/imu_sdk/gpio.d
+
+mtkernel_3/imu_sdk/gpio.o: $(PICO_SDK_PATH)/src/rp2_common/hardware_gpio/gpio.c
+	@mkdir -p "$(@D)"
+	$(GCC) $(CFLAGS) -ffunction-sections -fdata-sections -D$(TARGET) $(INCPATH) -MF"$(@:.o=.d)" -MT"$@" -c -o "$@" "$<"
+endif
