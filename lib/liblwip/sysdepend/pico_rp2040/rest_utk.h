@@ -3,8 +3,12 @@
  *	REST (HTTP/1.1) server or client for micro T-Kernel (RP2040, NO_SYS=1)
  *
  *	One role per image, picked at build time:
- *	  make NET=lwip REST=server   car:        listens on REST_PORT
- *	  make NET=lwip REST=client   controller: talks to REST_SERVER_IP
+ *	  make NET=lwip REST=server   car:        rest_utk_server.c,
+ *	                                          listens on REST_PORT
+ *	  make NET=lwip REST=client   controller: rest_utk_client.c,
+ *	                                          talks to REST_SERVER_IP
+ *	Both files implement the two functions below, so callers do not care
+ *	which role was built.
  *
  *	Like mqtt_utk.c, everything here runs on cyw43_utk_task, the single
  *	owner of the radio and lwIP.  Application tasks never call this file;

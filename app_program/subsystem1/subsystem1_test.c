@@ -23,7 +23,7 @@
 IMPORT void mqtt_utk_app_rx(const char *topic, const UB *data, int len);
 IMPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo);
 #if TM_REST_SERVER
-/* Normally called by rest_utk.c for POST /cmd and GET /telemetry. */
+/* Normally called by rest_utk_server.c for POST /cmd and GET /telemetry. */
 IMPORT int rest_utk_app_cmd(const UB *data, int len, UB *reply, int reply_max);
 IMPORT int rest_utk_app_frame(UB *buf, int buf_max);
 #endif

@@ -22,7 +22,8 @@
  *	  - link_state is deliberately NOT packed with anything: it has one
  *	    writer (wifi_task) and a single-byte write is atomic.
  *
- *	REST (make NET=lwip REST=server|client, lib/.../rest_utk.c):
+ *	REST (make NET=lwip REST=server|client, lib/.../rest_utk_server.c
+ *	and rest_utk_client.c):
  *	  car (server):  POST /cmd --rest_utk_app_cmd()--> same path as MQTT
  *	                 GET /telemetry --rest_utk_app_frame()--> a fresh frame
  *	  controller (client):
@@ -532,7 +533,8 @@ void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
 }
 
 /* ------------------------------------------------------------------ *
- *  Hooks called by lib/liblwip/sysdepend/pico_rp2040/rest_utk.c
+ *  Hooks called by lib/liblwip/sysdepend/pico_rp2040/rest_utk_server.c
+ *  (TM_REST_SERVER) and rest_utk_client.c (TM_REST_CLIENT)
  * ------------------------------------------------------------------ */
 
 #if TM_REST_SERVER

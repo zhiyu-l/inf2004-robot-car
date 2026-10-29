@@ -1,0 +1,361 @@
+/*
+ *	rest_utk_client.c
+ *	REST (HTTP/1.1) client for micro T-Kernel (RP2040, NO_SYS=1): the
+ *	controller.
+ *
+ *	Built only with make NET=lwip REST=client.  Talks to the car at
+ *	REST_SERVER_IP:REST_PORT (config/wifi_secrets.h).  Every 100 ms tick:
+ *	  - a command queued by wifi_command_send() goes first, as POST /cmd
+ *	    (3 tries, then dropped)
+ *	  - otherwise, every REST_TELEMETRY_MS, GET /telemetry
+ *	One request at a time, 3 s timeout each.
+ *
+ *	Threading: like mqtt_utk.c, every function here runs on cyw43_utk_task,
+ *	the single owner of the radio and lwIP (docs/RELEASE.md safety rule 6).
+ *	lwIP calls the tcp_* callbacks from cyw43_poll() / sys_check_timeouts()
+ *	on that task, and rest_utk_start() is called from its poll loop.  No
+ *	other task or core ever touches a pcb, so nothing here needs a lock.
+ *
+ *	Raw TCP pattern taken from Andrew's standalone tests on wifi-http-test
+ *	(standalone_tests/robot_receiver.c), moved onto the kernel's service task and
+ *	hardened:
+ *	  - responses may arrive split over several pbufs: they are collected
+ *	    until the headers and Content-Length bytes are all in
+ *	  - every pcb has an error callback, a timeout, and is detached before
+ *	    tcp_abort() (which would otherwise call back into freed state)
+ *	  - received data is always tcp_recved() before tcp_close(), or lwIP
+ *	    answers the close with RST and the reply is lost
+ *	  - bodies are the compact binary payloads of subsystem 1, not text
+ *
+ *	Shared helpers (header parsing, safe close) are in rest_utk_internal.h.
+ */
+
+#include "rest_utk_internal.h"
+
+#ifndef REST_SERVER_IP
+#error "REST=client needs REST_SERVER_IP in config/wifi_secrets.h (the IP the server Pico prints)"
+#endif
+
+/* How often to GET /telemetry.  Override in config/wifi_secrets.h. */
+#ifndef REST_TELEMETRY_MS
+#define REST_TELEMETRY_MS 1000
+#endif
+
+/* Hooks provided by app_program/subsystem1/subsystem1.c (weak). */
+extern int  rest_utk_app_cmd_take(UB *buf, int buf_max) __attribute__((weak));
+extern void rest_utk_app_cmd_done(const UB *cmd, int len,
+				  int http_status) __attribute__((weak));
+extern void rest_utk_app_telemetry(const UB *frame, int len) __attribute__((weak));
+
+#define CLI_TICK_MS        100
+#define CLI_TIMEOUT_TICKS   30	/* 3 s for a whole request       */
+#define CLI_CMD_TRIES        3	/* then the command is dropped   */
+#define CLI_DOWN_AFTER       2	/* failed requests -> "unreachable" */
+#define CLI_CMD_MAX          8
+#define CLI_RESP_MAX       256
+
+enum { REQ_CMD, REQ_TEL };
+
+static struct {
+	struct tcp_pcb	*pcb;		/* non-NULL while a request is open */
+	ip_addr_t	server;
+	u8_t		started;
+	u8_t		busy;
+	u8_t		kind;		/* REQ_CMD / REQ_TEL                 */
+	u8_t		tries;		/* failed attempts of the held cmd   */
+	u8_t		fails;		/* consecutive failed requests       */
+	u8_t		connected;
+	u16_t		ticks;		/* age of the open request           */
+	u16_t		tel_elapsed;
+	u8_t		cmd[CLI_CMD_MAX];
+	u8_t		cmd_len;	/* 0 = no command held               */
+	u16_t		resp_len;
+	char		resp[CLI_RESP_MAX + 1];
+} cli;
+
+static int link_ok(void)
+{
+	return (netif_default != NULL && netif_is_up(netif_default) &&
+		netif_is_link_up(netif_default) &&
+		!ip4_addr_isany_val(*netif_ip4_addr(netif_default))) ? 1 : 0;
+}
+
+/* End of one request.  status = HTTP status, or -1 if it failed.  The pcb
+ * has already been closed or freed. */
+static void cli_finish(int status, const UB *body, int blen)
+{
+	cli.pcb = NULL;
+	cli.busy = 0;
+
+	if (status > 0) {
+		cli.fails = 0;
+		if (!cli.connected) {
+			cli.connected = 1;
+			tm_printf((UB*)"rest: server " REST_SERVER_IP " reachable\n");
+		}
+	} else if (cli.fails < 255) {
+		cli.fails++;
+		if (cli.connected && cli.fails >= CLI_DOWN_AFTER) {
+			cli.connected = 0;
+			tm_printf((UB*)"rest: server " REST_SERVER_IP " unreachable\n");
+		}
+	}
+
+	if (cli.kind == REQ_CMD) {
+		if (status > 0 || ++cli.tries >= CLI_CMD_TRIES) {
+#if REST_VERBOSE
+			tm_printf((UB*)"rest: POST /cmd id=%d seq=%d -> %d%s\n",
+				  (int)(cli.cmd[0] & 0x07U), (int)(cli.cmd[0] >> 3),
+				  status, (status > 0) ? "" : " (dropped)");
+#endif
+			if (rest_utk_app_cmd_done != NULL) {
+				rest_utk_app_cmd_done(cli.cmd, cli.cmd_len, status);
+			}
+			cli.cmd_len = 0;
+			cli.tries = 0;
+		}
+		/* else: keep it, the next tick retries */
+	} else if (status == 200 && blen > 0) {
+		if (rest_utk_app_telemetry != NULL) {
+			rest_utk_app_telemetry(body, blen);
+		}
+	} else if (status > 0) {
+		tm_printf((UB*)"rest: GET /telemetry -> %d\n", status);
+	}
+}
+
+static void cli_abort(void)
+{
+	struct tcp_pcb *pcb = cli.pcb;
+
+	cli.pcb = NULL;
+	if (pcb != NULL) {
+		pcb_detach(pcb);
+		tcp_abort(pcb);
+	}
+}
+
+/* Parse what arrived and finish.  Call after the pcb is closed. */
+static void cli_complete(void)
+{
+	int status = -1, hdr_end, clen, blen = 0;
+	const UB *body = NULL;
+
+	cli.resp[cli.resp_len] = '\0';
+	hdr_end = header_end(cli.resp, cli.resp_len);
+	/* "HTTP/1.1 200 ..." */
+	if (hdr_end > 12 && cli.resp[0] == 'H' && cli.resp[8] == ' ' &&
+	    cli.resp[9] >= '1' && cli.resp[9] <= '5') {
+		status = (cli.resp[9] - '0') * 100 + (cli.resp[10] - '0') * 10 +
+			 (cli.resp[11] - '0');
+		clen = header_uint(cli.resp, hdr_end, "content-length");
+		blen = cli.resp_len - hdr_end;
+		if (clen >= 0 && clen < blen) {
+			blen = clen;
+		}
+		if (clen > blen) {
+			blen = 0;		/* body cut short: don't use it */
+		}
+		body = (const UB *)&cli.resp[hdr_end];
+	} else {
+		tm_printf((UB*)"rest: bad reply (%d B)\n", (int)cli.resp_len);
+	}
+	cli_finish(status, body, blen);
+}
+
+/* 1 once headers and (if given) Content-Length bytes are all in. */
+static int cli_resp_complete(void)
+{
+	int hdr_end = header_end(cli.resp, cli.resp_len);
+	int clen;
+
+	if (hdr_end < 0) {
+		return 0;
+	}
+	if (cli.resp[9] == '2' && cli.resp[10] == '0' && cli.resp[11] == '4') {
+		return 1;			/* 204: never has a body */
+	}
+	clen = header_uint(cli.resp, hdr_end, "content-length");
+	return (clen >= 0 && cli.resp_len >= hdr_end + clen) ? 1 : 0;
+}
+
+static err_t cli_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err)
+{
+	u16_t room, take;
+	err_t r;
+
+	(void)arg;
+	if (pcb != cli.pcb) {			/* stale: not ours any more */
+		if (p != NULL) {
+			tcp_recved(pcb, p->tot_len);
+			pbuf_free(p);
+		}
+		return ERR_OK;
+	}
+	if (p == NULL) {			/* server closed: reply is complete */
+		cli.pcb = NULL;
+		r = pcb_close(pcb);
+		cli_complete();
+		return r;
+	}
+	if (err != ERR_OK) {
+		pbuf_free(p);
+		return err;
+	}
+
+	tcp_recved(pcb, p->tot_len);
+	room = (u16_t)(CLI_RESP_MAX - cli.resp_len);
+	take = (p->tot_len < room) ? p->tot_len : room;
+	cli.resp_len = (u16_t)(cli.resp_len +
+			       pbuf_copy_partial(p, &cli.resp[cli.resp_len], take, 0));
+	pbuf_free(p);
+
+	if (cli_resp_complete() || cli.resp_len >= CLI_RESP_MAX) {
+		cli.pcb = NULL;
+		r = pcb_close(pcb);
+		cli_complete();
+		return r;
+	}
+	return ERR_OK;
+}
+
+/* lwIP has already freed the pcb when this runs. */
+static void cli_err(void *arg, err_t err)
+{
+	(void)arg;
+	if (cli.fails == 0 || REST_VERBOSE) {
+		tm_printf((UB*)"rest: request to " REST_SERVER_IP " failed, err=%d\n",
+			  (int)err);
+	}
+	cli.pcb = NULL;
+	cli_finish(-1, NULL, 0);
+}
+
+static err_t cli_connected(void *arg, struct tcp_pcb *pcb, err_t err)
+{
+	char	req[200];
+	int	n = 0;
+	err_t	e;
+
+	(void)arg;
+	if (err != ERR_OK || pcb != cli.pcb) {
+		return err;		/* lwIP reports failures through cli_err */
+	}
+
+	if (cli.kind == REQ_CMD) {
+		n = str_append(req, n, sizeof(req), "POST /cmd HTTP/1.1\r\n"
+			       "Host: " REST_SERVER_IP "\r\n"
+			       "Content-Type: application/octet-stream\r\n"
+			       "Content-Length: ");
+		n = uint_append(req, n, sizeof(req), cli.cmd_len);
+		n = str_append(req, n, sizeof(req), "\r\nConnection: close\r\n\r\n");
+	} else {
+		n = str_append(req, n, sizeof(req), "GET /telemetry HTTP/1.1\r\n"
+			       "Host: " REST_SERVER_IP "\r\n"
+			       "Connection: close\r\n\r\n");
+	}
+
+	e = tcp_write(pcb, req, (u16_t)n,
+		      TCP_WRITE_FLAG_COPY |
+		      ((cli.kind == REQ_CMD) ? TCP_WRITE_FLAG_MORE : 0));
+	if (e == ERR_OK && cli.kind == REQ_CMD) {
+		e = tcp_write(pcb, cli.cmd, cli.cmd_len, TCP_WRITE_FLAG_COPY);
+	}
+	if (e == ERR_OK) {
+		e = tcp_output(pcb);
+	}
+	if (e != ERR_OK) {
+		tm_printf((UB*)"rest: send failed, err=%d\n", (int)e);
+		cli_abort();
+		cli_finish(-1, NULL, 0);
+		return ERR_ABRT;
+	}
+	return ERR_OK;
+}
+
+static void cli_start_request(u8_t kind)
+{
+	struct tcp_pcb	*pcb;
+	err_t		err;
+
+	cli.kind = kind;
+	cli.busy = 1;
+	cli.ticks = 0;
+	cli.resp_len = 0;
+
+	pcb = tcp_new();
+	if (pcb == NULL) {
+		tm_printf((UB*)"rest: tcp_new() failed\n");
+		cli_finish(-1, NULL, 0);
+		return;
+	}
+	cli.pcb = pcb;
+	tcp_arg(pcb, NULL);
+	tcp_err(pcb, cli_err);
+	tcp_recv(pcb, cli_recv);
+
+	err = tcp_connect(pcb, &cli.server, REST_PORT, cli_connected);
+	if (err != ERR_OK) {
+		tm_printf((UB*)"rest: tcp_connect() failed, err=%d\n", (int)err);
+		cli_abort();
+		cli_finish(-1, NULL, 0);
+	}
+}
+
+static void cli_tick(void *arg)
+{
+	(void)arg;
+
+	if (cli.busy) {
+		if (++cli.ticks >= CLI_TIMEOUT_TICKS) {
+			if (cli.fails == 0 || REST_VERBOSE) {
+				tm_printf((UB*)"rest: request to " REST_SERVER_IP
+					  " timed out\n");
+			}
+			cli_abort();
+			cli_finish(-1, NULL, 0);
+		}
+	}
+
+	if (cli.tel_elapsed < REST_TELEMETRY_MS) {
+		cli.tel_elapsed = (u16_t)(cli.tel_elapsed + CLI_TICK_MS);
+	}
+
+	if (!cli.busy && link_ok()) {
+		/* Commands first: a STOP must not wait behind telemetry. */
+		if (cli.cmd_len == 0 && rest_utk_app_cmd_take != NULL) {
+			int n = rest_utk_app_cmd_take(cli.cmd, (int)sizeof(cli.cmd));
+			cli.cmd_len = (n > 0) ? (u8_t)n : 0;
+		}
+		if (cli.cmd_len > 0) {
+			cli_start_request(REQ_CMD);
+		} else if (cli.tel_elapsed >= REST_TELEMETRY_MS) {
+			cli.tel_elapsed = 0;
+			cli_start_request(REQ_TEL);
+		}
+	}
+
+	sys_timeout(CLI_TICK_MS, cli_tick, NULL);
+}
+
+void rest_utk_start(void)
+{
+	if (cli.started) {
+		return;
+	}
+	cli.started = 1;
+
+	if (!ip4addr_aton(REST_SERVER_IP, ip_2_ip4(&cli.server))) {
+		tm_printf((UB*)"rest: bad REST_SERVER_IP \"" REST_SERVER_IP "\"\n");
+		return;			/* stays stopped until reflashed */
+	}
+	IP_SET_TYPE(&cli.server, IPADDR_TYPE_V4);
+
+	tm_printf((UB*)"rest: client -> http://" REST_SERVER_IP ":%d\n", REST_PORT);
+	sys_timeout(CLI_TICK_MS, cli_tick, NULL);
+}
+
+int rest_utk_is_connected(void)
+{
+	return cli.connected ? 1 : 0;
+}

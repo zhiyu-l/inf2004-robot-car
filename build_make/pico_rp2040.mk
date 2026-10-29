@@ -83,7 +83,7 @@ endif
 
 # Optional REST (HTTP/1.1) link between two Pico Ws on top of NET=lwip, for
 # remote control.  One role per image -- see
-# lib/liblwip/sysdepend/pico_rp2040/rest_utk.c:
+# lib/liblwip/sysdepend/pico_rp2040/rest_utk_server.c / rest_utk_client.c:
 #   REST=server  the car: POST /cmd, GET /telemetry on REST_PORT (8080)
 #   REST=client  the controller: sends wifi_command_send() commands to
 #                REST_SERVER_IP and polls its telemetry
@@ -500,8 +500,8 @@ endif
 
 ifneq ($(REST),none)
 
-# Built by the generic lwIP port-file rule above.
-REST_PORT_OBJS := ./mtkernel_3/lib/liblwip/sysdepend/pico_rp2040/rest_utk.o
+# One file per role, built by the generic lwIP port-file rule above.
+REST_PORT_OBJS := ./mtkernel_3/lib/liblwip/sysdepend/pico_rp2040/rest_utk_$(REST).o
 
 ifeq ($(REST),server)
 CFLAGS += -DTM_REST=1 -DTM_REST_SERVER=1
