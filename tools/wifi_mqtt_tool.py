@@ -24,6 +24,13 @@ Optional direct mode (pip install paho-mqtt):
     python tools/wifi_mqtt_tool.py send estop --host <broker>
     python tools/wifi_mqtt_tool.py listen --host <broker>
 
+REST mode (make NET=lwip REST=server on the car; standard library only).
+The laptop acts as the REST client, so the car can be tested on its own
+before the second Pico is involved:
+    python tools/wifi_mqtt_tool.py rest-cmd stop --arg 7 --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
+    python tools/wifi_mqtt_tool.py rest-status --host <car-ip>
+
 Check the packer and unpacker agree with each other:
     python tools/wifi_mqtt_tool.py selftest
 """
@@ -31,6 +38,9 @@ Check the packer and unpacker agree with each other:
 import argparse
 import re
 import sys
+import time
+import urllib.error
+import urllib.request
 
 TEL_TOPIC = "car22/telemetry"
 CMD_TOPIC = "car22/cmd"
@@ -197,6 +207,53 @@ def cmd_listen(a):
         pass
 
 
+# ---- REST (the car runs REST=server on port 8080) --------------------------
+
+def _rest(a, method, path, body=None):
+    """One HTTP request to the car.  Returns (status, body bytes)."""
+    url = f"http://{a.host}:{a.port}{path}"
+    req = urllib.request.Request(url, data=body, method=method)
+    if body is not None:
+        req.add_header("Content-Type", "application/octet-stream")
+    try:
+        with urllib.request.urlopen(req, timeout=a.timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:          # 4xx / 5xx still answered
+        return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        sys.exit(f"no answer from {url}: {e}")
+
+
+def cmd_rest_cmd(a):
+    payload = pack_command(a.name, a.seq, a.arg)
+    status, body = _rest(a, "POST", "/cmd", payload)
+    meaning = {200: "accepted (PING answered with a frame)", 204: "accepted",
+               400: "rejected: bad command", 503: "car's command queue full"}
+    print(f"POST /cmd {a.name} ({payload.hex()}) -> {status} {meaning.get(status, '')}")
+    if status == 200 and body:
+        print("  " + describe_frame(body))
+
+
+def cmd_rest_telemetry(a):
+    while True:
+        status, body = _rest(a, "GET", "/telemetry")
+        if status == 200:
+            print(describe_frame(body), flush=True)
+        else:
+            print(f"GET /telemetry -> {status}", flush=True)
+        if not a.watch:
+            return
+        try:
+            time.sleep(a.interval)
+        except KeyboardInterrupt:
+            return
+
+
+def cmd_rest_status(a):
+    status, body = _rest(a, "GET", "/")
+    print(f"GET / -> {status}: {body.decode(errors='replace').strip()}")
+
+
 def cmd_selftest(_a):
     assert FRAME_BITS == 71 and FRAME_BYTES == 9
     cases = [
@@ -241,6 +298,26 @@ def main():
         sp.add_argument("--host", required=True)
         sp.add_argument("--port", type=int, default=1883)
         sp.set_defaults(func=func)
+
+    def add_rest_args(sp):
+        sp.add_argument("--host", required=True, help="the car's IP")
+        sp.add_argument("--port", type=int, default=8080)
+        sp.add_argument("--timeout", type=float, default=3.0)
+
+    sp = sub.add_parser("rest-cmd", help="POST a command to the car's REST server")
+    add_cmd_args(sp)
+    add_rest_args(sp)
+    sp.set_defaults(func=cmd_rest_cmd)
+
+    sp = sub.add_parser("rest-telemetry", help="GET and decode the car's telemetry")
+    add_rest_args(sp)
+    sp.add_argument("--watch", action="store_true", help="repeat until Ctrl+C")
+    sp.add_argument("--interval", type=float, default=1.0)
+    sp.set_defaults(func=cmd_rest_telemetry)
+
+    sp = sub.add_parser("rest-status", help="GET the car's one-line status")
+    add_rest_args(sp)
+    sp.set_defaults(func=cmd_rest_status)
 
     sp = sub.add_parser("selftest", help="check pack/unpack agree")
     sp.set_defaults(func=cmd_selftest)

@@ -22,6 +22,7 @@
 
 #define WIFI_FRAME_DEPTH     4	/* telemetry frames held while offline */
 #define WIFI_RX_DEPTH        8	/* commands waiting for the controller  */
+#define WIFI_TX_CMD_DEPTH    8	/* REST client: commands waiting to send */
 #define WIFI_FRAME_PERIOD_MS 1000
 
 /* ------------------------------------------------------------------ *
@@ -65,7 +66,7 @@ enum {
 #define WIFI_EVT_ESTOP_REQ         (1U << 16)
 
 /* ------------------------------------------------------------------ *
- *  MQTT telemetry payload (topic car22/telemetry)
+ *  Telemetry payload: MQTT topic car22/telemetry, or REST GET /telemetry
  *
  *  WIFI_FRAME_BYTES bytes, packed LSB-first with masks and shifts:
  *  bit n of the frame is bit (n % 8) of byte (n / 8).
@@ -89,9 +90,9 @@ enum {
 #define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 71 bits -> 9 */
 
 /* ------------------------------------------------------------------ *
- *  Commands (topic car22/cmd)                          3 bits (<= 8)
+ *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)
  *
- *  MQTT payload: byte 0 = id (bits 0-2) | seq (bits 3-7);
+ *  Payload / body: byte 0 = id (bits 0-2) | seq (bits 3-7);
  *  optional bytes 1-2 = signed 16-bit argument, little-endian.
  *  Any other length, or id NONE / out of range, is rejected.
  * ------------------------------------------------------------------ */
@@ -145,8 +146,16 @@ typedef struct {
    Never waits on the network.  Task context only (takes a mutex). */
 IMPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value);
 
-/* Next command for the Vehicle Controller; E_TMOUT if none. */
+/* Next command for the Vehicle Controller; E_TMOUT if none.  Commands
+   arrive over MQTT (car22/cmd) or REST (POST /cmd), same format. */
 IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
+
+/* Remote-control side (REST=client image only): queue a command for the
+   car.  WiFi adds the sequence number and POSTs it to the car's /cmd.
+   Never waits on the network.  Task context only (takes a mutex).
+   Returns E_OK, E_PAR (bad id), E_TMOUT (WIFI_TX_CMD_DEPTH commands
+   already waiting), or E_NOSPT in any image that is not a REST client. */
+IMPORT ER wifi_command_send(WIFI_CMD_ID id, H arg);
 
 IMPORT WIFI_LINK_STATE wifi_get_state(void);
 

@@ -81,6 +81,36 @@ endif
 MQTT_SUFFIX := _mqtt
 endif
 
+# Optional REST (HTTP/1.1) link between two Pico Ws on top of NET=lwip, for
+# remote control.  One role per image -- see
+# lib/liblwip/sysdepend/pico_rp2040/rest_utk.c:
+#   REST=server  the car: POST /cmd, GET /telemetry on REST_PORT (8080)
+#   REST=client  the controller: sends wifi_command_send() commands to
+#                REST_SERVER_IP and polls its telemetry
+# REST_SERVER_IP / REST_PORT come from config/wifi_secrets.h.  Can be
+# combined with MQTT=1.
+REST ?= none
+ifneq ($(filter $(REST),none server client),$(REST))
+$(error Unknown REST '$(REST)'; use none, server or client)
+endif
+ifneq ($(REST),none)
+ifneq ($(NET),lwip)
+$(error REST=$(REST) requires NET=lwip)
+endif
+REST_SUFFIX := _rest_$(REST)
+endif
+
+# WIFI_ONLY=1 starts subsystem 1 (WiFi) and nothing else: a bench image for
+# testing the link without the other subsystems' sensors, motors or console
+# output.  Default 0 starts every subsystem.
+WIFI_ONLY ?= 0
+ifneq ($(filter $(WIFI_ONLY),0 1),$(WIFI_ONLY))
+$(error Unknown WIFI_ONLY '$(WIFI_ONLY)'; use 0 or 1)
+endif
+ifeq ($(WIFI_ONLY),1)
+WIFI_ONLY_SUFFIX := _wifionly
+endif
+
 # TEST=1 builds the subsystem self-tests into the image (APP_TEST=1 in C).
 # The image gets a _test suffix so it cannot be mistaken for the normal one.
 TEST ?= 0
@@ -116,7 +146,7 @@ endif
 # a live hazard: an SMP=1 build was once flashed in place of an SMP=0 one and
 # only the banner in the log revealed it.
 #
-EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
+EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
 
 GCC := arm-none-eabi-gcc
 AS := arm-none-eabi-gcc
@@ -177,6 +207,7 @@ CFLAGS  += -DCNF_SMP=1
 ASFLAGS += -DCNF_SMP=1
 endif
 CFLAGS  += -DAPP_TEST=$(TEST)
+CFLAGS  += -DAPP_WIFI_ONLY=$(WIFI_ONLY)
 CFLAGS  += -DTM_CONSOLE_UART=$(CRASH_REPORT)
 ifeq ($(CRASH_REPORT),0)
 CFLAGS  += -DBOARD_UART0_FREE=1
@@ -209,7 +240,7 @@ endif
 # before any recipe executes.
 ################################################################################
 
-PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-crash$(CRASH_REPORT)-test$(TEST)
+PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)
 PROFILE_FILE := .build_profile
 
 ifneq ($(strip $(shell cat $(PROFILE_FILE) 2>/dev/null)),$(PROFILE_ID))
@@ -464,6 +495,22 @@ mtkernel_3/lwip/apps/mqtt/mqtt.o: $(LWIPDIR)/apps/mqtt/mqtt.c
 	@echo 'Building lwIP file: $<'
 	@mkdir -p "$(@D)"
 	$(GCC) $(CFLAGS) -D$(TARGET) $(INCPATH) -MF"$(@:%.o=%.d)" -MT"$(@)" -c -o "$@" "$<"
+
+endif
+
+ifneq ($(REST),none)
+
+# Built by the generic lwIP port-file rule above.
+REST_PORT_OBJS := ./mtkernel_3/lib/liblwip/sysdepend/pico_rp2040/rest_utk.o
+
+ifeq ($(REST),server)
+CFLAGS += -DTM_REST=1 -DTM_REST_SERVER=1
+else
+CFLAGS += -DTM_REST=1 -DTM_REST_CLIENT=1
+endif
+
+OBJS += $(REST_PORT_OBJS)
+C_DEPS += $(REST_PORT_OBJS:.o=.d)
 
 endif
 

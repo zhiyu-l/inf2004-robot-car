@@ -51,9 +51,10 @@
  * sys_timeout() user above the stack has to be added here or the pool runs
  * dry and lwip_utk_assert() halts with "pool MEMP_SYS_TIMEOUT is empty":
  * mqtt.c arms its own cyclic keepalive timer per client, and mqtt_utk.c adds
- * the heartbeat chain plus a connect-retry timer. Four covers those with
+ * the heartbeat chain plus a connect-retry timer; the REST client
+ * (rest_utk.c) adds its 100 ms tick. Six covers MQTT and REST together with
  * room to spare; each slot is only a few bytes. */
-#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 4)
+#define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 6)
 
 #define LWIP_ARP                    1
 #define LWIP_ETHERNET               1

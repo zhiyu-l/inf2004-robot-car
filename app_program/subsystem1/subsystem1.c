@@ -22,9 +22,18 @@
  *	  - link_state is deliberately NOT packed with anything: it has one
  *	    writer (wifi_task) and a single-byte write is atomic.
  *
- *	The mqtt_utk_app_* hooks run in the kernel's cyw43_utk_task (task
- *	context, never an ISR).  They never wait on a message buffer (TMO_POL)
- *	and only hold mtx_wifi_data for a few instructions.
+ *	REST (make NET=lwip REST=server|client, lib/.../rest_utk.c):
+ *	  car (server):  POST /cmd --rest_utk_app_cmd()--> same path as MQTT
+ *	                 GET /telemetry --rest_utk_app_frame()--> a fresh frame
+ *	  controller (client):
+ *	                 any task --wifi_command_send()--> mbf_cmd_out
+ *	                 --rest_utk_app_cmd_take()--> POST /cmd to the car
+ *	                 GET /telemetry --rest_utk_app_telemetry()--> console
+ *
+ *	The mqtt_utk_app_* and rest_utk_app_* hooks run in the kernel's
+ *	cyw43_utk_task (task context, never an ISR).  They never wait on a
+ *	message buffer (TMO_POL) and only hold mtx_wifi_data for a few
+ *	instructions.
  *
  *	Record every pin, task, object and interface in TEAM.md.
  */
@@ -67,14 +76,24 @@ static const UH field_max[WIFI_TOPIC_COUNT] = {
 #define CYW43_LINK_UP_VALUE 3	/* CYW43_LINK_UP in cyw43.h */
 
 extern int mqtt_utk_is_connected(void) __attribute__((weak));
+extern int rest_utk_is_connected(void) __attribute__((weak));
+
+/* REST error codes shared with rest_utk.h (kept in step by hand: this file
+   must not include lwIP headers). */
+#define REST_UTK_BAD   (-1)
+#define REST_UTK_BUSY  (-2)
 
 /* ------------------------------------------------------------------ *
  *  Kernel objects and shared state
  * ------------------------------------------------------------------ */
 
 static ID mbf_wifi_tx;		/* wifi_task (and PING) -> MQTT, frames */
-static ID mbf_wifi_rx;		/* MQTT -> controller, WIFI_COMMAND     */
-static ID mtx_wifi_data;	/* guards latest, frame_seq and stats   */
+static ID mbf_wifi_rx;		/* MQTT/REST -> controller, WIFI_COMMAND */
+static ID mtx_wifi_data;	/* guards latest, frame_seq, stats, cmd_seq */
+#if TM_REST_CLIENT
+static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
+static UB cmd_seq;		/* next 5-bit command sequence number   */
+#endif
 
 /* Latest value of each field, packed to its range: two 32-bit words. */
 static struct {
@@ -160,6 +179,46 @@ EXPORT ER wifi_command_poll(WIFI_COMMAND *cmd)
 
 	sz = tk_rcv_mbf(mbf_wifi_rx, cmd, TMO_POL);
 	return (sz < E_OK) ? (ER)sz : E_OK;	/* E_TMOUT = no command */
+}
+
+EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
+{
+#if TM_REST_CLIENT
+	UB  msg[3];
+	INT len;
+	ER  er;
+
+	if (id == WIFI_CMD_NONE || id >= WIFI_CMD_COUNT) {
+		return E_PAR;
+	}
+	if (mbf_cmd_out <= 0) {
+		return E_OBJ;
+	}
+
+	er = data_lock(TMO_FEVR);
+	if (er < E_OK) {
+		return er;
+	}
+	msg[0] = (UB)((id & WIFI_CMD_ID_MASK) |
+		      ((cmd_seq & WIFI_CMD_SEQ_MASK) << WIFI_CMD_SEQ_SHIFT));
+	cmd_seq = (UB)((cmd_seq + 1U) & WIFI_CMD_SEQ_MASK);
+	data_unlock();
+
+	/* Same wire format as MQTT: 1 byte, or 3 with the argument. */
+	len = 1;
+	if (arg != 0) {
+		msg[1] = (UB)((UH)arg & 0xFFU);
+		msg[2] = (UB)((UH)arg >> 8);
+		len = 3;
+	}
+
+	/* Never block the caller on the network: full queue = E_TMOUT. */
+	return tk_snd_mbf(mbf_cmd_out, msg, len, TMO_POL);
+#else
+	(void)id;
+	(void)arg;
+	return E_NOSPT;		/* only the REST=client build sends commands */
+#endif
 }
 
 EXPORT WIFI_LINK_STATE wifi_get_state(void)
@@ -395,31 +454,31 @@ void mqtt_utk_app_tx_done(int ok)
 	}
 }
 
-/* A complete MQTT message arrived (raw bytes, not a string).
- * Commands on WIFI_CMD_TOPIC use the binary format in subsystem1.h;
- * tools/wifi_mqtt_tool.py builds them.  Nothing here prints: this is the
- * e-stop path, and console output is slow. */
-void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
+/* Decode one binary command (format in subsystem1.h) and hand it to the
+ * Vehicle Controller.  Shared by MQTT and REST, so both transports accept
+ * exactly the same bytes.  Returns:
+ *   E_OK    queued (or PING: *ping is set and the caller answers it)
+ *   E_PAR   rejected: bad length or id (counted)
+ *   E_QOVR  controller queue full (counted)
+ * Nothing here prints: this is the e-stop path, and console output is
+ * slow. */
+static ER accept_command(const UB *data, int len, BOOL *ping)
 {
 	WIFI_COMMAND cmd = {0};
-	UB frame[WIFI_FRAME_BYTES];
 	UB id;
-	INT n;
 
-	if (topic == NULL || data == NULL || !str_eq(topic, WIFI_CMD_TOPIC)) {
-		return;			/* e.g. the heartbeat echo */
-	}
+	*ping = FALSE;
 
 	/* Check the length BEFORE reading data[0]: an empty payload is
-	   legal MQTT and would otherwise read a stale byte. */
-	if (len != 1 && len != 3) {
+	   legal MQTT/HTTP and would otherwise read a stale byte. */
+	if (data == NULL || (len != 1 && len != 3)) {
 		STAT_INC(commands_rejected);
-		return;
+		return E_PAR;
 	}
 	id = (UB)(data[0] & WIFI_CMD_ID_MASK);
 	if (id == WIFI_CMD_NONE || id >= WIFI_CMD_COUNT) {
 		STAT_INC(commands_rejected);
-		return;
+		return E_PAR;
 	}
 
 	/* E-stop: raise the request bit first, before any locking or
@@ -435,20 +494,201 @@ void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
 	}
 	STAT_INC(commands_received);
 
-	/* PING is answered here with a frame, so the link can be tested end
-	   to end before any controller exists.  TMO_POL: never wait here. */
+	/* PING is answered by WiFi itself, so the link can be tested end to
+	   end before any controller exists. */
 	if (cmd.id == WIFI_CMD_PING) {
-		n = wifi_build_frame(frame, (INT)sizeof(frame), TMO_POL);
-		if (n > 0) {
-			(void)tk_snd_mbf(mbf_wifi_tx, frame, n, TMO_POL);
-		}
-		return;
+		*ping = TRUE;
+		return E_OK;
 	}
 
 	if (tk_snd_mbf(mbf_wifi_rx, &cmd, sizeof(cmd), TMO_POL) != E_OK) {
 		STAT_INC(commands_dropped);
+		return E_QOVR;
+	}
+	return E_OK;
+}
+
+/* A complete MQTT message arrived (raw bytes, not a string).
+ * Commands on WIFI_CMD_TOPIC use the binary format in subsystem1.h;
+ * tools/wifi_mqtt_tool.py builds them. */
+void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
+{
+	UB frame[WIFI_FRAME_BYTES];
+	BOOL ping;
+	INT n;
+
+	if (topic == NULL || data == NULL || !str_eq(topic, WIFI_CMD_TOPIC)) {
+		return;			/* e.g. the heartbeat echo */
+	}
+
+	/* MQTT answers PING with an extra frame on car22/telemetry.
+	   TMO_POL: never wait here. */
+	if (accept_command(data, len, &ping) == E_OK && ping) {
+		n = wifi_build_frame(frame, (INT)sizeof(frame), TMO_POL);
+		if (n > 0) {
+			(void)tk_snd_mbf(mbf_wifi_tx, frame, n, TMO_POL);
+		}
 	}
 }
+
+/* ------------------------------------------------------------------ *
+ *  Hooks called by lib/liblwip/sysdepend/pico_rp2040/rest_utk.c
+ * ------------------------------------------------------------------ */
+
+#if TM_REST_SERVER
+
+static int uint_append(char *dst, int len, int max, UW v)
+{
+	char tmp[10];
+	int  n = 0;
+
+	do {
+		tmp[n++] = (char)('0' + (v % 10U));
+		v /= 10U;
+	} while (v != 0U && n < (int)sizeof(tmp));
+	while (n > 0 && len < max - 1) {
+		dst[len++] = tmp[--n];
+	}
+	dst[len] = '\0';
+	return len;
+}
+
+/* POST /cmd.  Returns the reply body length (0 = 204 No Content), or
+   REST_UTK_BAD (400) / REST_UTK_BUSY (503).  PING replies with a frame. */
+int rest_utk_app_cmd(const UB *data, int len, UB *reply, int reply_max)
+{
+	BOOL ping;
+	ER er;
+	INT n;
+
+	er = accept_command(data, len, &ping);
+	if (er == E_PAR) {
+		return REST_UTK_BAD;
+	}
+	if (er != E_OK) {
+		return REST_UTK_BUSY;
+	}
+	if (!ping) {
+		return 0;
+	}
+	n = wifi_build_frame(reply, reply_max, TMO_POL);
+	return (n > 0) ? (int)n : REST_UTK_BUSY;
+}
+
+/* GET /telemetry: a fresh frame with the latest values. */
+int rest_utk_app_frame(UB *buf, int buf_max)
+{
+	INT n = wifi_build_frame(buf, buf_max, TMO_POL);
+
+	if (n > 0) {
+		STAT_INC(sent);
+	}
+	return (n > 0) ? (int)n : 0;
+}
+
+/* GET /: one line for a browser or curl. */
+int rest_utk_app_status(char *buf, int buf_max)
+{
+	WIFI_STATS s;
+	int n = 0;
+
+	wifi_get_stats(&s);
+	n = append(buf, n, buf_max, "car22 wifi ");
+	n = append(buf, n, buf_max, state_name[s.state]);
+	n = append(buf, n, buf_max, " cmds=");
+	n = uint_append(buf, n, buf_max, s.commands_received);
+	n = append(buf, n, buf_max, " rejected=");
+	n = uint_append(buf, n, buf_max, s.commands_rejected);
+	n = append(buf, n, buf_max, " frames=");
+	n = uint_append(buf, n, buf_max, s.sent);
+	n = append(buf, n, buf_max, "\n");
+	return n;
+}
+
+#endif /* TM_REST_SERVER */
+
+#if TM_REST_CLIENT
+
+/* Next queued command to POST.  Returns its length, 0 if none. */
+int rest_utk_app_cmd_take(UB *buf, int buf_max)
+{
+	UB  msg[3];
+	INT sz;
+	INT i;
+
+	if (mbf_cmd_out <= 0 || buf_max < (int)sizeof(msg)) {
+		return 0;
+	}
+	sz = tk_rcv_mbf(mbf_cmd_out, msg, TMO_POL);
+	if (sz != 1 && sz != 3) {
+		return 0;
+	}
+	for (i = 0; i < sz; i++) {
+		buf[i] = msg[i];
+	}
+	return (int)sz;
+}
+
+/* The car answered a POST /cmd (http_status > 0), or it was dropped
+   after the retries (http_status < 0). */
+void rest_utk_app_cmd_done(const UB *cmd, int len, int http_status)
+{
+	(void)cmd;
+	(void)len;
+	if (http_status >= 200 && http_status < 300) {
+		STAT_INC(sent);
+	} else {
+		STAT_INC(send_failed);
+	}
+}
+
+/* Read nbits at bit position *pos, LSB first (inverse of put_bits). */
+static UW get_bits(const UB *buf, UH *pos, UB nbits)
+{
+	UW v = 0;
+	UB i;
+
+	for (i = 0; i < nbits; i++) {
+		if ((buf[*pos >> 3] >> (*pos & 7U)) & 1U) {
+			v |= (UW)1U << i;
+		}
+		(*pos)++;
+	}
+	return v;
+}
+
+/* GET /telemetry answered: decode the car's frame and print it. */
+void rest_utk_app_telemetry(const UB *frame, int len)
+{
+	UW seq, link, present, state, distance, hump, obstacle, barcode, fault;
+	UH pos = 0;
+
+	if (frame == NULL || len != WIFI_FRAME_BYTES) {
+		tm_printf((UB*)"rest: telemetry has %d bytes, expected %d\n",
+			  len, WIFI_FRAME_BYTES);
+		return;
+	}
+	seq      = get_bits(frame, &pos, WIFI_BITS_SEQ);
+	link     = get_bits(frame, &pos, WIFI_BITS_LINK);
+	present  = get_bits(frame, &pos, WIFI_TOPIC_COUNT);
+	state    = get_bits(frame, &pos, WIFI_BITS_STATE);
+	distance = get_bits(frame, &pos, WIFI_BITS_DISTANCE_CM);
+	hump     = get_bits(frame, &pos, WIFI_BITS_HUMP_PEAK_MM);
+	obstacle = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_CM_X10);
+	barcode  = get_bits(frame, &pos, WIFI_BITS_BARCODE);
+	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
+
+	tm_printf((UB*)"rest: car seq=%u link=%s present=0x%02x state=%u"
+		  " dist=%ucm hump=%umm obst=%u.%ucm barcode=%u fault=0x%04x\n",
+		  (unsigned)seq,
+		  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
+		  (unsigned)present, (unsigned)state, (unsigned)distance,
+		  (unsigned)hump, (unsigned)(obstacle / 10U),
+		  (unsigned)(obstacle % 10U), (unsigned)barcode,
+		  (unsigned)fault);
+}
+
+#endif /* TM_REST_CLIENT */
 
 /* ------------------------------------------------------------------ *
  *  WiFi task: tracks link state, queues frames, prints a report
@@ -465,6 +705,26 @@ void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
 #define WIFI_DEMO_TELEMETRY 0
 #else
 #define WIFI_DEMO_TELEMETRY 1
+#endif
+
+/* REST controller only: send a harmless PING to the car every
+   WIFI_DEMO_CMD_MS, so the command path can be seen working before any
+   real remote-control task calls wifi_command_send().  0 = off. */
+#if TM_REST_CLIENT && !APP_TEST
+#ifndef WIFI_DEMO_CMD_MS
+#define WIFI_DEMO_CMD_MS 5000
+#endif
+#else
+#undef WIFI_DEMO_CMD_MS
+#define WIFI_DEMO_CMD_MS 0
+#endif
+
+/* Frames are only queued for MQTT to publish.  A REST-only image serves
+   frames on request instead, so queueing would just fill and drop. */
+#if TM_REST && !TM_MQTT
+#define WIFI_QUEUE_FRAMES 0
+#else
+#define WIFI_QUEUE_FRAMES 1
 #endif
 
 static WIFI_LINK_STATE read_link_state(void)
@@ -486,7 +746,12 @@ static WIFI_LINK_STATE read_link_state(void)
 	if (st.ip_addr == 0) {
 		return WIFI_LINK_WAIT_IP;
 	}
+	/* CONNECTED = at least one transport is working: MQTT holds a broker
+	   connection, or REST is listening (car) / the car answers (controller). */
 	if (mqtt_utk_is_connected != NULL && mqtt_utk_is_connected()) {
+		return WIFI_LINK_CONNECTED;
+	}
+	if (rest_utk_is_connected != NULL && rest_utk_is_connected()) {
 		return WIFI_LINK_CONNECTED;
 	}
 	return WIFI_LINK_CONNECTING;
@@ -503,6 +768,10 @@ static void wifi_task(INT stacd, void *exinf)
 	INT frame_elapsed = 0;
 #if WIFI_DEMO_TELEMETRY
 	INT demo_value = 0;
+#endif
+#if WIFI_DEMO_CMD_MS
+	INT demo_cmd_elapsed = 0;
+	ER  er;
 #endif
 
 	(void)stacd;
@@ -528,8 +797,22 @@ static void wifi_task(INT stacd, void *exinf)
 						     demo_value);
 			demo_value = (demo_value + 1) % (WIFI_MAX_DISTANCE_CM + 1);
 #endif
+#if WIFI_QUEUE_FRAMES
 			queue_frame();
+#endif
 		}
+
+#if WIFI_DEMO_CMD_MS
+		demo_cmd_elapsed += WIFI_TASK_PERIOD_MS;
+		if (demo_cmd_elapsed >= WIFI_DEMO_CMD_MS) {
+			demo_cmd_elapsed = 0;
+			er = wifi_command_send(WIFI_CMD_PING, 0);
+			if (er != E_OK) {
+				tm_printf((UB*)"wifi: demo PING not queued, er=%d\n",
+					  (int)er);
+			}
+		}
+#endif
 
 		report_elapsed += WIFI_TASK_PERIOD_MS;
 		if (report_elapsed >= WIFI_REPORT_MS) {
@@ -575,6 +858,15 @@ EXPORT ER subsystem1_init(void)
 	if (mbf_wifi_rx < E_OK) {
 		return mbf_wifi_rx;
 	}
+
+#if TM_REST_CLIENT
+	cmbf.bufsz  = WIFI_TX_CMD_DEPTH * MBF_COST(3);
+	cmbf.maxmsz = 3;			/* 1- or 3-byte command */
+	mbf_cmd_out = tk_cre_mbf(&cmbf);
+	if (mbf_cmd_out < E_OK) {
+		return mbf_cmd_out;
+	}
+#endif
 
 	cmtx.mtxatr = TA_INHERIT;
 	mtx_wifi_data = tk_cre_mtx(&cmtx);

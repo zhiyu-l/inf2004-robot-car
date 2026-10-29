@@ -22,6 +22,11 @@
    across files. */
 IMPORT void mqtt_utk_app_rx(const char *topic, const UB *data, int len);
 IMPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo);
+#if TM_REST_SERVER
+/* Normally called by rest_utk.c for POST /cmd and GET /telemetry. */
+IMPORT int rest_utk_app_cmd(const UB *data, int len, UB *reply, int reply_max);
+IMPORT int rest_utk_app_frame(UB *buf, int buf_max);
+#endif
 
 #define CMD_TOPIC "car22/cmd"
 
@@ -235,6 +240,46 @@ EXPORT void subsystem1_test(void)
 	} else {
 		TEST_CHECK("S1-U17", FALSE, "could not create a test event flag");
 	}
+
+	/* ---- REST transport (wifi-rest branch) ------------------------- */
+
+#if TM_REST_SERVER
+	{
+		UB reply[16];
+		int r1, r2, r3;
+
+		drain_commands();
+		cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 11);
+		cmd[1] = 0x05;
+		cmd[2] = 0x00;
+		r1 = rest_utk_app_cmd(cmd, 3, reply, (int)sizeof(reply));
+		er = wifi_command_poll(&c);
+		r2 = rest_utk_app_cmd(cmd, 2, reply, (int)sizeof(reply));	/* bad length */
+		cmd[0] = CMD_BYTE(WIFI_CMD_PING, 1);
+		r3 = rest_utk_app_cmd(cmd, 1, reply, (int)sizeof(reply));
+		TEST_CHECK("S1-U19", r1 == 0 && er == E_OK && c.id == WIFI_CMD_STOP &&
+			   c.seq == 11 && c.arg == 5 &&
+			   r2 == -1 && r3 == WIFI_FRAME_BYTES,
+			   "POST /cmd hook: STOP queued (204), bad length 400, PING returns a frame");
+
+		TEST_CHECK("S1-U20", rest_utk_app_frame(reply, (int)sizeof(reply)) ==
+			   WIFI_FRAME_BYTES,
+			   "GET /telemetry hook returns one 9-byte frame");
+	}
+#endif
+
+#if TM_REST_CLIENT
+	/* Only the return codes: cyw43_utk_task may POST (and so take) a
+	   queued command at any moment, so its contents are checked on the
+	   two-board test (S1-I08) instead. */
+	TEST_CHECK("S1-U21", wifi_command_send(WIFI_CMD_NONE, 0) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_COUNT, 0) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_PING, 0) == E_OK,
+		   "wifi_command_send rejects bad ids, queues a valid one");
+#else
+	TEST_CHECK("S1-U22", wifi_command_send(WIFI_CMD_STOP, 0) == E_NOSPT,
+		   "wifi_command_send is refused outside the REST client image");
+#endif
 
 	TEST_SUMMARY("subsystem1");
 }
