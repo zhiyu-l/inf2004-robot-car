@@ -4,6 +4,9 @@
 
 #include <stdint.h>
 
+/* Centre distance below this threshold triggers a stop request (30.0 cm). */
+#define S5_DETECT_DISTANCE_X10 (300U)
+
 typedef enum
 {
     S5_DIRECTION_NONE = 0,

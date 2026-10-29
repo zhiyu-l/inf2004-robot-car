@@ -11,6 +11,7 @@
 #define S5_PROFILE_SWEEP_STEP_US (25U)
 #define S5_SERVO_MOVE_STEP_US (25U)
 #define S5_SERVO_MOVE_DELAY_MS (20U)
+#define S5_SCAN_PAUSE_MS       (250U)
 #define S5_SERVO_SCAN_MIN_PULSE_US (1300U)
 #define S5_SERVO_SCAN_MAX_PULSE_US (1700U)
 /* Accumulate Buddy 5 fault causes in one five-bit mask for scan reporting. */
@@ -19,6 +20,8 @@
 #define S5_FAULT_SERVO         (1U << 2)
 #define S5_FAULT_SWEEP         (1U << 3)
 #define S5_FAULT_GEOMETRY      (1U << 4)
+
+EXPORT ID s5_stop_events;
 
 static struct
 {
@@ -62,6 +65,31 @@ static uint8_t fault_bit_for_status(s5_ultrasonic_status_t status)
 	default:
 		return 0U;
 	}
+}
+
+/* Buddy 5 publishes stop requests; only the motor owner controls the motors. */
+static ER s5_latch_stop_request(UINT request)
+{
+	if (s5_stop_events <= 0) return E_OBJ;
+	return tk_set_flg(s5_stop_events, request);
+}
+
+static ER s5_request_obstacle_stop_and_wait(void)
+{
+	UINT acknowledged = 0U;
+	ER error;
+
+	error = s5_latch_stop_request(S5_STOP_REQUEST_OBSTACLE);
+	if (error != E_OK) return error;
+
+	tm_printf((UB *)"[S5] close-range obstacle; stop request latched; "
+		  "waiting for motor stop\n");
+	error = tk_wai_flg(s5_stop_events,
+			   S5_STOP_ACKNOWLEDGED,
+			   TWF_ORW | TWF_BITCLR,
+			   &acknowledged,
+			   TMO_FEVR);
+	return error;
 }
 
 static ER s5_servo_move_smooth(uint16_t target_pulse_us)
@@ -174,13 +202,7 @@ static void print_profile(
 	if (profile->obstacle_detected == 0U) {
 		action = "CLEAR";
 	} else if (profile->safe_to_bypass == 0U) {
-		if (profile->candidate_direction == S5_DIRECTION_LEFT) {
-			action = "LEFT_CANDIDATE_UNVERIFIED";
-		} else if (profile->candidate_direction == S5_DIRECTION_RIGHT) {
-			action = "RIGHT_CANDIDATE_UNVERIFIED";
-		} else {
-			action = "STOP_REQUIRED_NOT_SENT";
-		}
+		action = "STOP_REQUESTED";
 	} else if (profile->candidate_direction == S5_DIRECTION_LEFT) {
 		action = "BYPASS_LEFT";
 	} else {
@@ -278,6 +300,7 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t right_status;
 	uint16_t scan_number;
 	uint8_t fault_mask;
+	uint8_t stop_acknowledged;
 #if S5_SERVO_PULSE_US_PER_DEGREE_X10 > 0U && S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 	s5_ultrasonic_status_t sweep_status;
 #endif
@@ -295,20 +318,47 @@ static void subsystem5_task(INT stacd, void *exinf)
 		centre_status = S5_ULTRASONIC_INVALID;
 		right_status = S5_ULTRASONIC_INVALID;
 		fault_mask = 0U;
-		left_status = scan_position_filtered(1300U, &left);
-		if (left_status != S5_ULTRASONIC_OK) {
-			fault_mask |= fault_bit_for_status(left_status);
-			goto scan_fault;
-		}
+		stop_acknowledged = 0U;
+		/* Check straight ahead first so an obstacle can request a stop now. */
 		centre_status = scan_position_filtered(1500U, &centre);
 		if (centre_status != S5_ULTRASONIC_OK) {
 			fault_mask |= fault_bit_for_status(centre_status);
 			goto scan_fault;
 		}
+		if (centre.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+			ER stop_error = s5_request_obstacle_stop_and_wait();
+			if (stop_error != E_OK) {
+				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed: %d\n",
+					  (INT)stop_error);
+				goto scan_fault;
+			}
+			stop_acknowledged = 1U;
+		}
+		left_status = scan_position_filtered(1300U, &left);
+		if (left_status != S5_ULTRASONIC_OK) {
+			fault_mask |= fault_bit_for_status(left_status);
+			goto scan_fault;
+		}
+		if (stop_acknowledged == 0U &&
+		    left.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+			if (s5_request_obstacle_stop_and_wait() != E_OK) {
+				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed\n");
+				goto scan_fault;
+			}
+			stop_acknowledged = 1U;
+		}
 		right_status = scan_position_filtered(1700U, &right);
 		if (right_status != S5_ULTRASONIC_OK) {
 			fault_mask |= fault_bit_for_status(right_status);
 			goto scan_fault;
+		}
+		if (stop_acknowledged == 0U &&
+		    right.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+			if (s5_request_obstacle_stop_and_wait() != E_OK) {
+				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed\n");
+				goto scan_fault;
+			}
+			stop_acknowledged = 1U;
 		}
 
 		if (s5_profile_from_readings(
@@ -341,11 +391,23 @@ static void subsystem5_task(INT stacd, void *exinf)
 		tm_printf((UB *)"\n");
 
 		s5_servo_move_smooth(1500U);
-		tk_dly_tsk(5000);
+		if (profile.obstacle_detected != 0U) {
+			tm_printf((UB *)"[S5] stopped profile captured; scan latched\n");
+			while (1) tk_dly_tsk(1000);
+		}
+		tk_dly_tsk(S5_SCAN_PAUSE_MS);
 		continue;
 
 scan_fault:
 		/* Never continue scanning or publish a bypass from partial data. */
+		{
+			ER stop_error = s5_latch_stop_request(
+				S5_STOP_REQUEST_SENSOR_FAULT);
+			if (stop_error != E_OK) {
+				tm_printf((UB *)"[S5] CRITICAL: sensor-fault stop request failed: %d\n",
+					  (INT)stop_error);
+			}
+		}
 		s5_servo_move_smooth(1500U);
 		tm_printf((UB *)"[S5 %u] FAULT mask=0x%02x; p1300=%s "
 			  "p1500=%s p1700=%s; scanning stopped\n",
@@ -363,6 +425,13 @@ scan_fault:
 EXPORT ER subsystem5_init(void)
 {
 	ER error;
+	T_CFLG cflg = {0};
+
+	/* Sticky safety requests; no scanning task can clear a motor stop. */
+	cflg.flgatr = TA_TFIFO | TA_WMUL;
+	cflg.iflgptn = 0U;
+	s5_stop_events = tk_cre_flg(&cflg);
+	if (s5_stop_events < E_OK) return s5_stop_events;
 
 	error = s5_ultrasonic_init();
 	if (error != E_OK) return error;

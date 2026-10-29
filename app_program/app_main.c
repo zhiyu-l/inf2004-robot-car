@@ -2,7 +2,7 @@
  * Isolated Buddy 2 motion bench test.
  *
  * Build with SMP=0.
- * Other application subsystems are not started.
+ * Buddy 5 is started for stop-event integration; other subsystems remain off.
  *
  * Firmware runs the selected test once on every boot.
  * Keep both drive wheels lifted for initial regression testing.
@@ -15,6 +15,7 @@
 #include "motor_bench/motor.h"
 #include "motor_bench/encoder.h"
 #include "motor_bench/motion_control.h"
+#include "subsystem5/subsystem5.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
 
@@ -25,7 +26,7 @@
  * Left/right values: degrees.
  */
 #define BENCH_COMMAND             (CMD_FORWARD)
-#define BENCH_COMMAND_VALUE       (30.0f)
+#define BENCH_COMMAND_VALUE       (60.0f)
 #define BENCH_BASE_SPEED_CMS      (8.0f)
 
 #define BENCH_START_DELAY_MS      (5000U)
@@ -62,7 +63,7 @@ typedef struct
 } bench_legacy_feedback_t;
 
 /*
- * Seven possible test outcomes fit in three bits.
+ * Nine possible test outcomes require four bits.
  */
 typedef enum
 {
@@ -72,12 +73,14 @@ typedef enum
     BENCH_ENCODER_INACTIVE,
     BENCH_MOTION_FAULT,
     BENCH_KERNEL_ERROR,
-    BENCH_COMMAND_REJECTED
+    BENCH_COMMAND_REJECTED,
+    BENCH_OBSTACLE_STOPPED,
+    BENCH_SENSOR_FAULT_STOPPED
 } bench_result_t;
 
 typedef struct
 {
-    uint8_t result : 3;
+    uint8_t result : 4;
     uint8_t motion_ready : 1;
 } bench_flags_t;
 
@@ -168,10 +171,75 @@ static void bench_print_result(UINT result)
         tm_printf((UB *)"[RESULT] command rejected\n");
         break;
 
+    case BENCH_OBSTACLE_STOPPED:
+        tm_printf((UB *)"[RESULT] obstacle request stopped the car\n");
+        break;
+
+    case BENCH_SENSOR_FAULT_STOPPED:
+        tm_printf((UB *)"[RESULT] sensor fault request stopped the car\n");
+        break;
+
     default:
         tm_printf((UB *)"[RESULT] test not run\n");
         break;
     }
+}
+
+/*
+ * Read Buddy 5's sticky event bits from the motion-owning task.
+ * A failed read is treated as a stop condition by the caller.
+ */
+static ER bench_read_s5_stop_request(UINT *requests)
+{
+    T_RFLG flag_state = {0};
+    ER er;
+
+    if (requests == 0)
+    {
+        return E_PAR;
+    }
+
+    *requests = 0U;
+    er = tk_ref_flg(s5_stop_events, &flag_state);
+    if (er != E_OK)
+    {
+        return er;
+    }
+
+    *requests = (UINT)flag_state.flgptn &
+        (S5_STOP_REQUEST_OBSTACLE | S5_STOP_REQUEST_SENSOR_FAULT);
+    return E_OK;
+}
+
+static bool bench_s5_stop_requested(bench_result_t *result)
+{
+    UINT requests;
+    ER er;
+
+    er = bench_read_s5_stop_request(&requests);
+    if (er != E_OK)
+    {
+        tm_printf((UB *)"[BENCH] CRITICAL: cannot read Buddy 5 stop flag: %d\n",
+                  (INT)er);
+        *result = BENCH_KERNEL_ERROR;
+        return true;
+    }
+
+    if ((requests & S5_STOP_REQUEST_SENSOR_FAULT) != 0U)
+    {
+        tm_printf((UB *)"[BENCH] Buddy 5 sensor fault; stopping\n");
+        *result = BENCH_SENSOR_FAULT_STOPPED;
+        return true;
+    }
+
+    if ((requests & S5_STOP_REQUEST_OBSTACLE) != 0U)
+    {
+        tm_printf((UB *)"[BENCH] Buddy 5 obstacle request; stopping\n");
+        *result = BENCH_OBSTACLE_STOPPED;
+        return true;
+    }
+
+    return false;
 }
 
 EXPORT INT usermain(void)
@@ -190,6 +258,10 @@ EXPORT INT usermain(void)
     uint32_t left_inactive_ms = 0U;
     uint32_t right_inactive_ms = 0U;
     uint32_t print_elapsed_ms = 0U;
+    uint32_t start_wait_ms;
+    UINT s5_requests;
+    bool s5_started = false;
+    bool s5_obstacle_acknowledged = false;
 
     /*
      * Initialise the motor driver first and establish a stopped state.
@@ -239,6 +311,24 @@ EXPORT INT usermain(void)
     motion_reset_encoders();
     motion_set_base_speed(BENCH_BASE_SPEED_CMS);
 
+    /* The bench task remains the sole owner of all motion API calls. */
+    er = subsystem5_init();
+    if (er != E_OK)
+    {
+        tm_printf((UB *)"[BENCH] subsystem5_init failed: %d\n", (INT)er);
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+
+    er = subsystem5_start();
+    if (er != E_OK)
+    {
+        tm_printf((UB *)"[BENCH] subsystem5_start failed: %d\n", (INT)er);
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+    s5_started = true;
+
     feedback = motion_get_feedback();
 
     if ((feedback.faults != MOTION_FAULT_NONE) ||
@@ -256,23 +346,34 @@ EXPORT INT usermain(void)
     bench_print_sizes();
 
     tm_printf(
-        (UB *)"\n[BENCH] one-shot forward test: 300 mm\n"
+        (UB *)"\n[BENCH] one-shot forward test: 600 mm\n"
                 "[BENCH] left encoder GP2/GP3; right GP4/GP5\n"
                 "[BENCH] base-speed setting: 80 mm/s\n"
                 "[BENCH] starting in %u ms\n",
         (UINT)BENCH_START_DELAY_MS
     );
 
-    er = tk_dly_tsk(BENCH_START_DELAY_MS);
-
-    if (er != E_OK)
+    for (start_wait_ms = 0U;
+         start_wait_ms < BENCH_START_DELAY_MS;
+         start_wait_ms += BENCH_UPDATE_DELAY_MS)
     {
-        tm_printf(
-            (UB *)"[BENCH] start delay failed: %d\n",
-            (INT)er
-        );
+        if (bench_s5_stop_requested(&result))
+        {
+            goto stopped;
+        }
 
-        result = BENCH_KERNEL_ERROR;
+        er = tk_dly_tsk(BENCH_UPDATE_DELAY_MS);
+        if (er != E_OK)
+        {
+            tm_printf((UB *)"[BENCH] start delay failed: %d\n", (INT)er);
+            result = BENCH_KERNEL_ERROR;
+            goto stopped;
+        }
+    }
+
+    /* Close the race between the final delay poll and starting the motors. */
+    if (bench_s5_stop_requested(&result))
+    {
         goto stopped;
     }
 
@@ -306,6 +407,11 @@ EXPORT INT usermain(void)
          */
         motion_update();
         feedback = motion_get_feedback();
+
+        if (bench_s5_stop_requested(&result))
+        {
+            break;
+        }
 
         /*
          * Check faults before treating not-busy as completion.
@@ -360,6 +466,11 @@ EXPORT INT usermain(void)
          */
         motion_update();
         feedback = motion_get_feedback();
+
+        if (bench_s5_stop_requested(&result))
+        {
+            break;
+        }
 
         if ((feedback.faults != MOTION_FAULT_NONE) ||
             (feedback.state == MOTION_FAULT))
@@ -452,6 +563,25 @@ stopped:
         result = BENCH_MOTION_FAULT;
     }
 
+    /* Acknowledge only after the explicit zero-output command succeeded. */
+    if (s5_started && er == E_OK &&
+        bench_read_s5_stop_request(&s5_requests) == E_OK &&
+        (s5_requests & S5_STOP_REQUEST_OBSTACLE) != 0U)
+    {
+        ER ack_error = tk_set_flg(s5_stop_events, S5_STOP_ACKNOWLEDGED);
+        if (ack_error == E_OK)
+        {
+            s5_obstacle_acknowledged = true;
+            tm_printf((UB *)"[BENCH] stopped; Buddy 5 may measure side ranges\n");
+        }
+        else
+        {
+            tm_printf((UB *)"[BENCH] stop acknowledgement failed: %d\n",
+                      (INT)ack_error);
+            result = BENCH_MOTION_FAULT;
+        }
+    }
+
     if (motion_ready)
     {
         feedback = motion_get_feedback();
@@ -476,11 +606,36 @@ stopped:
     bench_print_result((UINT)result);
 
     /*
-     * Never restart the movement automatically.
+     * Never restart movement automatically. Keep servicing a late Buddy 5
+     * stop event so its scan task can finish side measurements even when the
+     * one-shot bench movement has already completed.
      */
     for (;;)
     {
-        (void)tk_slp_tsk(TMO_FEVR);
+        if (s5_started && !s5_obstacle_acknowledged &&
+            bench_read_s5_stop_request(&s5_requests) == E_OK &&
+            (s5_requests & S5_STOP_REQUEST_OBSTACLE) != 0U)
+        {
+            /* The motion has already ended; reaffirm zero output first. */
+            er = motor_stop_all();
+            if (er == E_OK)
+            {
+                er = tk_set_flg(s5_stop_events, S5_STOP_ACKNOWLEDGED);
+            }
+
+            if (er == E_OK)
+            {
+                s5_obstacle_acknowledged = true;
+                tm_printf((UB *)"[BENCH] already stopped; Buddy 5 may measure sides\n");
+            }
+            else
+            {
+                tm_printf((UB *)"[BENCH] late stop acknowledgement failed: %d\n",
+                          (INT)er);
+            }
+        }
+
+        (void)tk_dly_tsk(BENCH_UPDATE_DELAY_MS);
     }
 
     return 0;
