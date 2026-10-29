@@ -242,23 +242,33 @@ TINYUSB_SRCS := tusb.c \
                 portable/raspberrypi/rp2040/dcd_rp2040.c
 TINYUSB_OBJS := $(addprefix ./mtkernel_3/tinyusb/,$(TINYUSB_SRCS:.c=.o))
 
+# Include directories for the installed Pico SDK.
+# Support both older and newer directory layouts.
+USB_SDK_INCLUDE_CANDIDATES := \
+    $(PICO_SDK_PATH)/src/common/pico_base/include \
+    $(PICO_SDK_PATH)/src/common/pico_base_headers/include \
+    $(PICO_SDK_PATH)/src/common/pico_binary_info/include \
+    $(PICO_SDK_PATH)/src/boards/include \
+    $(PICO_SDK_PATH)/src/rp2_common/pico_platform/include \
+    $(PICO_SDK_PATH)/src/rp2040/pico_platform/include \
+    $(PICO_SDK_PATH)/src/rp2_common/pico_platform_compiler/include \
+    $(PICO_SDK_PATH)/src/rp2_common/pico_platform_sections/include \
+    $(PICO_SDK_PATH)/src/rp2_common/pico_platform_panic/include \
+    $(PICO_SDK_PATH)/src/rp2_common/pico_platform_common/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_base/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_irq/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_resets/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_sync/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_sync_spin_lock/include \
+    $(PICO_SDK_PATH)/src/rp2_common/hardware_timer/include \
+    $(PICO_SDK_PATH)/src/rp2040/hardware_regs/include \
+    $(PICO_SDK_PATH)/src/rp2040/hardware_structs/include
+
+USB_SDK_INCLUDE_DIRS := $(wildcard $(USB_SDK_INCLUDE_CANDIDATES))
+
 USB_INCLUDES := -I"$(USBDIR)" \
                 -I"$(TINYUSB_PATH)/src" \
-                -I"$(PICO_SDK_PATH)/src/common/pico_base_headers/include" \
-                -I"$(PICO_SDK_PATH)/src/common/pico_binary_info/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2040/pico_platform/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/pico_platform_compiler/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/pico_platform_sections/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/pico_platform_panic/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/pico_platform_common/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_base/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_irq/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_resets/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_sync/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_sync_spin_lock/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2_common/hardware_timer/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2040/hardware_regs/include" \
-                -I"$(PICO_SDK_PATH)/src/rp2040/hardware_structs/include"
+                $(foreach dir,$(USB_SDK_INCLUDE_DIRS),-I"$(dir)")
 
 CFLAGS += -DTM_CONSOLE_USB_CDC=1 -DNDEBUG $(USB_INCLUDES)
 
