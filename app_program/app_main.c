@@ -1,146 +1,487 @@
 /*
- *	app_main.c
- *	START HERE.  usermain() below is your program's entry point.
+ * Isolated Buddy 2 motion bench test.
  *
- *	How micro T-Kernel starts your code
- *	-----------------------------------
- *	  reset -> kernel initialises itself -> creates the "initial task"
- *	        -> initial task calls usermain()
+ * Build with SMP=0.
+ * Other application subsystems are not started.
  *
- *	usermain() runs inside that initial task at priority 1 (the highest).
- *	On a single core nothing you create runs until usermain() blocks, but
- *	on the dual-core build the OTHER core may start a new task at once.
- *	So usermain() works in two phases:
- *	  1. every subsystem creates its kernel objects  (subsystemN_init)
- *	  2. every subsystem starts its tasks             (subsystemN_start)
- *	and then puts the initial task to sleep forever.
- *	If usermain() RETURNS, the kernel shuts the whole system down.
+ * Firmware runs the selected test once on every boot.
+ * Keep both drive wheels lifted for initial regression testing.
  *
- *	The example system: one subsystem per folder, one task each
- *	------------------------------------------------------------
- *	  subsystem1/  WiFi      MQTT telemetry and commands (Buddy 1)
- *	  subsystem2/  Producer  makes a "sample" every 300 ms     (core 1)
- *	  subsystem3/  Consumer  collects samples into statistics  (core 0)
- *	  subsystem4/  Monitor   prints reports
- *	  subsystem5/  (empty template for the fifth student)
- *
- *	How they talk to each other (the interfaces, see TEAM.md section 5):
- *	  IF-01  S2 -> S3  mailbox mbx_samples      (owned by S3)
- *	  IF-02  S3 -> S2  semaphore sem_slots + memory pool mpf_samples
- *	                   (owned by S2: S3 hands slots and blocks back)
- *	  IF-03  S3 -> S4  message buffer mbf_summary + event flag flg_events
- *	                   (owned by S4)
- *	  IF-04  S4 -> S3  reads app_stats under mutex mtx_stats (owned by S3)
- *	  IF-05  (removed: was S4 pausing subsystem 1's LED demo task)
- *	  IF-06..08  WiFi (S1): telemetry, commands, fault flag -- TEAM.md
- *	The subsystem that RECEIVES or OWNS the data creates the object and
- *	publishes its ID in its header; the other side just uses it.
- *
- *	micro T-Kernel APIs used, and where to find them:
- *	  tasks       tk_cre_tsk tk_sta_tsk tk_slp_tsk tk_wup_tsk tk_can_wup
- *	              tk_dly_tsk tk_sus_tsk tk_rsm_tsk tk_chg_pri tk_ref_tsk
- *	              tk_get_tid tk_get_prc                         app_main.c, S1-S4
- *	  semaphore   tk_cre_sem tk_wai_sem tk_sig_sem tk_ref_sem       S2, S3, S4
- *	  mem. pool   tk_cre_mpf tk_get_mpf tk_rel_mpf tk_ref_mpf       S2, S3, S4
- *	  mailbox     tk_cre_mbx tk_snd_mbx tk_rcv_mbx                  S2, S3
- *	  mutex       tk_cre_mtx tk_loc_mtx tk_unl_mtx                  S3, S4
- *	  msg buffer  tk_cre_mbf tk_snd_mbf tk_rcv_mbf                  S3, S4
- *	  event flag  tk_cre_flg tk_set_flg tk_wai_flg                  S3, S4
- *	  cyclic      tk_cre_cyc tk_ref_cyc                             S1
- *	  alarm       tk_cre_alm tk_sta_alm tk_stp_alm                  S4
- *	  time        tk_get_tim                                        S2, S4
- *	  system      tk_ref_ver                                        app_main.c
- *
- *	Output appears on the USB serial port (115200 8N1 in any terminal).
+ * Console output follows the selected build profile:
+ * CONSOLE=uart uses UART0, not USB CDC.
  */
 
 #include "app.h"
+#include "motor_bench/motor.h"
+#include "motor_bench/encoder.h"
+#include "motor_bench/motion_control.h"
+#include <sys/machine.h>
+#include <bsp/libbsp.h> 
 
 /*
- * Create and start one task (declared in app.h for every subsystem).
- *   prc = TP_PRC1 (core 0), TP_PRC2 (core 1), or 0 for "any core".
+ * Change these settings to select the bench test.
+ *
+ * Forward/backward values: cm.
+ * Left/right values: degrees.
  */
-EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
-{
-	T_CTSK	ctsk = {0};
-	ID	tid;
-	ER	er;
+#define BENCH_COMMAND             (CMD_FORWARD)
+#define BENCH_COMMAND_VALUE       (30.0f)
+#define BENCH_BASE_SPEED_CMS      (8.0f)
 
-	ctsk.task    = entry;		/* function the task runs */
-	ctsk.itskpri = pri;		/* initial priority (1 = highest) */
-	ctsk.stksz   = TASK_STACK_SIZE;	/* kernel allocates the stack */
-	ctsk.tskatr  = TA_HLNG		/* written in a high-level language (C) */
-		     | TA_RNG3;		/* runs at user protection level */
+#define BENCH_START_DELAY_MS      (5000U)
+#define BENCH_TIMEOUT_MS          (30000U)
+#define BENCH_ENCODER_TIMEOUT_MS  (750U)
+#define BENCH_UPDATE_DELAY_MS     (10U)
+
+/*
+ * This bench driver relies on same-core encoder access.
+ * Prevent accidental use of the unpinned initial task in SMP mode.
+ */
 #if TK_SUPPORT_SMP
-	if (prc != 0) {
-		ctsk.tskatr |= TA_ASSPRC;	/* honour the affinity below */
-		ctsk.assprc  = prc;		/* which core(s) it may run on */
-	}
-#else
-	(void)prc;			/* single-core build: no affinity */
+#error "Buddy 2 bench test requires SMP=0"
 #endif
 
-	/* tk_cre_tsk: create the task.  It starts in the DORMANT state. */
-	tid = tk_cre_tsk(&ctsk);
-	if (tid < E_OK) {
-		CHECK(tid, name);
-		return tid;
-	}
+/*
+ * Historical type declarations for sizeof comparisons only.
+ * No instances of these legacy structures are allocated.
+ */
+typedef struct
+{
+    W left;
+    W right;
+} bench_legacy_encoder_t;
 
-	/* tk_sta_tsk: DORMANT -> READY.  The int is passed as stacd. */
-	er = tk_sta_tsk(tid, 0);
-	CHECK(er, name);
-	return tid;
+typedef struct
+{
+    int32_t left_ticks;
+    int32_t right_ticks;
+    float left_speed_cms;
+    float right_speed_cms;
+    float distance_cm;
+    motion_state_t state;
+} bench_legacy_feedback_t;
+
+/*
+ * Seven possible test outcomes fit in three bits.
+ */
+typedef enum
+{
+    BENCH_NOT_RUN = 0,
+    BENCH_COMPLETED,
+    BENCH_OVERALL_TIMEOUT,
+    BENCH_ENCODER_INACTIVE,
+    BENCH_MOTION_FAULT,
+    BENCH_KERNEL_ERROR,
+    BENCH_COMMAND_REJECTED
+} bench_result_t;
+
+typedef struct
+{
+    uint8_t result : 3;
+    uint8_t motion_ready : 1;
+} bench_flags_t;
+
+/*
+ * Retained because the application headers/subsystem objects use it.
+ * No application subsystem is started by this bench entry point.
+ */
+EXPORT ID app_start_task(
+    FP entry,
+    PRI pri,
+    UW prc,
+    const char *name
+)
+{
+    T_CTSK ctsk = {0};
+    ID tid;
+    ER er;
+
+    ctsk.task = entry;
+    ctsk.itskpri = pri;
+    ctsk.stksz = TASK_STACK_SIZE;
+    ctsk.tskatr = TA_HLNG | TA_RNG3;
+
+#if TK_SUPPORT_SMP
+    if (prc != 0)
+    {
+        ctsk.tskatr |= TA_ASSPRC;
+        ctsk.assprc = prc;
+    }
+#else
+    (void)prc;
+#endif
+
+    tid = tk_cre_tsk(&ctsk);
+
+    if (tid < E_OK)
+    {
+        CHECK(tid, name);
+        return tid;
+    }
+
+    er = tk_sta_tsk(tid, 0);
+    CHECK(er, name);
+
+    return tid;
+}
+
+static void bench_print_sizes(void)
+{
+    tm_printf(
+        (UB *)"[SIZE] encoder old=%u new=%u bytes\n",
+        (UINT)sizeof(bench_legacy_encoder_t),
+        (UINT)sizeof(ENCODER_COUNTS)
+    );
+
+    tm_printf(
+        (UB *)"[SIZE] feedback old=%u new=%u bytes\n",
+        (UINT)sizeof(bench_legacy_feedback_t),
+        (UINT)sizeof(motion_feedback_t)
+    );
+}
+
+static void bench_print_result(UINT result)
+{
+    switch ((bench_result_t)result)
+    {
+    case BENCH_COMPLETED:
+        tm_printf((UB *)"[RESULT] command completed without latched faults\n");
+        break;
+
+    case BENCH_OVERALL_TIMEOUT:
+        tm_printf((UB *)"[RESULT] overall timeout; forced stop\n");
+        break;
+
+    case BENCH_ENCODER_INACTIVE:
+        tm_printf((UB *)"[RESULT] encoder inactivity; forced stop\n");
+        break;
+
+    case BENCH_MOTION_FAULT:
+        tm_printf((UB *)"[RESULT] motion/encoder/motor API fault\n");
+        break;
+
+    case BENCH_KERNEL_ERROR:
+        tm_printf((UB *)"[RESULT] kernel or driver initialisation error\n");
+        break;
+
+    case BENCH_COMMAND_REJECTED:
+        tm_printf((UB *)"[RESULT] command rejected\n");
+        break;
+
+    default:
+        tm_printf((UB *)"[RESULT] test not run\n");
+        break;
+    }
 }
 
 EXPORT INT usermain(void)
 {
-	T_RVER	ver;
+    ER er;
+    motion_status_t status;
+    motion_feedback_t feedback = {0};
 
-	/* tk_ref_ver: ask the kernel who it is */
-	tk_ref_ver(&ver);
-	tm_printf((UB*)"\n=== micro T-Kernel on Raspberry Pi Pico W"
-		  " (spec 0x%04x, product 0x%04x) ===\n", ver.spver, ver.prver);
-#if TK_SUPPORT_SMP
-	tm_printf((UB*)"dual-core (SMP) build, usermain on core %d\n",
-		  tk_get_prc() - 1);	/* tk_get_prc() counts from 1 */
-#else
-	tm_printf((UB*)"single-core build\n");
-#endif
+    bench_result_t result = BENCH_NOT_RUN;
+    bool motion_ready = false;
 
-	/* Phase 1: every subsystem creates its kernel objects */
-	CHECK(subsystem1_init(), "subsystem1_init");
-	CHECK(subsystem2_init(), "subsystem2_init");
-	CHECK(subsystem3_init(), "subsystem3_init");
-	CHECK(subsystem4_init(), "subsystem4_init");
-	CHECK(subsystem5_init(), "subsystem5_init");
+    int16_t previous_left = 0;
+    int16_t previous_right = 0;
 
-	/* Phase 2: every subsystem starts its tasks */
-	CHECK(subsystem1_start(), "subsystem1_start");
-	CHECK(subsystem2_start(), "subsystem2_start");
-	CHECK(subsystem3_start(), "subsystem3_start");
-	CHECK(subsystem4_start(), "subsystem4_start");
-	CHECK(subsystem5_start(), "subsystem5_start");
+    uint32_t elapsed_ms = 0U;
+    uint32_t left_inactive_ms = 0U;
+    uint32_t right_inactive_ms = 0U;
+    uint32_t print_elapsed_ms = 0U;
 
-	tm_printf((UB*)"all subsystems started\n\n");
+    /*
+     * Initialise the motor driver first and establish a stopped state.
+     */
+    er = motor_init();
 
-#if APP_TEST
-	/* Test build (make TEST=1): run every subsystem's tests in turn,
-	   here in the initial task, while the system is running.  Tests may
-	   call tk_dly_tsk() to let the other tasks work for a while. */
-        /* Give USB CDC time to enumerate so the initial test report is not
-           lost before the serial monitor connects. */
-        tk_dly_tsk(2000);
-	tm_printf((UB*)"[TEST] === test run start ===\n");
-	subsystem1_test();
-	subsystem2_test();
-	subsystem3_test();
-	subsystem4_test();
-	subsystem5_test();
-	tm_printf((UB*)"[TEST] === test run end ===\n");
-#endif
+    if (er != E_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] motor_init failed: %d\n",
+            (INT)er
+        );
 
-	/* Sleep forever.  Returning from usermain() would shut down. */
-	tk_slp_tsk(TMO_FEVR);
-	return 0;
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+
+    er = motor_stop_all();
+
+    if (er != E_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] initial motor stop failed: %d\n",
+            (INT)er
+        );
+
+        result = BENCH_MOTION_FAULT;
+        goto stopped;
+    }
+
+    er = encoder_init();
+
+    if (er != E_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] encoder_init failed: %d\n",
+            (INT)er
+        );
+
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+
+    motion_init();
+    motion_ready = true;
+
+    motion_reset_encoders();
+    motion_set_base_speed(BENCH_BASE_SPEED_CMS);
+
+    feedback = motion_get_feedback();
+
+    if ((feedback.faults != MOTION_FAULT_NONE) ||
+        (feedback.state == MOTION_FAULT))
+    {
+        tm_printf(
+            (UB *)"[BENCH] initial motion fault: 0x%x\n",
+            (UINT)feedback.faults
+        );
+
+        result = BENCH_MOTION_FAULT;
+        goto stopped;
+    }
+
+    bench_print_sizes();
+
+    tm_printf(
+        (UB *)"\n[BENCH] one-shot forward test: 300 mm\n"
+                "[BENCH] left encoder GP2/GP3; right GP4/GP5\n"
+                "[BENCH] base-speed setting: 80 mm/s\n"
+                "[BENCH] starting in %u ms\n",
+        (UINT)BENCH_START_DELAY_MS
+    );
+
+    er = tk_dly_tsk(BENCH_START_DELAY_MS);
+
+    if (er != E_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] start delay failed: %d\n",
+            (INT)er
+        );
+
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+
+    status = motion_execute(
+        BENCH_COMMAND,
+        BENCH_COMMAND_VALUE
+    );
+
+    if (status != MOTION_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] command rejected: status=%u\n",
+            (UINT)status
+        );
+
+        result = BENCH_COMMAND_REJECTED;
+        goto stopped;
+    }
+
+    feedback = motion_get_feedback();
+
+    previous_left = feedback.left_ticks;
+    previous_right = feedback.right_ticks;
+
+    tm_printf((UB *)"[BENCH] command accepted\n");
+
+    for (;;)
+    {
+        /*
+         * The owner task must call this repeatedly.
+         */
+        motion_update();
+        feedback = motion_get_feedback();
+
+        /*
+         * Check faults before treating not-busy as completion.
+         */
+        if ((feedback.faults != MOTION_FAULT_NONE) ||
+            (feedback.state == MOTION_FAULT))
+        {
+            tm_printf(
+                (UB *)"[BENCH] motion fault: 0x%x\n",
+                (UINT)feedback.faults
+            );
+
+            result = BENCH_MOTION_FAULT;
+            break;
+        }
+
+        if (!feedback.busy)
+        {
+            result = BENCH_COMPLETED;
+            break;
+        }
+
+        if (elapsed_ms >= BENCH_TIMEOUT_MS)
+        {
+            result = BENCH_OVERALL_TIMEOUT;
+            break;
+        }
+
+        er = tk_dly_tsk(BENCH_UPDATE_DELAY_MS);
+
+        if (er != E_OK)
+        {
+            tm_printf(
+                (UB *)"[BENCH] update delay failed: %d\n",
+                (INT)er
+            );
+
+            result = BENCH_KERNEL_ERROR;
+            break;
+        }
+
+        /*
+         * These are nominal delay-based budgets, not wall-clock
+         * measurements. Console output and execution add time.
+         */
+        elapsed_ms += BENCH_UPDATE_DELAY_MS;
+        print_elapsed_ms += BENCH_UPDATE_DELAY_MS;
+
+        /*
+         * Refresh the controller and feedback after the delay
+         * before checking encoder activity.
+         */
+        motion_update();
+        feedback = motion_get_feedback();
+
+        if ((feedback.faults != MOTION_FAULT_NONE) ||
+            (feedback.state == MOTION_FAULT))
+        {
+            tm_printf(
+                (UB *)"[BENCH] motion fault: 0x%x\n",
+                (UINT)feedback.faults
+            );
+
+            result = BENCH_MOTION_FAULT;
+            break;
+        }
+
+        if (!feedback.busy)
+        {
+            result = BENCH_COMPLETED;
+            break;
+        }
+
+        if (feedback.left_ticks != previous_left)
+        {
+            previous_left = feedback.left_ticks;
+            left_inactive_ms = 0U;
+        }
+        else
+        {
+            left_inactive_ms += BENCH_UPDATE_DELAY_MS;
+        }
+
+        if (feedback.right_ticks != previous_right)
+        {
+            previous_right = feedback.right_ticks;
+            right_inactive_ms = 0U;
+        }
+        else
+        {
+            right_inactive_ms += BENCH_UPDATE_DELAY_MS;
+        }
+
+        if ((left_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS) ||
+            (right_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS))
+        {
+            tm_printf(
+                (UB *)"[BENCH] encoder inactivity: "
+                        "left=%u ms right=%u ms\n",
+                (UINT)left_inactive_ms,
+                (UINT)right_inactive_ms
+            );
+
+            result = BENCH_ENCODER_INACTIVE;
+            break;
+        }
+
+        if (print_elapsed_ms >= 250U)
+        {
+            print_elapsed_ms = 0U;
+
+            tm_printf(
+                (UB *)"[MOVE] L=%d R=%d distance=%u mm "
+                        "state=%u busy=%u faults=0x%x\n",
+                (INT)feedback.left_ticks,
+                (INT)feedback.right_ticks,
+                (UINT)feedback.distance_mm,
+                (UINT)feedback.state,
+                (UINT)feedback.busy,
+                (UINT)feedback.faults
+            );
+        }
+    }
+
+stopped:
+    /*
+     * Stop through the controller, then explicitly command
+     * the motor driver off as well.
+     */
+    if (motion_ready)
+    {
+        motion_stop();
+    }
+
+    er = motor_stop_all();
+
+    if (er != E_OK)
+    {
+        tm_printf(
+            (UB *)"[BENCH] final motor stop failed: %d\n",
+            (INT)er
+        );
+
+        result = BENCH_MOTION_FAULT;
+    }
+
+    if (motion_ready)
+    {
+        feedback = motion_get_feedback();
+
+        if ((feedback.faults != MOTION_FAULT_NONE) ||
+            (feedback.state == MOTION_FAULT))
+        {
+            result = BENCH_MOTION_FAULT;
+        }
+
+        tm_printf(
+            (UB *)"[FINAL] L=%d R=%d distance=%u mm "
+                    "state=%u faults=0x%x\n",
+            (INT)feedback.left_ticks,
+            (INT)feedback.right_ticks,
+            (UINT)feedback.distance_mm,
+            (UINT)feedback.state,
+            (UINT)feedback.faults
+        );
+    }
+
+    bench_print_result((UINT)result);
+
+    /*
+     * Never restart the movement automatically.
+     */
+    for (;;)
+    {
+        (void)tk_slp_tsk(TMO_FEVR);
+    }
+
+    return 0;
 }
