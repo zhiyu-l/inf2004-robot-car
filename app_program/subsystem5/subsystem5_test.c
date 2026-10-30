@@ -24,7 +24,7 @@ EXPORT void subsystem5_test(void)
 
 	TEST_INIT();
 
-	status = s5_profile_from_readings(500U, 350U, 450U, &profile);
+	status = s5_profile_from_readings(600U, 550U, 650U, &profile);
 	no_obstacle = status == S5_PROFILE_OK && profile.valid != 0U &&
 		profile.obstacle_detected == 0U &&
 		profile.candidate_direction == S5_DIRECTION_NONE;

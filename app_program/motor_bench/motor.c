@@ -278,7 +278,7 @@ ER motor_set_duty(UINT motor, INT duty_percent)
     out_w(slice_base + PWM_CHx_CC, compare_value);
     out_w(slice_base + PWM_CHx_CSR, PWM_CH_CSR_EN);
 
-    motor_print_pwm_status(motor, slice_base);
+    // motor_print_pwm_status(motor, slice_base);
 
     return E_OK;
 }

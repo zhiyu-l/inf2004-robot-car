@@ -7,6 +7,9 @@
 #define S5_SAMPLE_COUNT       (5U)
 #define S5_MIN_VALID_SAMPLES  (3U)
 #define S5_SAMPLE_GAP_MS      (70U)
+#define S5_FORWARD_SAMPLE_COUNT (3U)
+#define S5_FORWARD_MIN_VALID_SAMPLES (2U)
+#define S5_FORWARD_SAMPLE_GAP_MS (30U)
 #define S5_PROFILE_SWEEP_COUNT (17U)
 #define S5_PROFILE_SWEEP_STEP_US (25U)
 #define S5_SERVO_MOVE_STEP_US (25U)
@@ -128,7 +131,11 @@ static ER s5_servo_move_smooth(uint16_t target_pulse_us)
 
 static s5_ultrasonic_status_t scan_position_filtered(
 	uint16_t pulse_us,
-	s5_ultrasonic_reading_t *reading
+	s5_ultrasonic_reading_t *reading,
+	uint8_t required_samples,
+	uint8_t min_valid_samples,
+	uint16_t sample_gap_ms,
+	uint16_t settle_delay_ms
 )
 {
 	s5_sample_value_t samples[S5_SAMPLE_COUNT];
@@ -144,26 +151,34 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	if (reading == 0) return S5_ULTRASONIC_INVALID;
 	reading->distance_cm_x10 = 0U;
 	reading->valid = 0U;
+	if (required_samples == 0U ||
+		required_samples > S5_SAMPLE_COUNT ||
+		min_valid_samples == 0U ||
+		min_valid_samples > required_samples) {
+		return S5_ULTRASONIC_INVALID;
+	}
 
 	servo_error = s5_servo_move_smooth(pulse_us);
 	if (servo_error != E_OK) return S5_ULTRASONIC_SERVO_ERROR;
 
-	tk_dly_tsk(300);
+	if (settle_delay_ms != 0U) tk_dly_tsk(settle_delay_ms);
 	sample_count = 0U;
 	last_status = S5_ULTRASONIC_TIMEOUT;
 
-	for (i = 0U; i < S5_SAMPLE_COUNT; i++) {
+	for (i = 0U; i < required_samples; i++) {
 		status = s5_ultrasonic_read(&sample);
 		last_status = status;
 		if (status == S5_ULTRASONIC_OK && sample.valid != 0U) {
 			samples[sample_count].distance_cm_x10 = sample.distance_cm_x10;
 			sample_count++;
 		}
-		tk_dly_tsk(S5_SAMPLE_GAP_MS);
+		if ((uint8_t)(i + 1U) < required_samples) {
+			tk_dly_tsk(sample_gap_ms);
+		}
 	}
 
 	/* A final successful ping does not make an under-sampled position valid. */
-	if (sample_count < S5_MIN_VALID_SAMPLES) {
+	if (sample_count < min_valid_samples) {
 		return (last_status == S5_ULTRASONIC_OK)
 			? S5_ULTRASONIC_INVALID : last_status;
 	}
@@ -269,7 +284,13 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 	for (i = 0U; i < S5_PROFILE_SWEEP_COUNT; i++) {
 		pulse_us = S5_SERVO_SCAN_MIN_PULSE_US +
 			i * S5_PROFILE_SWEEP_STEP_US;
-		status = scan_position_filtered(pulse_us, &reading);
+		status = scan_position_filtered(
+			pulse_us,
+			&reading,
+			S5_SAMPLE_COUNT,
+			S5_MIN_VALID_SAMPLES,
+			S5_SAMPLE_GAP_MS,
+			300U);
 		if (status != S5_ULTRASONIC_OK) return status;
 
 		pulse_delta_us = (int16_t)((int32_t)pulse_us - 1500);
@@ -300,7 +321,6 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t right_status;
 	uint16_t scan_number;
 	uint8_t fault_mask;
-	uint8_t stop_acknowledged;
 #if S5_SERVO_PULSE_US_PER_DEGREE_X10 > 0U && S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 	s5_ultrasonic_status_t sweep_status;
 #endif
@@ -318,47 +338,59 @@ static void subsystem5_task(INT stacd, void *exinf)
 		centre_status = S5_ULTRASONIC_INVALID;
 		right_status = S5_ULTRASONIC_INVALID;
 		fault_mask = 0U;
-		stop_acknowledged = 0U;
 		/* Check straight ahead first so an obstacle can request a stop now. */
-		centre_status = scan_position_filtered(1500U, &centre);
+		centre_status = scan_position_filtered(
+			1500U,
+			&centre,
+			S5_FORWARD_SAMPLE_COUNT,
+			S5_FORWARD_MIN_VALID_SAMPLES,
+			S5_FORWARD_SAMPLE_GAP_MS,
+			0U);
 		if (centre_status != S5_ULTRASONIC_OK) {
 			fault_mask |= fault_bit_for_status(centre_status);
 			goto scan_fault;
 		}
-		if (centre.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+		if (centre.distance_cm_x10 >= S5_DETECT_DISTANCE_X10) {
+			tm_printf((UB *)"[S5 %u] forward p1500=", scan_number);
+			print_distance(centre.distance_cm_x10);
+			tm_printf((UB *)" cm; threshold=%u.%u cm; action=CLEAR\n",
+				  (UINT)(S5_DETECT_DISTANCE_X10 / 10U),
+				  (UINT)(S5_DETECT_DISTANCE_X10 % 10U));
+			tk_dly_tsk(S5_SCAN_PAUSE_MS);
+			continue;
+		}
+
+		{
 			ER stop_error = s5_request_obstacle_stop_and_wait();
 			if (stop_error != E_OK) {
 				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed: %d\n",
 					  (INT)stop_error);
 				goto scan_fault;
 			}
-			stop_acknowledged = 1U;
 		}
-		left_status = scan_position_filtered(1300U, &left);
+
+		/* Plan with side readings only after the motor owner confirms stop. */
+		left_status = scan_position_filtered(
+			1300U,
+			&left,
+			S5_SAMPLE_COUNT,
+			S5_MIN_VALID_SAMPLES,
+			S5_SAMPLE_GAP_MS,
+			300U);
 		if (left_status != S5_ULTRASONIC_OK) {
 			fault_mask |= fault_bit_for_status(left_status);
 			goto scan_fault;
 		}
-		if (stop_acknowledged == 0U &&
-		    left.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
-			if (s5_request_obstacle_stop_and_wait() != E_OK) {
-				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed\n");
-				goto scan_fault;
-			}
-			stop_acknowledged = 1U;
-		}
-		right_status = scan_position_filtered(1700U, &right);
+		right_status = scan_position_filtered(
+			1700U,
+			&right,
+			S5_SAMPLE_COUNT,
+			S5_MIN_VALID_SAMPLES,
+			S5_SAMPLE_GAP_MS,
+			300U);
 		if (right_status != S5_ULTRASONIC_OK) {
 			fault_mask |= fault_bit_for_status(right_status);
 			goto scan_fault;
-		}
-		if (stop_acknowledged == 0U &&
-		    right.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
-			if (s5_request_obstacle_stop_and_wait() != E_OK) {
-				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed\n");
-				goto scan_fault;
-			}
-			stop_acknowledged = 1U;
 		}
 
 		if (s5_profile_from_readings(

@@ -4,8 +4,8 @@
 
 #include <stdint.h>
 
-/* Centre distance below this threshold triggers a stop request (30.0 cm). */
-#define S5_DETECT_DISTANCE_X10 (300U)
+/* A return below 50.0 cm at any scanned bearing triggers a stop request. */
+#define S5_DETECT_DISTANCE_X10 (500U)
 
 typedef enum
 {
