@@ -31,7 +31,7 @@
 typedef UB WIFI_TOPIC;
 enum {
    WIFI_TOPIC_STATE = 0,	/* vehicle/controller state            */
-   WIFI_TOPIC_DISTANCE_CM,	/* distance travelled, whole cm        */
+   WIFI_TOPIC_DISTANCE_MM,	/* distance travelled, whole mm        */
    WIFI_TOPIC_HUMP_PEAK_MM,	/* highest hump peak, whole mm         */
    WIFI_TOPIC_OBSTACLE_CM_X10,	/* nearest obstacle, tenths of a cm    */
    WIFI_TOPIC_BARCODE,		/* last decoded barcode symbol         */
@@ -43,8 +43,8 @@ enum {
    rejected by wifi_telemetry_publish() with E_PAR. */
 #define WIFI_BITS_STATE            3	/* PROVISIONAL (team): <= 8 states   */
 #define WIFI_MAX_STATE             7
-#define WIFI_BITS_DISTANCE_CM     10	/* PROVISIONAL (Buddy 2): <= 10.23 m */
-#define WIFI_MAX_DISTANCE_CM       1023
+#define WIFI_BITS_DISTANCE_MM     14	/* Buddy 2 motion_feedback_t.distance_mm */
+#define WIFI_MAX_DISTANCE_MM       16383	/* = MOTION_FEEDBACK_DISTANCE_MAX_MM */
 #define WIFI_BITS_HUMP_PEAK_MM     7	/* PROVISIONAL (Buddy 4): <= 127 mm  */
 #define WIFI_MAX_HUMP_PEAK_MM      127
 #define WIFI_BITS_OBSTACLE_CM_X10 12	/* Buddy 5 s5_scan_sample_t: 0..4000 */
@@ -74,20 +74,20 @@ enum {
  *    bits  8-10  link             WIFI_LINK_STATE
  *    bits 11-16  present          1 bit per WIFI_TOPIC: value received
  *    bits 17-19  state
- *    bits 20-29  distance_cm
- *    bits 30-36  hump_peak_mm
- *    bits 37-48  obstacle_cm_x10
- *    bits 49-54  barcode
- *    bits 55-70  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
+ *    bits 20-33  distance_mm
+ *    bits 34-40  hump_peak_mm
+ *    bits 41-52  obstacle_cm_x10
+ *    bits 53-58  barcode
+ *    bits 59-74  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
  *  tools/wifi_mqtt_tool.py decodes it.  Change both together.
  * ------------------------------------------------------------------ */
 #define WIFI_BITS_SEQ    8
 #define WIFI_BITS_LINK   3
 #define WIFI_FRAME_BITS  (WIFI_BITS_SEQ + WIFI_BITS_LINK + WIFI_TOPIC_COUNT + \
-			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_CM +        \
+			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_MM +        \
 			  WIFI_BITS_HUMP_PEAK_MM + WIFI_BITS_OBSTACLE_CM_X10 + \
 			  WIFI_BITS_BARCODE + WIFI_BITS_FAULT)
-#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 71 bits -> 9 */
+#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 75 bits -> 10 */
 
 /* ------------------------------------------------------------------ *
  *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)
@@ -132,7 +132,7 @@ typedef struct {
    UH published;		/* telemetry values accepted              */
    UH range_errors;		/* telemetry values rejected (out of range) */
    UH dropped;			/* frames discarded, queue full (offline) */
-   UH sent;			/* frames handed to MQTT                  */
+   UH sent;			/* frames sent: MQTT publish, REST reply  */
    UH send_failed;
    UH commands_received;
    UH commands_rejected;	/* bad length or id                       */
@@ -154,7 +154,8 @@ IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
    car.  WiFi adds the sequence number and POSTs it to the car's /cmd.
    Never waits on the network.  Task context only (takes a mutex).
    Returns E_OK, E_PAR (bad id), E_TMOUT (WIFI_TX_CMD_DEPTH commands
-   already waiting), or E_NOSPT in any image that is not a REST client. */
+   already waiting; no sequence number is used up), or E_NOSPT in any
+   image that is not a REST client. */
 IMPORT ER wifi_command_send(WIFI_CMD_ID id, H arg);
 
 IMPORT WIFI_LINK_STATE wifi_get_state(void);
@@ -162,10 +163,15 @@ IMPORT WIFI_LINK_STATE wifi_get_state(void);
 /* Connect WiFi to the team's shared fault bitmask, a micro T-Kernel event
    flag created by its owner (team decision pending).  Call once after
    creating it; 0 detaches.  From then on WiFi:
-     - sets WIFI_FAULT_WIFI_LOSS while the MQTT link is down, clears it
-       when the link is back;
+     - sets WIFI_FAULT_WIFI_LOSS while the link is not CONNECTED (no
+       MQTT broker and no REST peer), clears it when the link is back,
+       and re-checks it every 100 ms;
      - sets WIFI_EVT_ESTOP_REQ as soon as an ESTOP command arrives
-       (the command is still queued for the Vehicle Controller as well);
+       (the command is still queued for the Vehicle Controller as well;
+       if that queue is full the ESTOP is still reported as accepted,
+       because the request bit is already set);
+     - on detach (0) or switching flags, clears WIFI_FAULT_WIFI_LOSS on
+       the old flag (WIFI_EVT_ESTOP_REQ is left for the Safety Monitor);
      - copies bits 0-15 of the flag into each frame's fault field.
    An event flag is used because tk_set_flg / tk_clr_flg change single
    bits atomically, even with tasks on both cores (SMP=1): a plain

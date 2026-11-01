@@ -56,6 +56,11 @@ extern void rest_utk_app_telemetry(const UB *frame, int len) __attribute__((weak
 
 enum { REQ_CMD, REQ_TEL };
 
+/* WIFI_CMD_* ids (app_program/subsystem1/subsystem1.h), for the log. */
+static const char *const cmd_name[8] = {
+	"NONE", "STOP", "START", "PING", "ESTOP", "id5", "id6", "id7"
+};
+
 static struct {
 	struct tcp_pcb	*pcb;		/* non-NULL while a request is open */
 	ip_addr_t	server;
@@ -104,9 +109,18 @@ static void cli_finish(int status, const UB *body, int blen)
 	if (cli.kind == REQ_CMD) {
 		if (status > 0 || ++cli.tries >= CLI_CMD_TRIES) {
 #if REST_VERBOSE
-			tm_printf((UB*)"rest: POST /cmd id=%d seq=%d -> %d%s\n",
-				  (int)(cli.cmd[0] & 0x07U), (int)(cli.cmd[0] >> 3),
-				  status, (status > 0) ? "" : " (dropped)");
+			/* TX = this board sent the request; the reply code is
+			   what the car answered. */
+			if (status > 0) {
+				tm_printf((UB*)"rest: TX POST /cmd %s seq=%d -> car replied %d\n",
+					  cmd_name[cli.cmd[0] & 0x07U],
+					  (int)(cli.cmd[0] >> 3), status);
+			} else {
+				tm_printf((UB*)"rest: TX POST /cmd %s seq=%d -> no reply"
+					  " after %d tries, dropped\n",
+					  cmd_name[cli.cmd[0] & 0x07U],
+					  (int)(cli.cmd[0] >> 3), CLI_CMD_TRIES);
+			}
 #endif
 			if (rest_utk_app_cmd_done != NULL) {
 				rest_utk_app_cmd_done(cli.cmd, cli.cmd_len, status);
@@ -120,7 +134,7 @@ static void cli_finish(int status, const UB *body, int blen)
 			rest_utk_app_telemetry(body, blen);
 		}
 	} else if (status > 0) {
-		tm_printf((UB*)"rest: GET /telemetry -> %d\n", status);
+		tm_printf((UB*)"rest: TX GET /telemetry -> car replied %d\n", status);
 	}
 }
 
@@ -158,7 +172,7 @@ static void cli_complete(void)
 		}
 		body = (const UB *)&cli.resp[hdr_end];
 	} else {
-		tm_printf((UB*)"rest: bad reply (%d B)\n", (int)cli.resp_len);
+		tm_printf((UB*)"rest: RX bad reply from car (%d B)\n", (int)cli.resp_len);
 	}
 	cli_finish(status, body, blen);
 }
@@ -224,7 +238,7 @@ static void cli_err(void *arg, err_t err)
 {
 	(void)arg;
 	if (cli.fails == 0 || REST_VERBOSE) {
-		tm_printf((UB*)"rest: request to " REST_SERVER_IP " failed, err=%d\n",
+		tm_printf((UB*)"rest: TX request to " REST_SERVER_IP " failed, err=%d\n",
 			  (int)err);
 	}
 	cli.pcb = NULL;
@@ -265,7 +279,7 @@ static err_t cli_connected(void *arg, struct tcp_pcb *pcb, err_t err)
 		e = tcp_output(pcb);
 	}
 	if (e != ERR_OK) {
-		tm_printf((UB*)"rest: send failed, err=%d\n", (int)e);
+		tm_printf((UB*)"rest: TX send failed, err=%d\n", (int)e);
 		cli_abort();
 		cli_finish(-1, NULL, 0);
 		return ERR_ABRT;
@@ -309,8 +323,8 @@ static void cli_tick(void *arg)
 	if (cli.busy) {
 		if (++cli.ticks >= CLI_TIMEOUT_TICKS) {
 			if (cli.fails == 0 || REST_VERBOSE) {
-				tm_printf((UB*)"rest: request to " REST_SERVER_IP
-					  " timed out\n");
+				tm_printf((UB*)"rest: TX request to " REST_SERVER_IP
+					  " timed out, no reply\n");
 			}
 			cli_abort();
 			cli_finish(-1, NULL, 0);

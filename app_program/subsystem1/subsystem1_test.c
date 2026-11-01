@@ -70,7 +70,7 @@ static void unpack(const UB *f, FRAME_FIELDS *o)
 	o->link     = get_bits(f, &pos, WIFI_BITS_LINK);
 	o->present  = get_bits(f, &pos, WIFI_TOPIC_COUNT);
 	o->state    = get_bits(f, &pos, WIFI_BITS_STATE);
-	o->distance = get_bits(f, &pos, WIFI_BITS_DISTANCE_CM);
+	o->distance = get_bits(f, &pos, WIFI_BITS_DISTANCE_MM);
 	o->hump     = get_bits(f, &pos, WIFI_BITS_HUMP_PEAK_MM);
 	o->obstacle = get_bits(f, &pos, WIFI_BITS_OBSTACLE_CM_X10);
 	o->barcode  = get_bits(f, &pos, WIFI_BITS_BARCODE);
@@ -87,7 +87,7 @@ static BOOL frame_round_trip(INT state, INT dist, INT hump, INT obst,
 	FRAME_FIELDS o;
 
 	if (wifi_telemetry_publish(WIFI_TOPIC_STATE, state) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, dist) != E_OK ||
+	    wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM, dist) != E_OK ||
 	    wifi_telemetry_publish(WIFI_TOPIC_HUMP_PEAK_MM, hump) != E_OK ||
 	    wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10, obst) != E_OK ||
 	    wifi_telemetry_publish(WIFI_TOPIC_BARCODE, code) != E_OK ||
@@ -118,6 +118,11 @@ EXPORT void subsystem1_test(void)
 	ID flg;
 	ER er;
 	BOOL ok;
+	INT i;
+#if TM_REST_SERVER
+	UB rbuf[16];
+	int rr;
+#endif
 
 	TEST_INIT();
 
@@ -128,7 +133,7 @@ EXPORT void subsystem1_test(void)
 		   "publish rejects an invalid topic");
 
 	wifi_get_stats(&before);
-	er = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, 123);
+	er = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM, 123);
 	wifi_get_stats(&after);
 	TEST_CHECK("S1-U03", er == E_OK &&
 		   (UH)(after.published - before.published) == 1U,
@@ -181,20 +186,21 @@ EXPORT void subsystem1_test(void)
 
 	/* ---- Change requirement: ranges and frame packing ------------- */
 
-	ok = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM,
-				    WIFI_MAX_DISTANCE_CM) == E_OK &&
-	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM,
-				    WIFI_MAX_DISTANCE_CM + 1) == E_PAR &&
-	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM, -1) == E_PAR &&
+	ok = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM,
+				    WIFI_MAX_DISTANCE_MM) == E_OK &&
+	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM,
+				    WIFI_MAX_DISTANCE_MM + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM, -1) == E_PAR &&
 	     wifi_telemetry_publish(WIFI_TOPIC_STATE, WIFI_MAX_STATE + 1) == E_PAR &&
 	     wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10,
 				    WIFI_MAX_OBSTACLE_CM_X10 + 1) == E_PAR;
 	TEST_CHECK("S1-U12", ok, "values outside their bit range are rejected");
 
-	TEST_CHECK("S1-U13", WIFI_FRAME_BITS == 71 && WIFI_FRAME_BYTES == 9,
-		   "telemetry frame is 71 bits = 9 bytes");
+	/* S1-U13 (71 bits) retired: distance is now Buddy 2's 14-bit mm. */
+	TEST_CHECK("S1-U23", WIFI_FRAME_BITS == 75 && WIFI_FRAME_BYTES == 10,
+		   "telemetry frame is 75 bits = 10 bytes");
 
-	TEST_CHECK("S1-U14", frame_round_trip(WIFI_MAX_STATE, WIFI_MAX_DISTANCE_CM,
+	TEST_CHECK("S1-U14", frame_round_trip(WIFI_MAX_STATE, WIFI_MAX_DISTANCE_MM,
 					     WIFI_MAX_HUMP_PEAK_MM,
 					     WIFI_MAX_OBSTACLE_CM_X10,
 					     WIFI_MAX_BARCODE,
@@ -222,6 +228,32 @@ EXPORT void subsystem1_test(void)
 			   wifi_command_poll(&c) == E_OK && c.id == WIFI_CMD_ESTOP,
 			   "ESTOP sets the request bit at once and is still queued");
 
+		/* Fill the controller queue (one extra to be sure it is full),
+		   then ESTOP: the request bit is raised, the drop is counted,
+		   and in the REST=server image POST /cmd answers 204, not 503. */
+		drain_commands();
+		(void)tk_clr_flg(flg, ~(UINT)WIFI_EVT_ESTOP_REQ);
+		cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 3);
+		for (i = 0; i <= WIFI_RX_DEPTH; i++) {
+			mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+		}
+		wifi_get_stats(&before);
+		cmd[0] = CMD_BYTE(WIFI_CMD_ESTOP, 4);
+#if TM_REST_SERVER
+		rr = rest_utk_app_cmd(cmd, 1, rbuf, (int)sizeof(rbuf));
+		ok = (rr == 0);
+#else
+		mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+		ok = TRUE;
+#endif
+		wifi_get_stats(&after);
+		(void)tk_ref_flg(flg, &rflg);
+		TEST_CHECK("S1-U24", ok && (rflg.flgptn & WIFI_EVT_ESTOP_REQ) != 0 &&
+			   (UH)(after.commands_dropped - before.commands_dropped) == 1U,
+			   "ESTOP with a full controller queue: bit raised, accepted, drop counted");
+		drain_commands();
+		(void)tk_clr_flg(flg, ~(UINT)WIFI_EVT_ESTOP_REQ);
+
 		/* Another subsystem's fault bit must reach the frame, and
 		   WiFi must not disturb it.  Bit 0 is a stand-in. */
 		(void)tk_set_flg(flg, 1U << 0);
@@ -235,7 +267,29 @@ EXPORT void subsystem1_test(void)
 			   (wifi_get_state() != WIFI_LINK_CONNECTED),
 			   "shared fault word reaches the frame; WiFi-loss bit matches the link");
 
-		(void)wifi_attach_fault_flag(0);	/* detach again */
+		/* Knock the WiFi-loss bit to the wrong value, as a race in
+		   wifi_attach_fault_flag could; wifi_task (100 ms period) must
+		   put it right.  300 ms gives it three passes. */
+		if (wifi_get_state() == WIFI_LINK_CONNECTED) {
+			(void)tk_set_flg(flg, WIFI_FAULT_WIFI_LOSS);
+		} else {
+			(void)tk_clr_flg(flg, ~(UINT)WIFI_FAULT_WIFI_LOSS);
+		}
+		(void)tk_dly_tsk(300);
+		(void)tk_ref_flg(flg, &rflg);
+		TEST_CHECK("S1-U25", ((rflg.flgptn & WIFI_FAULT_WIFI_LOSS) != 0) ==
+			   (wifi_get_state() != WIFI_LINK_CONNECTED),
+			   "a wrong WiFi-loss bit is corrected by wifi_task");
+
+		/* Detach with the loss bit set: WiFi removes its own bit and
+		   leaves the other subsystem's bit 0 alone. */
+		(void)tk_set_flg(flg, WIFI_FAULT_WIFI_LOSS | (1U << 0));
+		er = wifi_attach_fault_flag(0);
+		(void)tk_ref_flg(flg, &rflg);
+		TEST_CHECK("S1-U26", er == E_OK &&
+			   (rflg.flgptn & WIFI_FAULT_WIFI_LOSS) == 0 &&
+			   (rflg.flgptn & 1U) != 0,
+			   "detach clears WiFi's loss bit, keeps other bits");
 		(void)tk_del_flg(flg);
 	} else {
 		TEST_CHECK("S1-U17", FALSE, "could not create a test event flag");
@@ -264,7 +318,7 @@ EXPORT void subsystem1_test(void)
 
 		TEST_CHECK("S1-U20", rest_utk_app_frame(reply, (int)sizeof(reply)) ==
 			   WIFI_FRAME_BYTES,
-			   "GET /telemetry hook returns one 9-byte frame");
+			   "GET /telemetry hook returns one 10-byte frame");
 	}
 #endif
 

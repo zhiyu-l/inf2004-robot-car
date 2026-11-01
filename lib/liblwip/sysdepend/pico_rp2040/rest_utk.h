@@ -20,7 +20,7 @@
  *	  POST /cmd        body = 1- or 3-byte command
  *	                   204 queued, 200 + frame for PING,
  *	                   400 bad command, 503 controller queue full
- *	  GET  /telemetry  200 + 9-byte telemetry frame
+ *	  GET  /telemetry  200 + 10-byte telemetry frame
  *	  GET  /           200 + one line of plain-text status
  *	Anything else: 404 (unknown path) or 405 (wrong method).
  */

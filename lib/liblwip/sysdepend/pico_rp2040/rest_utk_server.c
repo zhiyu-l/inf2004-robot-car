@@ -119,7 +119,7 @@ static err_t srv_reply(srv_conn_t *c, int code, const char *ctype,
 	if (err == ERR_OK) {
 		(void)tcp_output(c->pcb);
 	} else {
-		tm_printf((UB*)"rest: reply %d not sent, err=%d\n", code, (int)err);
+		tm_printf((UB*)"rest: reply %d could not be sent, err=%d\n", code, (int)err);
 	}
 	return srv_close(c);
 }
@@ -211,7 +211,10 @@ static err_t srv_route(srv_conn_t *c, int hdr_end, int clen)
 			line[n++] = path[i];
 		}
 		line[n] = '\0';
-		tm_printf((UB*)"rest: %s (%d B) -> %d\n", line, clen, code);
+		/* RX = this board received the request; the reply code is
+		   what it answered. */
+		tm_printf((UB*)"rest: RX %s from %s (%d B body) -> replied %d\n",
+			  line, ipaddr_ntoa(&c->pcb->remote_ip), clen, code);
 	}
 #endif
 	return srv_reply(c, code, ctype, reply, rlen);
@@ -285,7 +288,7 @@ static void srv_err(void *arg, err_t err)
 	if (c != NULL) {
 		srv_free(c);
 	}
-	tm_printf((UB*)"rest: connection error %d\n", (int)err);
+	tm_printf((UB*)"rest: RX connection error %d\n", (int)err);
 }
 
 /* Drops a client that connects but never finishes its request. */
@@ -317,7 +320,7 @@ static err_t srv_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 		}
 	}
 	if (i == SRV_CONN_MAX) {
-		tm_printf((UB*)"rest: busy, refused a connection\n");
+		tm_printf((UB*)"rest: RX refused a connection (busy)\n");
 		tcp_abort(pcb);
 		return ERR_ABRT;
 	}

@@ -4,7 +4,7 @@
  *
  *	Data flow
  *	  any task --wifi_telemetry_publish()--> latest (packed, mtx_wifi_data)
- *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (9 bytes)
+ *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (10 bytes)
  *	           --mqtt_utk_app_tx_take()----> MQTT  car22/telemetry
  *	  MQTT car22/cmd (binary) --mqtt_utk_app_rx()--> mbf_wifi_rx
  *	           --wifi_command_poll()-------> Vehicle Controller
@@ -33,8 +33,10 @@
  *
  *	The mqtt_utk_app_* and rest_utk_app_* hooks run in the kernel's
  *	cyw43_utk_task (task context, never an ISR).  They never wait on a
- *	message buffer (TMO_POL) and only hold mtx_wifi_data for a few
- *	instructions.
+ *	message buffer (TMO_POL), and build frames with TMO_POL on the lock.
+ *	Counter updates (STAT_INC) do wait for mtx_wifi_data, but every
+ *	holder keeps it for only a few instructions and the mutex is
+ *	TA_INHERIT, so that wait is short and bounded.
  *
  *	Record every pin, task, object and interface in TEAM.md.
  */
@@ -67,7 +69,7 @@ static const char * const state_name[] = {
 /* Largest valid value of each field; the smallest is 0 for all. */
 static const UH field_max[WIFI_TOPIC_COUNT] = {
 	WIFI_MAX_STATE,
-	WIFI_MAX_DISTANCE_CM,
+	WIFI_MAX_DISTANCE_MM,
 	WIFI_MAX_HUMP_PEAK_MM,
 	WIFI_MAX_OBSTACLE_CM_X10,
 	WIFI_MAX_BARCODE,
@@ -96,16 +98,23 @@ static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
 static UB cmd_seq;		/* next 5-bit command sequence number   */
 #endif
 
-/* Latest value of each field, packed to its range: two 32-bit words. */
+/* Latest value of each field, packed to its range: two 32-bit words.
+   Grouped so each word is exactly full (3+7+6+16 and 14+12+6): a field
+   that does not fit the rest of a word starts a new one, which would
+   silently add a third word.  This is memory only; the wire order is
+   fixed separately by wifi_build_frame(). */
 static struct {
 	UW state           : WIFI_BITS_STATE;
-	UW distance_cm     : WIFI_BITS_DISTANCE_CM;
 	UW hump_peak_mm    : WIFI_BITS_HUMP_PEAK_MM;
-	UW obstacle_cm_x10 : WIFI_BITS_OBSTACLE_CM_X10;	/* = 32 bits */
 	UW barcode         : WIFI_BITS_BARCODE;
-	UW fault           : WIFI_BITS_FAULT;
-	UW present         : WIFI_TOPIC_COUNT;		/* = 28 bits */
+	UW fault           : WIFI_BITS_FAULT;		/* = 32 bits */
+	UW distance_mm     : WIFI_BITS_DISTANCE_MM;
+	UW obstacle_cm_x10 : WIFI_BITS_OBSTACLE_CM_X10;
+	UW present         : WIFI_TOPIC_COUNT;		/* = 32 bits */
 } latest;
+
+/* Build fails here if a field change pushes latest past two words. */
+typedef char latest_must_be_two_words[(sizeof(latest) == 8) ? 1 : -1];
 
 static UB frame_seq;
 static WIFI_STATS stats;
@@ -154,7 +163,7 @@ EXPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value)
 	}
 	switch (topic) {
 	case WIFI_TOPIC_STATE:           latest.state = v;           break;
-	case WIFI_TOPIC_DISTANCE_CM:     latest.distance_cm = v;     break;
+	case WIFI_TOPIC_DISTANCE_MM:     latest.distance_mm = v;     break;
 	case WIFI_TOPIC_HUMP_PEAK_MM:    latest.hump_peak_mm = v;    break;
 	case WIFI_TOPIC_OBSTACLE_CM_X10: latest.obstacle_cm_x10 = v; break;
 	case WIFI_TOPIC_BARCODE:         latest.barcode = v;         break;
@@ -196,15 +205,6 @@ EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
 		return E_OBJ;
 	}
 
-	er = data_lock(TMO_FEVR);
-	if (er < E_OK) {
-		return er;
-	}
-	msg[0] = (UB)((id & WIFI_CMD_ID_MASK) |
-		      ((cmd_seq & WIFI_CMD_SEQ_MASK) << WIFI_CMD_SEQ_SHIFT));
-	cmd_seq = (UB)((cmd_seq + 1U) & WIFI_CMD_SEQ_MASK);
-	data_unlock();
-
 	/* Same wire format as MQTT: 1 byte, or 3 with the argument. */
 	len = 1;
 	if (arg != 0) {
@@ -213,8 +213,22 @@ EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
 		len = 3;
 	}
 
-	/* Never block the caller on the network: full queue = E_TMOUT. */
-	return tk_snd_mbf(mbf_cmd_out, msg, len, TMO_POL);
+	/* The lock is held across the send, which never waits (TMO_POL):
+	   a sequence number is only used up if the command is queued, and
+	   two tasks sending at once cannot queue out of order.  Never block
+	   the caller on the network: full queue = E_TMOUT. */
+	er = data_lock(TMO_FEVR);
+	if (er < E_OK) {
+		return er;
+	}
+	msg[0] = (UB)((id & WIFI_CMD_ID_MASK) |
+		      ((cmd_seq & WIFI_CMD_SEQ_MASK) << WIFI_CMD_SEQ_SHIFT));
+	er = tk_snd_mbf(mbf_cmd_out, msg, len, TMO_POL);
+	if (er == E_OK) {
+		cmd_seq = (UB)((cmd_seq + 1U) & WIFI_CMD_SEQ_MASK);
+	}
+	data_unlock();
+	return er;
 #else
 	(void)id;
 	(void)arg;
@@ -251,13 +265,19 @@ EXPORT void wifi_get_stats(WIFI_STATS *out)
  *  is the whole point: no read-modify-write of shared data in this file.
  * ------------------------------------------------------------------ */
 
-static void fault_flag_set(UINT bits)
+/* TRUE if the bits were set: a flag is attached and tk_set_flg worked. */
+static BOOL fault_flag_set(UINT bits)
 {
 	ID id = flg_fault;
 
-	if (id > 0 && tk_set_flg(id, bits) != E_OK) {
-		STAT_INC(flag_errors);
+	if (id <= 0) {
+		return FALSE;
 	}
+	if (tk_set_flg(id, bits) != E_OK) {
+		STAT_INC(flag_errors);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 static void fault_flag_clear(UINT bits)
@@ -285,19 +305,43 @@ static UW fault_flag_word(void)
 	return (UW)(r.flgptn & WIFI_FAULT_WORD_MASK);
 }
 
-/* Make the WiFi-loss bit match the link: set unless CONNECTED. */
+/* Make the WiFi-loss bit match the link: set unless CONNECTED.
+   wifi_task calls this on every pass (100 ms), so a bit left wrong, for
+   example by wifi_attach_fault_flag() racing a link change, is put right
+   within one pass.  It reads the flag first and only writes when the bit
+   is wrong, so tasks waiting on the flag are not woken for nothing.
+   WiFi is the only writer of this bit, so read-then-write is safe here;
+   other tasks' bits are never touched (tk_set_flg / tk_clr_flg change
+   only the bits named). */
 static void fault_flag_sync_link(WIFI_LINK_STATE link)
 {
-	if (link == WIFI_LINK_CONNECTED) {
-		fault_flag_clear(WIFI_FAULT_WIFI_LOSS);
+	T_RFLG r;
+	ID id = flg_fault;
+	BOOL want, have;
+
+	if (id <= 0) {
+		return;
+	}
+	if (tk_ref_flg(id, &r) != E_OK) {
+		STAT_INC(flag_errors);
+		return;
+	}
+	want = (link != WIFI_LINK_CONNECTED) ? TRUE : FALSE;
+	have = ((r.flgptn & WIFI_FAULT_WIFI_LOSS) != 0U) ? TRUE : FALSE;
+	if (want == have) {
+		return;
+	}
+	if (want) {
+		(void)fault_flag_set(WIFI_FAULT_WIFI_LOSS);
 	} else {
-		fault_flag_set(WIFI_FAULT_WIFI_LOSS);
+		fault_flag_clear(WIFI_FAULT_WIFI_LOSS);
 	}
 }
 
 EXPORT ER wifi_attach_fault_flag(ID flgid)
 {
 	T_RFLG r;
+	ID old;
 
 	if (flgid < 0) {
 		return E_ID;
@@ -305,7 +349,17 @@ EXPORT ER wifi_attach_fault_flag(ID flgid)
 	if (flgid > 0 && tk_ref_flg(flgid, &r) != E_OK) {
 		return E_NOEXS;		/* not a live event flag */
 	}
+	old = flg_fault;
 	flg_fault = flgid;
+
+	/* Take WiFi's loss bit off the flag it is leaving, so no stale
+	   "WiFi lost" stays behind.  The ESTOP request bit is left alone:
+	   it belongs to the Safety Monitor, which clears it.  The old flag
+	   may already be deleted, so an error here is ignored. */
+	if (old > 0 && old != flgid) {
+		(void)tk_clr_flg(old, ~(UINT)WIFI_FAULT_WIFI_LOSS);
+	}
+
 	fault_flag_sync_link(link_state);	/* report the current link at once */
 	return E_OK;
 }
@@ -349,7 +403,7 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 		return er;
 	}
 	state    = latest.state;
-	distance = latest.distance_cm;
+	distance = latest.distance_mm;
 	hump     = latest.hump_peak_mm;
 	obstacle = latest.obstacle_cm_x10;
 	barcode  = latest.barcode;
@@ -373,7 +427,7 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	put_bits(buf, &pos, link,     WIFI_BITS_LINK);
 	put_bits(buf, &pos, present,  WIFI_TOPIC_COUNT);
 	put_bits(buf, &pos, state,    WIFI_BITS_STATE);
-	put_bits(buf, &pos, distance, WIFI_BITS_DISTANCE_CM);
+	put_bits(buf, &pos, distance, WIFI_BITS_DISTANCE_MM);
 	put_bits(buf, &pos, hump,     WIFI_BITS_HUMP_PEAK_MM);
 	put_bits(buf, &pos, obstacle, WIFI_BITS_OBSTACLE_CM_X10);
 	put_bits(buf, &pos, barcode,  WIFI_BITS_BARCODE);
@@ -458,7 +512,9 @@ void mqtt_utk_app_tx_done(int ok)
 /* Decode one binary command (format in subsystem1.h) and hand it to the
  * Vehicle Controller.  Shared by MQTT and REST, so both transports accept
  * exactly the same bytes.  Returns:
- *   E_OK    queued (or PING: *ping is set and the caller answers it)
+ *   E_OK    queued (or PING: *ping is set and the caller answers it);
+ *           also an ESTOP whose request bit was raised on the shared
+ *           flag, even if the controller queue was full
  *   E_PAR   rejected: bad length or id (counted)
  *   E_QOVR  controller queue full (counted)
  * Nothing here prints: this is the e-stop path, and console output is
@@ -466,6 +522,7 @@ void mqtt_utk_app_tx_done(int ok)
 static ER accept_command(const UB *data, int len, BOOL *ping)
 {
 	WIFI_COMMAND cmd = {0};
+	BOOL estop_raised = FALSE;
 	UB id;
 
 	*ping = FALSE;
@@ -485,7 +542,7 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 	/* E-stop: raise the request bit first, before any locking or
 	   queueing, so the Safety Monitor wakes as early as possible. */
 	if (id == WIFI_CMD_ESTOP) {
-		fault_flag_set(WIFI_EVT_ESTOP_REQ);
+		estop_raised = fault_flag_set(WIFI_EVT_ESTOP_REQ);
 	}
 
 	cmd.id  = id;
@@ -504,7 +561,10 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 
 	if (tk_snd_mbf(mbf_wifi_rx, &cmd, sizeof(cmd), TMO_POL) != E_OK) {
 		STAT_INC(commands_dropped);
-		return E_QOVR;
+		/* The car still stops if the request bit reached the Safety
+		   Monitor, so do not tell the sender the ESTOP failed (REST
+		   would answer 503 and the remote would report an error). */
+		return estop_raised ? E_OK : E_QOVR;
 	}
 	return E_OK;
 }
@@ -674,14 +734,16 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	link     = get_bits(frame, &pos, WIFI_BITS_LINK);
 	present  = get_bits(frame, &pos, WIFI_TOPIC_COUNT);
 	state    = get_bits(frame, &pos, WIFI_BITS_STATE);
-	distance = get_bits(frame, &pos, WIFI_BITS_DISTANCE_CM);
+	distance = get_bits(frame, &pos, WIFI_BITS_DISTANCE_MM);
 	hump     = get_bits(frame, &pos, WIFI_BITS_HUMP_PEAK_MM);
 	obstacle = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_CM_X10);
 	barcode  = get_bits(frame, &pos, WIFI_BITS_BARCODE);
 	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
 
-	tm_printf((UB*)"rest: car seq=%u link=%s present=0x%02x state=%u"
-		  " dist=%ucm hump=%umm obst=%u.%ucm barcode=%u fault=0x%04x\n",
+	/* The controller sent GET /telemetry (TX); this is the car's reply. */
+	tm_printf((UB*)"rest: TX GET /telemetry -> car replied 200:"
+		  " seq=%u link=%s present=0x%02x state=%u"
+		  " dist=%umm hump=%umm obst=%u.%ucm barcode=%u fault=0x%04x\n",
 		  (unsigned)seq,
 		  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
 		  (unsigned)present, (unsigned)state, (unsigned)distance,
@@ -699,7 +761,7 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 #define WIFI_TASK_PERIOD_MS 100
 #define WIFI_REPORT_MS      10000
 
-/* 1: publish a counting distance (0..1023, wraps) for testing the link
+/* 1: publish a counting distance (0..WIFI_MAX_DISTANCE_MM, wraps) for testing the link
    without any other subsystem.  Set to 0 once real data flows.
    Always off in test builds: the unit tests run while wifi_task is
    running, and a demo value landing mid-test would break them. */
@@ -788,16 +850,18 @@ static void wifi_task(INT stacd, void *exinf)
 			tm_printf((UB*)"wifi: state %s -> %s\n",
 				  state_name[link_state], state_name[now]);
 			link_state = now;
-			fault_flag_sync_link(now);
 		}
+		/* Every pass, not only on a change: corrects the loss bit
+		   if anything left it wrong (see fault_flag_sync_link). */
+		fault_flag_sync_link(link_state);
 
 		frame_elapsed += WIFI_TASK_PERIOD_MS;
 		if (frame_elapsed >= WIFI_FRAME_PERIOD_MS) {
 			frame_elapsed = 0;
 #if WIFI_DEMO_TELEMETRY
-			(void)wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_CM,
+			(void)wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM,
 						     demo_value);
-			demo_value = (demo_value + 1) % (WIFI_MAX_DISTANCE_CM + 1);
+			demo_value = (demo_value + 1) % (WIFI_MAX_DISTANCE_MM + 1);
 #endif
 #if WIFI_QUEUE_FRAMES
 			queue_frame();
