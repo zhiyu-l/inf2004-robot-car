@@ -181,6 +181,39 @@ EXPORT void subsystem1_test(void)
 		   (UH)(after.commands_rejected - before.commands_rejected) == 4U,
 		   "bad length/empty/bad id rejected and counted; other topics ignored");
 
+	/* ---- DRIVE: the tilt remote's movement + steering ------------- */
+
+	drain_commands();
+	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 12);
+	cmd[1] = (UB)WIFI_DRIVE_ARG(WIFI_DRIVE_MOVE_FORWARD, WIFI_DRIVE_STEER_LEFT);
+	cmd[2] = 0;
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	er = wifi_command_poll(&c);
+	ok = (er == E_OK && c.id == WIFI_CMD_DRIVE && c.seq == 12 &&
+	      WIFI_DRIVE_MOVE(c.arg) == WIFI_DRIVE_MOVE_FORWARD &&
+	      WIFI_DRIVE_STEER(c.arg) == WIFI_DRIVE_STEER_LEFT);
+	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 13);		/* 1 byte: stop, straight */
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+	er = wifi_command_poll(&c);
+	TEST_CHECK("S1-U27", ok && er == E_OK && c.id == WIFI_CMD_DRIVE &&
+		   WIFI_DRIVE_MOVE(c.arg) == WIFI_DRIVE_MOVE_STOP &&
+		   WIFI_DRIVE_STEER(c.arg) == WIFI_DRIVE_STEER_STRAIGHT,
+		   "DRIVE forward+left (3 bytes) and stop+straight (1 byte) decoded");
+
+	drain_commands();
+	wifi_get_stats(&before);
+	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 14);
+	cmd[1] = 0x06; cmd[2] = 0x00;			/* steering 3: invalid */
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	cmd[1] = 0x08; cmd[2] = 0x00;			/* outside 3 bits */
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	cmd[1] = 0xFF; cmd[2] = 0xFF;			/* -1 */
+	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	wifi_get_stats(&after);
+	TEST_CHECK("S1-U28", wifi_command_poll(&c) == E_TMOUT &&
+		   (UH)(after.commands_rejected - before.commands_rejected) == 3U,
+		   "DRIVE with steering 3, arg 8 or arg -1 rejected and counted");
+
 	TEST_CHECK("S1-U11", sizeof(WIFI_COMMAND) == 4U,
 		   "WIFI_COMMAND queue message is 4 bytes (was 12)");
 
@@ -330,6 +363,13 @@ EXPORT void subsystem1_test(void)
 		   wifi_command_send(WIFI_CMD_COUNT, 0) == E_PAR &&
 		   wifi_command_send(WIFI_CMD_PING, 0) == E_OK,
 		   "wifi_command_send rejects bad ids, queues a valid one");
+
+	TEST_CHECK("S1-U29", wifi_command_send(WIFI_CMD_DRIVE, 6) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE, 8) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE,
+			WIFI_DRIVE_ARG(WIFI_DRIVE_MOVE_FORWARD,
+				       WIFI_DRIVE_STEER_RIGHT)) == E_OK,
+		   "wifi_command_send checks the DRIVE arg, queues a valid one");
 #else
 	TEST_CHECK("S1-U22", wifi_command_send(WIFI_CMD_STOP, 0) == E_NOSPT,
 		   "wifi_command_send is refused outside the REST client image");

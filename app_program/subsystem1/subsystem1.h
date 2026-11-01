@@ -95,6 +95,7 @@ enum {
  *  Payload / body: byte 0 = id (bits 0-2) | seq (bits 3-7);
  *  optional bytes 1-2 = signed 16-bit argument, little-endian.
  *  Any other length, or id NONE / out of range, is rejected.
+ *  DRIVE also rejects an argument outside WIFI_DRIVE_ARG's 3 bits.
  * ------------------------------------------------------------------ */
 typedef UB WIFI_CMD_ID;
 enum {
@@ -103,8 +104,30 @@ enum {
    WIFI_CMD_START,
    WIFI_CMD_PING,		/* answered by WiFi itself: sends a frame */
    WIFI_CMD_ESTOP,
-   WIFI_CMD_COUNT
+   WIFI_CMD_DRIVE,		/* tilt remote: movement + steering in arg */
+   WIFI_CMD_COUNT		/* ids 6 and 7 are still free */
 };
+
+/* WIFI_CMD_DRIVE argument: the remote's whole movement + steering state
+   in 3 bits, so one command can never be half applied.
+     bit  0     movement  0 = stop, 1 = forward
+     bits 1-2   steering  0 = straight, 1 = left, 2 = right (3 invalid)
+   The values equal subsystem4's MOVE_CMD and STEER_CMD enums
+   (subsystem4/controller_http.h), so the remote can send its
+   CONTROLLER_COMMAND as
+     wifi_command_send(WIFI_CMD_DRIVE,
+                       WIFI_DRIVE_ARG(cmd.movement, cmd.steering));
+   and the car reads it back with WIFI_DRIVE_MOVE() / WIFI_DRIVE_STEER(). */
+#define WIFI_DRIVE_MOVE_STOP       0
+#define WIFI_DRIVE_MOVE_FORWARD    1
+#define WIFI_DRIVE_STEER_STRAIGHT  0
+#define WIFI_DRIVE_STEER_LEFT      1
+#define WIFI_DRIVE_STEER_RIGHT     2
+#define WIFI_DRIVE_STEER_SHIFT     1
+#define WIFI_DRIVE_ARG(move, steer) \
+	((H)(((move) & 0x1) | (((steer) & 0x3) << WIFI_DRIVE_STEER_SHIFT)))
+#define WIFI_DRIVE_MOVE(arg)       ((UB)((arg) & 0x1))
+#define WIFI_DRIVE_STEER(arg)      ((UB)(((arg) >> WIFI_DRIVE_STEER_SHIFT) & 0x3))
 
 typedef struct {
    UB id  : 3;		/* WIFI_CMD_ID                          */
@@ -153,7 +176,8 @@ IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
 /* Remote-control side (REST=client image only): queue a command for the
    car.  WiFi adds the sequence number and POSTs it to the car's /cmd.
    Never waits on the network.  Task context only (takes a mutex).
-   Returns E_OK, E_PAR (bad id), E_TMOUT (WIFI_TX_CMD_DEPTH commands
+   Returns E_OK, E_PAR (bad id, or a DRIVE arg outside its 3 bits),
+   E_TMOUT (WIFI_TX_CMD_DEPTH commands
    already waiting; no sequence number is used up), or E_NOSPT in any
    image that is not a REST client. */
 IMPORT ER wifi_command_send(WIFI_CMD_ID id, H arg);

@@ -136,6 +136,14 @@ static void data_unlock(void) { (void)tk_unl_mtx(mtx_wifi_data); }
 		}						\
 	} while (0)
 
+/* A DRIVE argument uses only its 3 bits (WIFI_DRIVE_ARG in subsystem1.h),
+   and steering 3 does not exist. */
+static BOOL drive_arg_ok(H arg)
+{
+	return ((arg & ~(H)0x7) == 0 &&
+		WIFI_DRIVE_STEER(arg) <= WIFI_DRIVE_STEER_RIGHT) ? TRUE : FALSE;
+}
+
 /* ------------------------------------------------------------------ *
  *  Public interface (subsystem1.h)
  * ------------------------------------------------------------------ */
@@ -199,6 +207,9 @@ EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
 	ER  er;
 
 	if (id == WIFI_CMD_NONE || id >= WIFI_CMD_COUNT) {
+		return E_PAR;
+	}
+	if (id == WIFI_CMD_DRIVE && !drive_arg_ok(arg)) {
 		return E_PAR;
 	}
 	if (mbf_cmd_out <= 0) {
@@ -515,7 +526,7 @@ void mqtt_utk_app_tx_done(int ok)
  *   E_OK    queued (or PING: *ping is set and the caller answers it);
  *           also an ESTOP whose request bit was raised on the shared
  *           flag, even if the controller queue was full
- *   E_PAR   rejected: bad length or id (counted)
+ *   E_PAR   rejected: bad length or id, or a bad DRIVE arg (counted)
  *   E_QOVR  controller queue full (counted)
  * Nothing here prints: this is the e-stop path, and console output is
  * slow. */
@@ -538,6 +549,13 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 		STAT_INC(commands_rejected);
 		return E_PAR;
 	}
+	if (len == 3) {
+		cmd.arg = (H)((UH)data[1] | ((UH)data[2] << 8));
+	}
+	if (id == WIFI_CMD_DRIVE && !drive_arg_ok(cmd.arg)) {
+		STAT_INC(commands_rejected);
+		return E_PAR;
+	}
 
 	/* E-stop: raise the request bit first, before any locking or
 	   queueing, so the Safety Monitor wakes as early as possible. */
@@ -547,9 +565,6 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 
 	cmd.id  = id;
 	cmd.seq = (UB)((data[0] >> WIFI_CMD_SEQ_SHIFT) & WIFI_CMD_SEQ_MASK);
-	if (len == 3) {
-		cmd.arg = (H)((UH)data[1] | ((UH)data[2] << 8));
-	}
 	STAT_INC(commands_received);
 
 	/* PING is answered by WiFi itself, so the link can be tested end to

@@ -58,7 +58,7 @@ enum { REQ_CMD, REQ_TEL };
 
 /* WIFI_CMD_* ids (app_program/subsystem1/subsystem1.h), for the log. */
 static const char *const cmd_name[8] = {
-	"NONE", "STOP", "START", "PING", "ESTOP", "id5", "id6", "id7"
+	"NONE", "STOP", "START", "PING", "ESTOP", "DRIVE", "id6", "id7"
 };
 
 static struct {

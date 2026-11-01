@@ -28,6 +28,7 @@ REST mode (make NET=lwip REST=server on the car; standard library only).
 The laptop acts as the REST client, so the car can be tested on its own
 before the second Pico is involved:
     python tools/wifi_mqtt_tool.py rest-cmd stop --arg 7 --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-cmd drive --move forward --steer left --host <car-ip>
     python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
     python tools/wifi_mqtt_tool.py rest-status --host <car-ip>
 
@@ -72,7 +73,22 @@ LINK_NAMES = ["INIT", "JOINING", "WAIT_IP", "CONNECTING",
 FAULT_WIFI_LOSS = 1 << 15                           # WIFI_FAULT_WIFI_LOSS
 
 # ---- Commands: byte 0 = id (bits 0-2) | seq (bits 3-7) -------------------
-CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4}  # WIFI_CMD_*
+CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4, "drive": 5}  # WIFI_CMD_*
+
+# DRIVE arg (WIFI_DRIVE_ARG in subsystem1.h): bit 0 movement, bits 1-2 steering.
+DRIVE_MOVE = {"stop": 0, "forward": 1}
+DRIVE_STEER = {"straight": 0, "left": 1, "right": 2}
+
+
+def drive_arg(move="stop", steer="straight"):
+    return DRIVE_MOVE[move] | (DRIVE_STEER[steer] << 1)
+
+
+def command_arg(a):
+    """--arg as given; for drive, built from --move/--steer unless --arg is set."""
+    if a.name == "drive" and a.arg is None:
+        return drive_arg(a.move, a.steer)
+    return a.arg
 
 
 def pack_bits(values, fields):
@@ -144,7 +160,7 @@ def describe(topic, data):
 # ---- Commands ---------------------------------------------------------------
 
 def cmd_cmd(a):
-    payload = pack_command(a.name, a.seq, a.arg)
+    payload = pack_command(a.name, a.seq, command_arg(a))
     with open(a.out, "wb") as fh:
         fh.write(payload)
     print(f"{a.name}: {len(payload)} byte(s) {payload.hex()} -> {a.out}")
@@ -183,7 +199,7 @@ def cmd_send(a):
     _, client = _paho_client()
     client.connect(a.host, a.port)
     client.loop_start()
-    payload = pack_command(a.name, a.seq, a.arg)
+    payload = pack_command(a.name, a.seq, command_arg(a))
     info = client.publish(CMD_TOPIC, payload, qos=1)
     info.wait_for_publish()
     client.loop_stop()
@@ -225,7 +241,7 @@ def _rest(a, method, path, body=None):
 
 
 def cmd_rest_cmd(a):
-    payload = pack_command(a.name, a.seq, a.arg)
+    payload = pack_command(a.name, a.seq, command_arg(a))
     status, body = _rest(a, "POST", "/cmd", payload)
     meaning = {200: "accepted (PING answered with a frame)", 204: "accepted",
                400: "rejected: bad command", 503: "car's command queue full"}
@@ -268,6 +284,7 @@ def cmd_selftest(_a):
     assert pack_command("stop", 9, 7) == bytes([0x49, 7, 0])
     assert pack_command("start", 31, -1) == bytes([0xFA, 0xFF, 0xFF])
     assert pack_command("estop") == bytes([0x04])
+    assert pack_command("drive", 12, drive_arg("forward", "left")) == bytes([0x65, 3, 0])
     print("selftest: OK (frame 75 bits = 10 bytes; commands match the C tests)")
 
 
@@ -280,6 +297,10 @@ def main():
         sp.add_argument("name", choices=sorted(CMD_IDS))
         sp.add_argument("--seq", type=int, default=0, help="0..31")
         sp.add_argument("--arg", type=int, default=None, help="signed 16-bit, optional")
+        sp.add_argument("--move", choices=list(DRIVE_MOVE), default="stop",
+                        help="drive only")
+        sp.add_argument("--steer", choices=list(DRIVE_STEER), default="straight",
+                        help="drive only")
 
     sp = sub.add_parser("cmd", help="write a binary command file for mosquitto_pub -f")
     add_cmd_args(sp)
