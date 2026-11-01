@@ -24,6 +24,14 @@ Optional direct mode (pip install paho-mqtt):
     python tools/wifi_mqtt_tool.py send estop --host <broker>
     python tools/wifi_mqtt_tool.py listen --host <broker>
 
+REST mode (make NET=lwip REST=server on the car; standard library only).
+The laptop acts as the REST client, so the car can be tested on its own
+before the second Pico is involved:
+    python tools/wifi_mqtt_tool.py rest-cmd stop --arg 7 --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-cmd drive --move forward --steer left --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
+    python tools/wifi_mqtt_tool.py rest-status --host <car-ip>
+
 Check the packer and unpacker agree with each other:
     python tools/wifi_mqtt_tool.py selftest
 """
@@ -31,6 +39,9 @@ Check the packer and unpacker agree with each other:
 import argparse
 import re
 import sys
+import time
+import urllib.error
+import urllib.request
 
 TEL_TOPIC = "car22/telemetry"
 CMD_TOPIC = "car22/cmd"
@@ -43,17 +54,17 @@ FRAME_FIELDS = [
     ("link", 3),
     ("present", 6),
     ("state", 3),
-    ("distance_cm", 10),
+    ("distance_mm", 14),
     ("hump_peak_mm", 7),
     ("obstacle_cm_x10", 12),
     ("barcode", 6),
     ("fault", 16),
 ]
-FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 71
-FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 9
+FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 75
+FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 10
 
 # Order of the "present" bits = WIFI_TOPIC enum order.
-TOPIC_NAMES = ["state", "distance_cm", "hump_peak_mm",
+TOPIC_NAMES = ["state", "distance_mm", "hump_peak_mm",
                "obstacle_cm_x10", "barcode", "fault"]
 
 LINK_NAMES = ["INIT", "JOINING", "WAIT_IP", "CONNECTING",
@@ -62,7 +73,22 @@ LINK_NAMES = ["INIT", "JOINING", "WAIT_IP", "CONNECTING",
 FAULT_WIFI_LOSS = 1 << 15                           # WIFI_FAULT_WIFI_LOSS
 
 # ---- Commands: byte 0 = id (bits 0-2) | seq (bits 3-7) -------------------
-CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4}  # WIFI_CMD_*
+CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4, "drive": 5}  # WIFI_CMD_*
+
+# DRIVE arg (WIFI_DRIVE_ARG in subsystem1.h): bit 0 movement, bits 1-2 steering.
+DRIVE_MOVE = {"stop": 0, "forward": 1}
+DRIVE_STEER = {"straight": 0, "left": 1, "right": 2}
+
+
+def drive_arg(move="stop", steer="straight"):
+    return DRIVE_MOVE[move] | (DRIVE_STEER[steer] << 1)
+
+
+def command_arg(a):
+    """--arg as given; for drive, built from --move/--steer unless --arg is set."""
+    if a.name == "drive" and a.arg is None:
+        return drive_arg(a.move, a.steer)
+    return a.arg
 
 
 def pack_bits(values, fields):
@@ -134,7 +160,7 @@ def describe(topic, data):
 # ---- Commands ---------------------------------------------------------------
 
 def cmd_cmd(a):
-    payload = pack_command(a.name, a.seq, a.arg)
+    payload = pack_command(a.name, a.seq, command_arg(a))
     with open(a.out, "wb") as fh:
         fh.write(payload)
     print(f"{a.name}: {len(payload)} byte(s) {payload.hex()} -> {a.out}")
@@ -173,7 +199,7 @@ def cmd_send(a):
     _, client = _paho_client()
     client.connect(a.host, a.port)
     client.loop_start()
-    payload = pack_command(a.name, a.seq, a.arg)
+    payload = pack_command(a.name, a.seq, command_arg(a))
     info = client.publish(CMD_TOPIC, payload, qos=1)
     info.wait_for_publish()
     client.loop_stop()
@@ -197,13 +223,60 @@ def cmd_listen(a):
         pass
 
 
+# ---- REST (the car runs REST=server on port 8080) --------------------------
+
+def _rest(a, method, path, body=None):
+    """One HTTP request to the car.  Returns (status, body bytes)."""
+    url = f"http://{a.host}:{a.port}{path}"
+    req = urllib.request.Request(url, data=body, method=method)
+    if body is not None:
+        req.add_header("Content-Type", "application/octet-stream")
+    try:
+        with urllib.request.urlopen(req, timeout=a.timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:          # 4xx / 5xx still answered
+        return e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        sys.exit(f"no answer from {url}: {e}")
+
+
+def cmd_rest_cmd(a):
+    payload = pack_command(a.name, a.seq, command_arg(a))
+    status, body = _rest(a, "POST", "/cmd", payload)
+    meaning = {200: "accepted (PING answered with a frame)", 204: "accepted",
+               400: "rejected: bad command", 503: "car's command queue full"}
+    print(f"POST /cmd {a.name} ({payload.hex()}) -> {status} {meaning.get(status, '')}")
+    if status == 200 and body:
+        print("  " + describe_frame(body))
+
+
+def cmd_rest_telemetry(a):
+    while True:
+        status, body = _rest(a, "GET", "/telemetry")
+        if status == 200:
+            print(describe_frame(body), flush=True)
+        else:
+            print(f"GET /telemetry -> {status}", flush=True)
+        if not a.watch:
+            return
+        try:
+            time.sleep(a.interval)
+        except KeyboardInterrupt:
+            return
+
+
+def cmd_rest_status(a):
+    status, body = _rest(a, "GET", "/")
+    print(f"GET / -> {status}: {body.decode(errors='replace').strip()}")
+
+
 def cmd_selftest(_a):
-    assert FRAME_BITS == 71 and FRAME_BYTES == 9
+    assert FRAME_BITS == 75 and FRAME_BYTES == 10
     cases = [
         {n: (1 << b) - 1 for n, b in FRAME_FIELDS},          # all max
         {n: 0 for n, _ in FRAME_FIELDS},                     # all zero
         {"seq": 200, "link": 4, "present": 0x3F, "state": 5,
-         "distance_cm": 682, "hump_peak_mm": 85, "obstacle_cm_x10": 2730,
+         "distance_mm": 682, "hump_peak_mm": 85, "obstacle_cm_x10": 2730,
          "barcode": 21, "fault": 0x2AAA},
     ]
     for c in cases:
@@ -211,7 +284,8 @@ def cmd_selftest(_a):
     assert pack_command("stop", 9, 7) == bytes([0x49, 7, 0])
     assert pack_command("start", 31, -1) == bytes([0xFA, 0xFF, 0xFF])
     assert pack_command("estop") == bytes([0x04])
-    print("selftest: OK (frame 71 bits = 9 bytes; commands match the C tests)")
+    assert pack_command("drive", 12, drive_arg("forward", "left")) == bytes([0x65, 3, 0])
+    print("selftest: OK (frame 75 bits = 10 bytes; commands match the C tests)")
 
 
 def main():
@@ -223,6 +297,10 @@ def main():
         sp.add_argument("name", choices=sorted(CMD_IDS))
         sp.add_argument("--seq", type=int, default=0, help="0..31")
         sp.add_argument("--arg", type=int, default=None, help="signed 16-bit, optional")
+        sp.add_argument("--move", choices=list(DRIVE_MOVE), default="stop",
+                        help="drive only")
+        sp.add_argument("--steer", choices=list(DRIVE_STEER), default="straight",
+                        help="drive only")
 
     sp = sub.add_parser("cmd", help="write a binary command file for mosquitto_pub -f")
     add_cmd_args(sp)
@@ -241,6 +319,26 @@ def main():
         sp.add_argument("--host", required=True)
         sp.add_argument("--port", type=int, default=1883)
         sp.set_defaults(func=func)
+
+    def add_rest_args(sp):
+        sp.add_argument("--host", required=True, help="the car's IP")
+        sp.add_argument("--port", type=int, default=8080)
+        sp.add_argument("--timeout", type=float, default=3.0)
+
+    sp = sub.add_parser("rest-cmd", help="POST a command to the car's REST server")
+    add_cmd_args(sp)
+    add_rest_args(sp)
+    sp.set_defaults(func=cmd_rest_cmd)
+
+    sp = sub.add_parser("rest-telemetry", help="GET and decode the car's telemetry")
+    add_rest_args(sp)
+    sp.add_argument("--watch", action="store_true", help="repeat until Ctrl+C")
+    sp.add_argument("--interval", type=float, default=1.0)
+    sp.set_defaults(func=cmd_rest_telemetry)
+
+    sp = sub.add_parser("rest-status", help="GET the car's one-line status")
+    add_rest_args(sp)
+    sp.set_defaults(func=cmd_rest_status)
 
     sp = sub.add_parser("selftest", help="check pack/unpack agree")
     sp.set_defaults(func=cmd_selftest)

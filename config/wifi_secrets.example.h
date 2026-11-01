@@ -21,4 +21,12 @@
 #define MQTT_CLIENT_ID   "mtk3smp-pico"
 #define MQTT_TOPIC       "mtk3smp-pico/heartbeat"
 
+/* Only used when built with REST=server or REST=client (also requires
+ * NET=lwip).  REST_SERVER_IP is the car's address: flash the REST=server
+ * image first, read "wifi: link up, ip=..." on its console, put that IP
+ * here, then build the REST=client image.  A DHCP reservation on the
+ * router keeps it from changing. */
+#define REST_SERVER_IP   "192.168.1.20"
+#define REST_PORT        8080
+
 #endif /* WIFI_SECRETS_H */

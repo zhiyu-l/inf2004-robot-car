@@ -9,6 +9,10 @@
  *
  * Console output follows the selected build profile:
  * CONSOLE=uart uses UART0, not USB CDC.
+ *
+ * WIFI_ONLY=1 (Buddy 1): the motion bench is left out and only subsystem 1
+ * (WiFi, REST server or client) runs, on the default SMP=1 build.  See the
+ * usermain() at the end of this file.
  */
 
 #include "app.h"
@@ -38,7 +42,7 @@
  * This bench driver relies on same-core encoder access.
  * Prevent accidental use of the unpinned initial task in SMP mode.
  */
-#if TK_SUPPORT_SMP
+#if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
 #endif
 
@@ -127,6 +131,8 @@ EXPORT ID app_start_task(
 
     return tid;
 }
+
+#if !APP_WIFI_ONLY	/* the motion bench; WIFI_ONLY=1 uses the usermain() at the end */
 
 static void bench_print_sizes(void)
 {
@@ -640,3 +646,45 @@ stopped:
 
     return 0;
 }
+
+#else /* APP_WIFI_ONLY */
+
+/*
+ * make WIFI_ONLY=1: Buddy 1 WiFi bench image (REST=server on the car Pico,
+ * REST=client on the remote Pico).  Only subsystem 1 runs, so the link can
+ * be tested on a bare Pico W with nothing else printing.  With TEST=1 it
+ * also runs subsystem 1's self-tests (S1-Uxx).
+ */
+EXPORT INT usermain(void)
+{
+    T_RVER ver;
+
+    tk_ref_ver(&ver);
+    tm_printf((UB *)"\n=== micro T-Kernel on Raspberry Pi Pico W"
+              " (spec 0x%04x, product 0x%04x) ===\n", ver.spver, ver.prver);
+#if TK_SUPPORT_SMP
+    tm_printf((UB *)"dual-core (SMP) build, usermain on core %d\n",
+              tk_get_prc() - 1);    /* tk_get_prc() counts from 1 */
+#else
+    tm_printf((UB *)"single-core build\n");
+#endif
+
+    CHECK(subsystem1_init(), "subsystem1_init");
+    CHECK(subsystem1_start(), "subsystem1_start");
+    tm_printf((UB *)"WIFI_ONLY build: only subsystem1 (WiFi) started\n\n");
+
+#if APP_TEST
+    /* Give USB CDC time to enumerate so the start of the test report is
+       not lost before the serial monitor connects. */
+    tk_dly_tsk(2000);
+    tm_printf((UB *)"[TEST] === test run start ===\n");
+    subsystem1_test();
+    tm_printf((UB *)"[TEST] === test run end ===\n");
+#endif
+
+    /* Sleep forever.  Returning from usermain() would shut down. */
+    tk_slp_tsk(TMO_FEVR);
+    return 0;
+}
+
+#endif /* APP_WIFI_ONLY */
