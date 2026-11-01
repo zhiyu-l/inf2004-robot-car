@@ -4,6 +4,9 @@
 
 #include <stdint.h>
 
+/* A return below 50.0 cm at any scanned bearing triggers a stop request. */
+#define S5_DETECT_DISTANCE_X10 (500U)
+
 typedef enum
 {
     S5_DIRECTION_NONE = 0,

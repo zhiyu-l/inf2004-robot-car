@@ -3,7 +3,6 @@
 
 #include "obstacle_scan.h"
 
-#define S5_DETECT_DISTANCE_X10    (300U)
 #define S5_MIN_SIDE_RANGE_X10     (250U)
 #define S5_MIN_VALID_DISTANCE_X10 (20U)
 #define S5_MAX_VALID_DISTANCE_X10 (4000U)
@@ -120,7 +119,11 @@ s5_profile_status_t s5_profile_from_readings(
     profile->centre_distance_cm_x10 = centre_distance_cm_x10;
     profile->right_distance_cm_x10 = right_distance_cm_x10;
     profile->candidate_direction = S5_DIRECTION_NONE;
-    profile->obstacle_detected = centre_distance_cm_x10 < S5_DETECT_DISTANCE_X10;
+    /* A close return at any scanned bearing is a stop condition. */
+    profile->obstacle_detected =
+        left_distance_cm_x10 < S5_DETECT_DISTANCE_X10 ||
+        centre_distance_cm_x10 < S5_DETECT_DISTANCE_X10 ||
+        right_distance_cm_x10 < S5_DETECT_DISTANCE_X10;
     profile->clearance_valid = 0U;
     profile->safe_to_bypass = 0U;
     profile->valid = 1U;
