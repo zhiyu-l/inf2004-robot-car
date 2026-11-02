@@ -3,6 +3,7 @@
 #include "drv_servo.h"
 #include "drv_ultrasonic.h"
 #include "obstacle_scan.h"
+#include "../subsystem1/subsystem1.h"
 
 #define S5_SAMPLE_COUNT       (5U)
 #define S5_MIN_VALID_SAMPLES  (3U)
@@ -376,6 +377,57 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 	return S5_ULTRASONIC_OK;
 }
 
+static void publish_nearest_scan_obstacle(
+	const s5_scan_sample_t *samples
+)
+{
+	uint16_t nearest_distance_cm_x10 = 0U;
+	uint8_t nearest_index = 0U;
+	uint8_t found = 0U;
+	uint8_t i;
+	ER error;
+
+	if (samples == 0) {
+		tm_printf((UB *)"[S5 TEL] cannot publish obstacle range: "
+			"scan data unavailable\n");
+		return;
+	}
+
+	for (i = 0U; i < S5_PROFILE_SWEEP_COUNT; i++) {
+		if (samples[i].valid != 0U &&
+			(found == 0U ||
+			 samples[i].distance_cm_x10 < nearest_distance_cm_x10)) {
+			nearest_distance_cm_x10 = samples[i].distance_cm_x10;
+			nearest_index = i;
+			found = 1U;
+		}
+	}
+
+	if (found == 0U) {
+		tm_printf((UB *)"[S5 TEL] cannot publish obstacle range: "
+			"no valid scan readings\n");
+		return;
+	}
+
+	error = wifi_telemetry_publish(
+		WIFI_TOPIC_OBSTACLE_CM_X10,
+		(INT)nearest_distance_cm_x10);
+	if (error != E_OK) {
+		tm_printf((UB *)"[S5 TEL] obstacle range publish failed: %d\n",
+			(INT)error);
+		return;
+	}
+
+	tm_printf((UB *)"[S5 TEL] nearest scan range=");
+	print_distance(nearest_distance_cm_x10);
+	tm_printf((UB *)" cm at pulse=%u; telemetry accepted\n",
+		(UINT)(S5_SERVO_SCAN_MIN_PULSE_US +
+			((uint32_t)nearest_index *
+			 (S5_SERVO_SCAN_MAX_PULSE_US -
+			  S5_SERVO_SCAN_MIN_PULSE_US)) /
+			 (S5_PROFILE_SWEEP_COUNT - 1U)));
+}
+
 static void print_profile_samples(
 	const s5_scan_sample_t *samples,
 	const uint8_t *near_counts,
@@ -673,6 +725,7 @@ static void subsystem5_task(INT stacd, void *exinf)
 					fault_bit_for_status(sweep_status));
 				goto scan_fault;
 			}
+			publish_nearest_scan_obstacle(profile_samples);
 			print_profile_samples(
 				profile_samples,
 				profile_near_counts,
