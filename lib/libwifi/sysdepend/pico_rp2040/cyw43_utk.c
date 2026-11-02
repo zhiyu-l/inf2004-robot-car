@@ -19,6 +19,9 @@
 #if TM_MQTT
 #include "mqtt_utk.h"
 #endif
+#if TM_REST
+#include "rest_utk.h"
+#endif
 #endif
 
 #include <string.h>
@@ -340,6 +343,13 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
          * again after connection_cb() schedules a retry. */
         if(radio_status.link_status == CYW43_LINK_UP) {
             mqtt_utk_start();
+        }
+#endif
+#if TM_REST
+        /* Same pattern as MQTT: idempotent, so calling it on every
+         * iteration once the link is up only does work the first time. */
+        if(radio_status.link_status == CYW43_LINK_UP) {
+            rest_utk_start();
         }
 #endif
 #endif
