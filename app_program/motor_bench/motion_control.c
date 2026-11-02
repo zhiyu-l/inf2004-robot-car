@@ -17,8 +17,8 @@
 #define RIGHT_COUNTS_PER_REV         (630U)
 
 /* Existing straight-line duty trims. */
-#define FORWARD_LEFT_TRIM_DUTY       (2)
-#define FORWARD_RIGHT_TRIM_DUTY      (0)
+#define FORWARD_LEFT_TRIM_DUTY       (0)
+#define FORWARD_RIGHT_TRIM_DUTY      (2)
 #define BACKWARD_LEFT_TRIM_DUTY      (0)
 #define BACKWARD_RIGHT_TRIM_DUTY     (16)
 
@@ -26,8 +26,8 @@
  * Existing effective turn calibration, expressed in millimetres.
  * These are calibration values, not necessarily physical track width.
  */
-#define TURN_TRACK_LEFT_MM           (90U)
-#define TURN_TRACK_RIGHT_MM          (100U)
+#define TURN_TRACK_LEFT_MM           (122U)
+#define TURN_TRACK_RIGHT_MM          (120U)
 #define TURN_TRIM_DUTY               (0)
 
 /*

@@ -7,6 +7,8 @@
 #define S5_MIN_VALID_DISTANCE_X10 (20U)
 #define S5_MAX_VALID_DISTANCE_X10 (4000U)
 #define S5_MAX_SCAN_SAMPLES       (17U)
+#define S5_MAX_EDGE_SCAN_SAMPLES  (53U)
+#define S5_EDGE_CONSECUTIVE_SAMPLES (3U)
 
 typedef struct
 {
@@ -252,5 +254,73 @@ s5_profile_status_t s5_profile_geometry_from_scan(
     /* No scan can prove lateral clearance without course bounds and car width. */
     profile->clearance_valid = 0U;
     profile->safe_to_bypass = 0U;
+    return S5_PROFILE_OK;
+}
+
+s5_profile_status_t s5_profile_find_relative_edges(
+    const s5_scan_sample_t *samples,
+    uint8_t sample_count,
+    uint16_t rise_cm_x10,
+    s5_scan_edge_diagnostic_t *diagnostic
+)
+{
+    uint8_t i;
+    uint8_t nearest;
+    uint8_t consecutive;
+    uint32_t threshold;
+
+    if (diagnostic == 0) return S5_PROFILE_INVALID;
+    diagnostic->left_edge_found = 0U;
+    diagnostic->right_edge_found = 0U;
+
+    if (samples == 0 || sample_count < 3U ||
+        sample_count > S5_MAX_EDGE_SCAN_SAMPLES || rise_cm_x10 == 0U) {
+        return S5_PROFILE_INVALID;
+    }
+
+    nearest = 0U;
+    for (i = 0U; i < sample_count; i++) {
+        if (samples[i].valid == 0U ||
+            !s5_distance_valid(samples[i].distance_cm_x10)) {
+            return S5_PROFILE_INVALID;
+        }
+        if (samples[i].distance_cm_x10 <
+                samples[nearest].distance_cm_x10) {
+            nearest = i;
+        }
+    }
+
+    threshold = samples[nearest].distance_cm_x10 + rise_cm_x10;
+
+    consecutive = 0U;
+    i = nearest;
+    while (i > 0U) {
+        i--;
+        if (samples[i].distance_cm_x10 >= threshold) {
+            consecutive++;
+            if (consecutive >= S5_EDGE_CONSECUTIVE_SAMPLES) {
+                diagnostic->left_edge_found = 1U;
+                break;
+            }
+        } else {
+            consecutive = 0U;
+        }
+    }
+
+    consecutive = 0U;
+    i = nearest;
+    while ((uint8_t)(i + 1U) < sample_count) {
+        i++;
+        if (samples[i].distance_cm_x10 >= threshold) {
+            consecutive++;
+            if (consecutive >= S5_EDGE_CONSECUTIVE_SAMPLES) {
+                diagnostic->right_edge_found = 1U;
+                break;
+            }
+        } else {
+            consecutive = 0U;
+        }
+    }
+
     return S5_PROFILE_OK;
 }

@@ -5,7 +5,7 @@
  * Buddy 5 is started for stop-event integration; other subsystems remain off.
  *
  * Firmware runs the selected test once on every boot.
- * Keep both drive wheels lifted for initial regression testing.
+ * Run only in a clear, supervised test area with an easy way to cut power.
  *
  * Console output follows the selected build profile:
  * CONSOLE=uart uses UART0, not USB CDC.
@@ -28,7 +28,6 @@
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
 #define BENCH_BASE_SPEED_CMS      (8.0f)
-
 #define BENCH_START_DELAY_MS      (5000U)
 #define BENCH_TIMEOUT_MS          (30000U)
 #define BENCH_ENCODER_TIMEOUT_MS  (750U)

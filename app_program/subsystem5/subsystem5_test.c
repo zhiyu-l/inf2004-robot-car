@@ -17,6 +17,9 @@ EXPORT void subsystem5_test(void)
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
 	s5_scan_sample_t scan[5];
+	s5_scan_sample_t edge_scan[7];
+	s5_scan_edge_diagnostic_t edge_diagnostic;
+	uint8_t i;
 	bool no_obstacle;
 	bool left_candidate_is_unverified;
 	bool no_side_candidate;
@@ -105,6 +108,33 @@ EXPORT void subsystem5_test(void)
 		   profile.obstacle_lateral_cm_x10 >= -5 &&
 		   profile.obstacle_lateral_cm_x10 <= 5,
 		   "reverse servo direction preserves geometry sign convention");
+
+	edge_scan[0].distance_cm_x10 = 400U;
+	edge_scan[1].distance_cm_x10 = 400U;
+	edge_scan[2].distance_cm_x10 = 400U;
+	edge_scan[3].distance_cm_x10 = 200U;
+	edge_scan[4].distance_cm_x10 = 400U;
+	edge_scan[5].distance_cm_x10 = 400U;
+	edge_scan[6].distance_cm_x10 = 400U;
+	for (i = 0U; i < 7U; i++) {
+		edge_scan[i].valid = 1U;
+	}
+	status = s5_profile_find_relative_edges(
+		edge_scan, 7U, 50U, &edge_diagnostic);
+	TEST_CHECK("S5-U09", status == S5_PROFILE_OK &&
+		   edge_diagnostic.left_edge_found != 0U &&
+		   edge_diagnostic.right_edge_found != 0U,
+		   "three sustained relative rises are found on both sides");
+
+	edge_scan[4].distance_cm_x10 = 220U;
+	edge_scan[5].distance_cm_x10 = 220U;
+	edge_scan[6].distance_cm_x10 = 210U;
+	status = s5_profile_find_relative_edges(
+		edge_scan, 7U, 50U, &edge_diagnostic);
+	TEST_CHECK("S5-U10", status == S5_PROFILE_OK &&
+		   edge_diagnostic.left_edge_found != 0U &&
+		   edge_diagnostic.right_edge_found == 0U,
+		   "two-sample echo rise is rejected as an edge");
 
 	TEST_SUMMARY("subsystem5");
 }
