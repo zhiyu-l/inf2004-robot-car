@@ -539,6 +539,13 @@ mtkernel_3/imu_sdk/i2c.o: $(PICO_SDK_PATH)/src/rp2_common/hardware_i2c/i2c.c
 	@mkdir -p "$(@D)"
 	$(GCC) $(CFLAGS) -ffunction-sections -fdata-sections -D$(TARGET) $(INCPATH) -MF"$(@:.o=.d)" -MT"$@" -c -o "$@" "$<"
 
+OBJS += ./mtkernel_3/imu_sdk/timeout_helper.o
+C_DEPS += ./mtkernel_3/imu_sdk/timeout_helper.d
+
+mtkernel_3/imu_sdk/timeout_helper.o: $(PICO_SDK_PATH)/src/common/pico_time/timeout_helper.c
+	@mkdir -p "$(@D)"
+	$(GCC) $(CFLAGS) -ffunction-sections -fdata-sections -D$(TARGET) $(INCPATH) -MF"$(@:.o=.d)" -MT"$@" -c -o "$@" "$<"
+
 # Wi-Fi already compiles SDK gpio.c, so add it here only if Wi-Fi is off
 ifeq ($(WIFI),none)
 OBJS += ./mtkernel_3/imu_sdk/gpio.o

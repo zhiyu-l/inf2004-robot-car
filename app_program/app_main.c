@@ -22,6 +22,7 @@
 #include "subsystem5/subsystem5.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
+#include "subsystem4/imu.h"
 
 /*
  * Change these settings to select the bench test.
@@ -672,6 +673,13 @@ EXPORT INT usermain(void)
     CHECK(subsystem1_init(), "subsystem1_init");
     CHECK(subsystem1_start(), "subsystem1_start");
     tm_printf((UB *)"WIFI_ONLY build: only subsystem1 (WiFi) started\n\n");
+    
+    ID imu_tid = app_start_task(imu_task, 19, 0, "imu_task");
+
+    if (imu_tid < E_OK)
+    {
+        tm_printf((UB*)"[IMU] Failed to start task\n");
+    }
 
 #if APP_TEST
     /* Give USB CDC time to enumerate so the start of the test report is
