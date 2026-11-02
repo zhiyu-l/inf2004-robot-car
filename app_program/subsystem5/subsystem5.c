@@ -468,6 +468,53 @@ static void print_range_regions(
 	}
 }
 
+static void print_scan_direction_preference(
+	const uint8_t *near_counts,
+	const uint8_t *valid_counts
+)
+{
+	s5_scan_direction_diagnostic_t diagnostic;
+	s5_profile_status_t status;
+	const char *preference;
+
+	status = s5_profile_prefer_scan_direction(
+		near_counts,
+		valid_counts,
+		S5_PROFILE_SWEEP_COUNT,
+		&diagnostic);
+	if (status != S5_PROFILE_OK) {
+		tm_printf((UB *)"[S5 PREFERENCE] unavailable: invalid scan\n");
+		return;
+	}
+
+	if (diagnostic.complete == 0U) {
+		tm_printf((UB *)"[S5 PREFERENCE] unavailable: incomplete scan "
+			"data; turn=NO\n");
+		return;
+	}
+
+	switch (diagnostic.preferred_direction) {
+	case S5_DIRECTION_LEFT:
+		preference = "LEFT";
+		break;
+	case S5_DIRECTION_RIGHT:
+		preference = "RIGHT";
+		break;
+	default:
+		preference = "NONE (no clear preference)";
+		break;
+	}
+
+	tm_printf((UB *)"[S5 PREFERENCE] outer thirds; LEFT=lower pulse, "
+		"RIGHT=higher pulse; FAR(>=35 cm) positions=%u/%u vs %u/%u; "
+		"preferred=%s; clearance=unverified; turn=NO\n",
+		(UINT)diagnostic.left_far_positions,
+		(UINT)diagnostic.positions_per_side,
+		(UINT)diagnostic.right_far_positions,
+		(UINT)diagnostic.positions_per_side,
+		(UB *)preference);
+}
+
 static void print_relative_edge_diagnostic(
 	const s5_scan_sample_t *samples
 )
@@ -631,6 +678,9 @@ static void subsystem5_task(INT stacd, void *exinf)
 				profile_near_counts,
 				profile_valid_counts);
 			print_range_regions(
+				profile_near_counts,
+				profile_valid_counts);
+			print_scan_direction_preference(
 				profile_near_counts,
 				profile_valid_counts);
 			print_relative_edge_diagnostic(profile_samples);

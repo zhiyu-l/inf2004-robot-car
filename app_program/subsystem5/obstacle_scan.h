@@ -60,6 +60,15 @@ typedef struct
     uint8_t right_edge_found;
 } s5_scan_edge_diagnostic_t;
 
+typedef struct
+{
+    uint8_t left_far_positions;
+    uint8_t right_far_positions;
+    uint8_t positions_per_side;
+    uint8_t complete;
+    s5_obstacle_direction_t preferred_direction;
+} s5_scan_direction_diagnostic_t;
+
 s5_profile_status_t s5_profile_from_readings(
     uint16_t left_distance_cm_x10,
     uint16_t centre_distance_cm_x10,
@@ -80,6 +89,14 @@ s5_profile_status_t s5_profile_find_relative_edges(
     uint8_t sample_count,
     uint16_t rise_cm_x10,
     s5_scan_edge_diagnostic_t *diagnostic
+);
+
+/* Diagnostic only: compares FAR positions in the outer scan thirds. */
+s5_profile_status_t s5_profile_prefer_scan_direction(
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t sample_count,
+    s5_scan_direction_diagnostic_t *diagnostic
 );
 
 #endif
