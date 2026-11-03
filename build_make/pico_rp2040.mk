@@ -100,6 +100,20 @@ endif
 REST_SUFFIX := _rest_$(REST)
 endif
 
+# Wireless console on top of NET=lwip: every byte the console prints is also
+# sent as UDP to the laptop (tools/netlog_listen.py), so a Pico can be read
+# with no USB cable. USB output is unchanged. On by default with NET=lwip;
+# NETLOG=0 turns it off. See lib/liblwip/sysdepend/pico_rp2040/netlog_utk.h.
+NETLOG ?= $(if $(filter lwip,$(NET)),1,0)
+ifneq ($(filter $(NETLOG),0 1),$(NETLOG))
+$(error Unknown NETLOG '$(NETLOG)'; use 0 or 1)
+endif
+ifeq ($(NETLOG),1)
+ifneq ($(NET),lwip)
+$(error NETLOG=1 requires NET=lwip)
+endif
+endif
+
 # WIFI_ONLY=1 starts subsystem 1 (WiFi) and nothing else: a bench image for
 # testing the link without the other subsystems' sensors, motors or console
 # output.  Default 0 starts every subsystem.
@@ -240,7 +254,7 @@ endif
 # before any recipe executes.
 ################################################################################
 
-PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)
+PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-netlog$(NETLOG)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)
 PROFILE_FILE := .build_profile
 
 ifneq ($(strip $(shell cat $(PROFILE_FILE) 2>/dev/null)),$(PROFILE_ID))
@@ -511,6 +525,20 @@ endif
 
 OBJS += $(REST_PORT_OBJS)
 C_DEPS += $(REST_PORT_OBJS:.o=.d)
+
+endif
+
+ifeq ($(NETLOG),1)
+
+# netlog_utk.o is built by the generic lwIP port-file rule above;
+# netlog_ring.o by lib/libtm/sysdepend/pico_rp2040/subdir.mk's rule.
+NETLOG_OBJS := ./mtkernel_3/lib/liblwip/sysdepend/pico_rp2040/netlog_utk.o \
+               ./mtkernel_3/lib/libtm/sysdepend/pico_rp2040/netlog_ring.o
+
+CFLAGS += -DTM_NETLOG=1
+
+OBJS += $(NETLOG_OBJS)
+C_DEPS += $(NETLOG_OBJS:.o=.d)
 
 endif
 
