@@ -90,6 +90,12 @@ EXPORT void imu_task(INT stacd, void *exinf)
 
         ER send_result = wifi_command_send(WIFI_CMD_DRIVE, (H)command);
 
+        tm_printf(
+            (UB*)"[REST] command=%d result=%d\n",
+            (int)command,
+            (int)send_result
+        );
+
         if (send_result != E_OK)
         {
             tm_printf(

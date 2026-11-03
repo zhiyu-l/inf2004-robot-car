@@ -63,6 +63,56 @@ EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
     return tid;
 }
 
+
+#if TM_REST_SERVER && APP_WIFI_ONLY
+
+static void robot_cmd_test_task(INT stacd, void *exinf)
+{
+    (void)stacd;
+    (void)exinf;
+
+    WIFI_COMMAND cmd;
+
+    tm_printf((UB*)"[ROBOT] Receiver task started\n");
+
+    for (;;)
+    {
+        ER er = wifi_command_poll(&cmd);
+
+        if (er == E_OK)
+        {
+            if (cmd.id == WIFI_CMD_DRIVE)
+            {
+                tm_printf(
+                    (UB*)"[ROBOT] DRIVE move=%d steer=%d seq=%d\n",
+                    (int)WIFI_DRIVE_MOVE(cmd.arg),
+                    (int)WIFI_DRIVE_STEER(cmd.arg),
+                    (int)cmd.seq
+                );
+            }
+            else
+            {
+                tm_printf(
+                    (UB*)"[ROBOT] Command id=%d seq=%d\n",
+                    (int)cmd.id,
+                    (int)cmd.seq
+                );
+            }
+        }
+        else if (er != E_TMOUT)
+        {
+            tm_printf(
+                (UB*)"[ROBOT] Poll error=%d\n",
+                (int)er
+            );
+        }
+
+        tk_dly_tsk(20);
+    }
+}
+
+#endif
+
 #if !APP_WIFI_ONLY
 
 typedef struct { W left; W right; } bench_legacy_encoder_t;
@@ -418,14 +468,38 @@ EXPORT INT usermain(void)
     er = subsystem1_start();
     CHECK(er, "subsystem1_start");
     if (er != E_OK) goto wifi_stopped;
+
+
+    #if TM_REST_SERVER
+
+    ID robot_tid = app_start_task(
+        robot_cmd_test_task,
+        20,
+        0,
+        "robot_cmd_test"
+    );
+
+    if (robot_tid < E_OK)
+    {
+        tm_printf((UB*)"[ROBOT] Failed to start task: %d\n",
+                (int)robot_tid);
+    }
+
+    #endif
+
+
     tm_printf((UB *)"WIFI_ONLY build: only subsystem1 (WiFi) started\n\n");
     
+    #if TM_REST_CLIENT
+
     ID imu_tid = app_start_task(imu_task, 19, 0, "imu_task");
 
     if (imu_tid < E_OK)
     {
         tm_printf((UB*)"[IMU] Failed to start task\n");
     }
+
+    #endif
 
 #if APP_TEST
     tk_dly_tsk(2000);
