@@ -17,6 +17,12 @@ EXPORT void subsystem5_test(void)
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
 	s5_scan_sample_t scan[5];
+	s5_scan_sample_t edge_scan[7];
+	s5_scan_edge_diagnostic_t edge_diagnostic;
+	s5_scan_direction_diagnostic_t direction_diagnostic;
+	uint8_t direction_near_counts[9];
+	uint8_t direction_valid_counts[9];
+	uint8_t i;
 	bool no_obstacle;
 	bool left_candidate_is_unverified;
 	bool no_side_candidate;
@@ -105,6 +111,97 @@ EXPORT void subsystem5_test(void)
 		   profile.obstacle_lateral_cm_x10 >= -5 &&
 		   profile.obstacle_lateral_cm_x10 <= 5,
 		   "reverse servo direction preserves geometry sign convention");
+
+	edge_scan[0].distance_cm_x10 = 400U;
+	edge_scan[1].distance_cm_x10 = 400U;
+	edge_scan[2].distance_cm_x10 = 400U;
+	edge_scan[3].distance_cm_x10 = 200U;
+	edge_scan[4].distance_cm_x10 = 400U;
+	edge_scan[5].distance_cm_x10 = 400U;
+	edge_scan[6].distance_cm_x10 = 400U;
+	for (i = 0U; i < 7U; i++) {
+		edge_scan[i].valid = 1U;
+	}
+	status = s5_profile_find_relative_edges(
+		edge_scan, 7U, 50U, &edge_diagnostic);
+	TEST_CHECK("S5-U09", status == S5_PROFILE_OK &&
+		   edge_diagnostic.left_edge_found != 0U &&
+		   edge_diagnostic.right_edge_found != 0U,
+		   "three sustained relative rises are found on both sides");
+
+	edge_scan[4].distance_cm_x10 = 220U;
+	edge_scan[5].distance_cm_x10 = 220U;
+	edge_scan[6].distance_cm_x10 = 210U;
+	status = s5_profile_find_relative_edges(
+		edge_scan, 7U, 50U, &edge_diagnostic);
+	TEST_CHECK("S5-U10", status == S5_PROFILE_OK &&
+		   edge_diagnostic.left_edge_found != 0U &&
+		   edge_diagnostic.right_edge_found == 0U,
+		   "two-sample echo rise is rejected as an edge");
+
+	for (i = 0U; i < 9U; i++) {
+		direction_near_counts[i] = (i < 3U) ? 0U : 5U;
+		direction_valid_counts[i] = 5U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		9U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U11", status == S5_PROFILE_OK &&
+		   direction_diagnostic.complete != 0U &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_LEFT &&
+		   direction_diagnostic.left_far_positions == 3U &&
+		   direction_diagnostic.right_far_positions == 0U,
+		   "clear lower-pulse scan sector prefers left without claiming clearance");
+
+	for (i = 0U; i < 9U; i++) {
+		direction_near_counts[i] = (i >= 6U) ? 0U : 5U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		9U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U12", status == S5_PROFILE_OK &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_RIGHT,
+		   "clear higher-pulse scan sector prefers right");
+
+	for (i = 0U; i < 9U; i++) {
+		direction_near_counts[i] = 0U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		9U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U13", status == S5_PROFILE_OK &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
+		   "equal scan sectors do not produce a direction preference");
+
+	direction_near_counts[6] = 5U;
+	direction_near_counts[7] = 5U;
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		9U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U14", status == S5_PROFILE_OK &&
+		   direction_diagnostic.left_far_positions == 3U &&
+		   direction_diagnostic.right_far_positions == 1U &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
+		   "small side-count difference is treated as ambiguous");
+
+	direction_valid_counts[0] = 2U;
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		9U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U15", status == S5_PROFILE_OK &&
+		   direction_diagnostic.complete == 0U &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
+		   "incomplete scan data suppresses direction preference");
 
 	TEST_SUMMARY("subsystem5");
 }

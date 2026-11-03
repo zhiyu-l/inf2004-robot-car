@@ -777,14 +777,12 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 #define WIFI_REPORT_MS      10000
 
 /* 1: publish a counting distance (0..WIFI_MAX_DISTANCE_MM, wraps) for testing the link
-   without any other subsystem.  Set to 0 once real data flows.
-   Always off in test builds: the unit tests run while wifi_task is
-   running, and a demo value landing mid-test would break them. */
-#if APP_TEST
+   without any other subsystem.  Now 0: real data flows, because the motion
+   bench in app_main.c publishes Buddy 2's measured distance, and the demo
+   counter would overwrite it.  Keep it 0 in test builds too: the unit tests
+   run while wifi_task is running, and a demo value landing mid-test would
+   break them. */
 #define WIFI_DEMO_TELEMETRY 0
-#else
-#define WIFI_DEMO_TELEMETRY 1
-#endif
 
 /* REST controller only: send a harmless PING to the car every
    WIFI_DEMO_CMD_MS, so the command path can be seen working before any
