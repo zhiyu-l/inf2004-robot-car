@@ -29,4 +29,14 @@
 #define REST_SERVER_IP   "192.168.1.20"
 #define REST_PORT        8080
 
+/* Wireless console (NETLOG=1, on by default with NET=lwip): everything the
+ * Pico prints is also sent over WiFi; read it on the laptop with
+ *   python tools/netlog_listen.py
+ * By default it is broadcast to the whole hotspot, so nothing needs
+ * setting.  Uncomment to send only to one laptop, or to change the port. */
+/* #define NETLOG_HOST_IP   "192.168.1.30" */
+/* #define NETLOG_PORT      5140 */
+
 #endif /* WIFI_SECRETS_H */
+
+#define NETLOG_HOST_IP "xxx.xxx.xxx.xxx"

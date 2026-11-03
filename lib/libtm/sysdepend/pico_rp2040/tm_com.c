@@ -82,8 +82,16 @@ LOCAL void uart_snd_dat(const UB* buf, INT size)
 IMPORT void tm_usb_console_put(const UB *buf, INT size);
 #endif
 
+#if TM_NETLOG
+/* Wireless console: keep a copy for WiFi to send (netlog_ring.c). */
+IMPORT	void	tm_netlog_put( const UB *buf, INT size );
+#endif
+
 EXPORT	void	tm_snd_dat( const UB* buf, INT size )
 {
+#if TM_NETLOG
+	tm_netlog_put(buf, size);
+#endif
 #if TM_CONSOLE_USB_CDC
 	tm_usb_console_put(buf, size);
 #endif

@@ -22,6 +22,9 @@
 #if TM_REST
 #include "rest_utk.h"
 #endif
+#if TM_NETLOG
+#include "netlog_utk.h"
+#endif
 #endif
 
 #include <string.h>
@@ -350,6 +353,15 @@ void cyw43_utk_task(int32_t stacd, void *exinf)
          * iteration once the link is up only does work the first time. */
         if(radio_status.link_status == CYW43_LINK_UP) {
             rest_utk_start();
+        }
+#endif
+#if TM_NETLOG
+        /* Wireless console: send what the console printed since the last
+         * call (netlog_utk.c).  Runs here because this task is the only
+         * one allowed to call lwIP; it never prints, so it cannot feed
+         * itself. */
+        if(radio_status.link_status == CYW43_LINK_UP) {
+            netlog_utk_poll();
         }
 #endif
 #endif
