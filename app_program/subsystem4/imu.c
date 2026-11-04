@@ -52,11 +52,11 @@ EXPORT void imu_task(INT stacd, void *exinf)
             // This iteration must still generate STOP.
         }
 
-        tm_printf(
-            (UB*)"[DEBUG] config_ok=%d imu_ok=%d\n",
-            (int)config_ok,
-            (int)imu_ok
-        );
+        // tm_printf(
+        //     (UB*)"[DEBUG] config_ok=%d imu_ok=%d\n",
+        //     (int)config_ok,
+        //     (int)imu_ok
+        // );
         
         // Default: STOP and STRAIGHT
         uint8_t movement = MOVE_STOP;
@@ -90,11 +90,11 @@ EXPORT void imu_task(INT stacd, void *exinf)
 
         ER send_result = wifi_command_send(WIFI_CMD_DRIVE, (H)command);
 
-        tm_printf(
-            (UB*)"[REST] command=%d result=%d\n",
-            (int)command,
-            (int)send_result
-        );
+        // tm_printf(
+        //     (UB*)"[REST] command=%d result=%d\n",
+        //     (int)command,
+        //     (int)send_result
+        // );
 
         if (send_result != E_OK)
         {
@@ -105,12 +105,13 @@ EXPORT void imu_task(INT stacd, void *exinf)
         }
 
         // accelerometer readings in milli-g
-        tm_printf(
-            (UB*)"[IMU] X:%d Y:%d Z:%d\n",
-            (int)(a_X * 1000),
-            (int)(a_Y * 1000),
-            (int)(a_Z * 1000)
-        );
+        
+        // tm_printf(
+        //     (UB*)"[IMU] X:%d Y:%d Z:%d\n",
+        //     (int)(a_X * 1000),
+        //     (int)(a_Y * 1000),
+        //     (int)(a_Z * 1000)
+        // );
 
         // verify command before and after packing
         tm_printf(
@@ -131,7 +132,7 @@ EXPORT void imu_task(INT stacd, void *exinf)
         );
 
         // Sample approximately every 500 ms
-        tk_dly_tsk(500);
+        tk_dly_tsk(200);
             
     }
 }
