@@ -448,6 +448,64 @@ EXPORT INT usermain(void)
     feedback = motion_get_feedback();
     bench_publish_distance(&feedback, &publish_errors);
 
+    /* START GATE: Buddy 5's scan and the bench drive must not begin until
+     * the car and the remote are talking to each other.  Motors are
+     * already stopped (motor_stop_all above), so waiting here is safe.
+     *
+     * Gate 1: the car has joined WiFi, has an IP and its REST server is
+     *         listening (wifi_get_state() == WIFI_LINK_CONNECTED).
+     * Gate 2: the remote has sent START.  The remote only sends it once
+     *         the car has answered it, so receiving START proves the link
+     *         works in both directions.  PINGs are answered inside
+     *         subsystem 1 and never reach wifi_command_poll().
+     */
+    {
+        uint32_t gate_waited_ms = 0U;
+
+        tm_printf((UB *)"[GATE] waiting for WiFi\n");
+        while (wifi_get_state() != WIFI_LINK_CONNECTED) {
+            if (gate_waited_ms % 5000U == 0U) {
+                tm_printf((UB *)"[GATE] WiFi state=%u, waited %u s\n",
+                          (UINT)wifi_get_state(),
+                          (UINT)(gate_waited_ms / 1000U));
+            }
+            (void)tk_dly_tsk(100);
+            gate_waited_ms += 100U;
+        }
+        tm_printf((UB *)"[GATE] WiFi connected\n");
+    }
+    {
+        WIFI_COMMAND gate_cmd;
+        uint32_t gate_waited_ms = 0U;
+
+        tm_printf((UB *)"[GATE] waiting for START from remote\n");
+        for (;;) {
+            er = wifi_command_poll(&gate_cmd);
+            if (er == E_OK) {
+                if (gate_cmd.id == WIFI_CMD_START) {
+                    tm_printf((UB *)"[GATE] START received (seq=%u); "
+                                    "starting Buddy 5 and bench\n",
+                              (UINT)gate_cmd.seq);
+                    break;
+                }
+                /* Car is not moving yet: log and drop anything else. */
+                tm_printf((UB *)"[GATE] ignoring cmd id=%u before START\n",
+                          (UINT)gate_cmd.id);
+            } else if (er != E_TMOUT) {
+                tm_printf((UB *)"[GATE] wifi_command_poll failed: %d\n",
+                          (INT)er);
+                result = BENCH_KERNEL_ERROR;
+                goto stopped;
+            }
+            if (gate_waited_ms % 5000U == 0U) {
+                tm_printf((UB *)"[GATE] still waiting for START (%u s)\n",
+                          (UINT)(gate_waited_ms / 1000U));
+            }
+            (void)tk_dly_tsk(100);
+            gate_waited_ms += 100U;
+        }
+    }
+
     er = subsystem5_init();
     if (er != E_OK) {
         tm_printf((UB *)"[BENCH] subsystem5_init failed: %d\n", (INT)er);
@@ -472,7 +530,7 @@ EXPORT INT usermain(void)
                     "[BENCH] forward/backward value is cm; turns are degrees\n"
                     "[BENCH] left encoder GP2/GP3; right GP4/GP5\n"
                     "[BENCH] base-speed setting=%u mm/s\n"
-                    "[BENCH] starting in %u ms; WiFi does not gate start\n",
+                    "[BENCH] starting in %u ms; after remote START\n",
               (UINT)BENCH_COMMAND, (UINT)(BENCH_COMMAND_VALUE * 10.0f + 0.5f),
               (UINT)(BENCH_BASE_SPEED_CMS * 10.0f + 0.5f), (UINT)BENCH_START_DELAY_MS);
 
@@ -658,7 +716,7 @@ EXPORT INT usermain(void)
     #endif
 
 
-    tm_printf((UB *)"WIFI_ONLY build: only subsystem1 (WiFi) started\n\n");
+    tm_printf((UB *)"WIFI_ONLY build: application tasks started\n\n");
     
     #if TM_REST_CLIENT
 
@@ -671,6 +729,18 @@ EXPORT INT usermain(void)
 
     #endif
 
+#if TM_REST_CLIENT && !APP_TEST
+    /* START GATE, remote side: on the client, CONNECTED means the car has
+     * answered at least once.  Then tell the car to begin its run.
+     * E_TMOUT = outgoing command queue full (demo PINGs); wait and retry. */
+    while (wifi_get_state() != WIFI_LINK_CONNECTED) {
+        (void)tk_dly_tsk(100);
+    }
+    while ((er = wifi_command_send(WIFI_CMD_START, 0)) == E_TMOUT) {
+        (void)tk_dly_tsk(100);
+    }
+    tm_printf((UB *)"[GATE] START queued for car: %d\n", (INT)er);
+#endif
 #if APP_TEST
     tk_dly_tsk(2000);
     tm_printf((UB *)"[TEST] === test run start ===\n");
