@@ -1,84 +1,98 @@
 /*
- *	task_monitor.c
- *	Subsystem 4 -- the monitor task and its alarm handler.
+ * task_monitor.c
+ * Subsystem 4 -- legacy monitor task and alarm handler.
  *
- *	APIs shown: tk_sta_alm, tk_stp_alm, alarm handler, tk_wai_flg,
- *	            tk_rcv_mbf, tk_loc_mtx/tk_unl_mtx, tk_ref_sem, tk_ref_mpf,
- *	            tk_get_tid, tk_get_tim
- *	(The LED pause/resume demo, IF-05, was removed when subsystem 1
- *	became the WiFi subsystem.)
+ * Retains alarm/event handling and message-buffer logging.
+ * The old Subsystem 2/3 sample-statistics dependencies are removed.
  */
 
 #include "subsystem4.h"
-#include "../subsystem2/subsystem2.h"	/* sem_slots, mpf_samples (read only) */
-#include "../subsystem3/subsystem3.h"	/* IF-04: app_stats, mtx_stats */
 
-EXPORT UW	s4_lines_received;
+EXPORT UW s4_lines_received;
 
 /*
- * Alarm handler: one-shot, interrupt context (same rules as a cyclic
- * handler: keep it short, never wait).
+ * Alarm handler: one-shot, interrupt context.
+ * Keep it short and never wait.
  */
 EXPORT void monitor_alarm_handler(void *exinf)
 {
-	(void)exinf;
-	tk_set_flg(flg_events, FLG_ALARM);
+    (void)exinf;
+
+    tk_set_flg(flg_events, FLG_ALARM);
 }
 
 EXPORT void monitor_task(INT stacd, void *exinf)
 {
-	UINT		flgptn;
-	UB		text[S4_SUMMARY_MAX + 1];
-	INT		len;
-	APP_STATS	snap;
-	T_RSEM		rsem;
-	T_RMPF		rmpf;
-	SYSTIM		now;
-	ER		er;
+    UINT flgptn;
+    UB text[S4_SUMMARY_MAX + 1];
+    INT len;
+    ER er;
 
-	(void)stacd; (void)exinf;
+    (void)stacd;
+    (void)exinf;
 
-	tm_printf((UB*)"monitor: I am task %d\n", tk_get_tid());
+    tm_printf((UB *)"monitor: I am task %d\n", tk_get_tid());
 
-	while (1) {
-		/* 1. Arm the one-shot alarm, then wait for EITHER bit.
-		      TWF_ORW = wake on any of the bits, TWF_CLR = clear them
-		      on wake-up.  The extra timeout is just a safety net. */
-		tk_sta_alm(alm_monitor, S4_ALARM_MS);
-		er = tk_wai_flg(flg_events, FLG_ALARM | FLG_BATCH,
-				TWF_ORW | TWF_CLR, &flgptn, S4_ALARM_MS * 2);
-		tk_stp_alm(alm_monitor);	/* cancel it if a batch came first */
+    while (1) {
+        /*
+         * Arm the one-shot alarm and wait for an alarm or batch event.
+         */
+        er = tk_sta_alm(alm_monitor, S4_ALARM_MS);
+        if (er != E_OK) {
+            CHECK(er, "monitor: tk_sta_alm");
+            (void)tk_dly_tsk(S4_ALARM_MS);
+            continue;
+        }
 
-		if (er == E_TMOUT) {
-			tm_printf((UB*)"monitor: nothing at all happened?\n");
-			continue;
-		}
-		if (flgptn & FLG_ALARM) {
-			tm_printf((UB*)"monitor: alarm -- no batch for %d ms\n",
-				  S4_ALARM_MS);
-		}
+        flgptn = 0U;
 
-		/* 2. Drain the message buffer without waiting (TMO_POL).
-		      tk_rcv_mbf returns the message length, or an error. */
-		while ((len = tk_rcv_mbf(mbf_summary, text, TMO_POL)) > 0) {
-			text[len] = '\0';
-			s4_lines_received++;
-			tm_printf((UB*)"monitor: batch  %s\n", text);
-		}
+        er = tk_wai_flg(
+            flg_events,
+            FLG_ALARM | FLG_BATCH,
+            TWF_ORW | TWF_CLR,
+            &flgptn,
+            S4_ALARM_MS * 2
+        );
 
-		/* 3. Copy the stats under subsystem 3's mutex, print outside
-		      it: hold a mutex for as short a time as possible. */
-		tk_loc_mtx(mtx_stats, TMO_FEVR);
-		snap = app_stats;
-		tk_unl_mtx(mtx_stats);
+        /* Cancel the alarm if a batch event arrived first. */
+        (void)tk_stp_alm(alm_monitor);
 
-		tk_get_tim(&now);
-		tk_ref_sem(sem_slots, &rsem);
-		tk_ref_mpf(mpf_samples, &rmpf);
-		tm_printf((UB*)"monitor: t=%u ms  samples=%u  min=%d max=%d avg=%d"
-			  "  free slots=%d  free blocks=%d\n",
-			  now.lo, snap.received, snap.min, snap.max,
-			  snap.received ? (INT)(snap.sum / (W)snap.received) : 0,
-			  rsem.semcnt, (INT)rmpf.frbcnt);
-	}
+        if (er == E_TMOUT) {
+            tm_printf((UB *)"monitor: event wait timed out\n");
+            continue;
+        }
+
+        if (er != E_OK) {
+            CHECK(er, "monitor: tk_wai_flg");
+            (void)tk_dly_tsk(S4_ALARM_MS);
+            continue;
+        }
+
+        if ((flgptn & FLG_ALARM) != 0U) {
+            tm_printf(
+                (UB *)"monitor: alarm -- no batch for %d ms\n",
+                S4_ALARM_MS
+            );
+        }
+
+        /*
+         * Drain queued summaries without waiting.
+         * The message-buffer configuration must limit messages to
+         * S4_SUMMARY_MAX bytes, leaving room for the terminator.
+         */
+        while ((len = tk_rcv_mbf(
+                    mbf_summary,
+                    text,
+                    TMO_POL
+                )) > 0) {
+            text[len] = '\0';
+            s4_lines_received++;
+
+            tm_printf((UB *)"monitor: batch %s\n", text);
+        }
+
+        if (len < E_OK && len != E_TMOUT) {
+            CHECK(len, "monitor: tk_rcv_mbf");
+        }
+    }
 }

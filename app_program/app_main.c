@@ -10,9 +10,9 @@
  * CONSOLE=uart uses UART0, not USB CDC.
  */
 #include "app.h"
-#include "motor_bench/motor.h"
-#include "motor_bench/encoder.h"
-#include "motor_bench/motion_control.h"
+#include "subsystem2/motor.h"
+#include "subsystem2/encoder.h"
+#include "subsystem2/motion_control.h"
 #include "subsystem1/subsystem1.h"
 #include "subsystem5/subsystem5.h"
 #include <sys/machine.h>
