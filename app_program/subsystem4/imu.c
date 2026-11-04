@@ -1,8 +1,8 @@
-
 #include "cyw43_utk.h"
 #include "imu.h"
 #include "drv_imu.h"
 #include "controller_http.h"
+#include "../subsystem1/subsystem1.h"
 
 #define FORWARD_THRESHOLD  0.35f
 #define STEERING_THRESHOLD 0.30f
@@ -12,51 +12,116 @@ EXPORT void imu_task(INT stacd, void *exinf)
     (void)stacd;
     (void)exinf;
 
-    // Initialise the GY-511 IMU
+    tm_printf((UB*)"[IMU] Starting initialization\n");
+
     drv_imu_init();
+
+    tm_printf((UB*)"[IMU] Initialization completed\n");
 
     for (;;)
     {
-        float a_X, a_Y, a_Z;
-        float m_X, m_Y, m_Z;
+        float a_X = 0.0f, a_Y = 0.0f, a_Z = 0.0f;
+        // float m_X = 0.0f, m_Y = 0.0f, m_Z = 0.0f;
 
-        imu_accl_read(&a_X, &a_Y, &a_Z);
-        imu_magn_read(&m_X, &m_Y, &m_Z);
+        
+        bool config_ok = imu_accl_config_ok();
+        bool imu_ok = false;
 
-        CONTROLLER_COMMAND command = {
-            .movement = MOVE_STOP,
-            .steering = STEER_STRAIGHT
-        };
-
-        if (a_Y > FORWARD_THRESHOLD)
+        if (config_ok)
         {
-            command.movement = MOVE_FORWARD;
+            // Normal operation
+            imu_ok = imu_accl_read(&a_X, &a_Y, &a_Z);
+        }
+        else
+        {
+            // Configuration missing or sensor unavailable
+            tm_printf((UB*)"[IMU] Fault detected, attempting recovery\n");
+
+            bool recovered = imu_accl_reinit();
+
+            if (recovered)
+            {
+                tm_printf((UB*)"[IMU] Configuration restored\n");
+            }
+            else
+            {
+                tm_printf((UB*)"[IMU] Recovery unsuccessful\n");
+            }
+
+            // Deliberately DO NOT set imu_ok = true here.
+            // This iteration must still generate STOP.
         }
 
-        if (a_X > STEERING_THRESHOLD)
+        // tm_printf(
+        //     (UB*)"[DEBUG] config_ok=%d imu_ok=%d\n",
+        //     (int)config_ok,
+        //     (int)imu_ok
+        // );
+        
+        // Default: STOP and STRAIGHT
+        uint8_t movement = MOVE_STOP;
+        uint8_t steering = STEER_STRAIGHT;
+        if (imu_ok)
         {
-            command.steering = STEER_LEFT;
+                // Forward tilt
+            if (a_Y > FORWARD_THRESHOLD)
+            {
+                movement = MOVE_FORWARD;
+            }
+
+            // Sideways tilt
+            if (a_X > STEERING_THRESHOLD)
+            {
+                steering = STEER_LEFT;
+            }
+            else if (a_X < -STEERING_THRESHOLD)
+            {
+                steering = STEER_RIGHT;
+            }
         }
-        else if (a_X < -STEERING_THRESHOLD)
+        else
         {
-            command.steering = STEER_RIGHT;
+            // Failed read: STOP remains selected
+            tm_printf((UB*)"[IMU] ERROR: Accelerometer read failed\n");
         }
 
-        controller_http_set_command(command);
+        // combining movement and steering into 1 byte
+        CONTROLLER_COMMAND command = pack_command(movement, steering);
 
+        ER send_result = wifi_command_send(WIFI_CMD_DRIVE, (H)command);
+
+        // tm_printf(
+        //     (UB*)"[REST] command=%d result=%d\n",
+        //     (int)command,
+        //     (int)send_result
+        // );
+
+        if (send_result != E_OK)
+        {
+            tm_printf(
+                (UB*)"[REST] Command queue failed: %d\n",
+                (int)send_result
+            );
+        }
+
+        // accelerometer readings in milli-g
+        
+        // tm_printf(
+        //     (UB*)"[IMU] X:%d Y:%d Z:%d\n",
+        //     (int)(a_X * 1000),
+        //     (int)(a_Y * 1000),
+        //     (int)(a_Z * 1000)
+        // );
+
+        // verify command before and after packing
         tm_printf(
-            (UB*)"[IMU] X:%d Y:%d Z:%d\n",
-            (int)(a_X * 1000),
-            (int)(a_Y * 1000),
-            (int)(a_Z * 1000)
+            (UB*)"[CONTROL] Move:%d Steer:%d Packed:%d\n",
+            (int)unpack_movement(command),
+            (int)unpack_steering(command),
+            (int)command
         );
 
-        tm_printf(
-            (UB*)"[CONTROL] Move:%d Steer:%d\n",
-            (int)command.movement,
-            (int)command.steering
-        );
-
+        // Existing Wi-Fi status monitoring
         T_CYW43_UTK_STATUS wifi_status;
         cyw43_utk_get_status(&wifi_status);
 
@@ -66,6 +131,8 @@ EXPORT void imu_task(INT stacd, void *exinf)
             (int)wifi_status.link_status
         );
 
-        tk_dly_tsk(100);
+        // Sample approximately every 500 ms
+        tk_dly_tsk(200);
+            
     }
 }

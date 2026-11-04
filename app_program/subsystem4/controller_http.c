@@ -1,13 +1,16 @@
 #include "controller_http.h"
 
-#include <stdint.h>
-
-static CONTROLLER_COMMAND latest_command = {
-    .movement = MOVE_STOP,
-    .steering = STEER_STRAIGHT
-};
+// Latest packed command.
+// STOP + STRAIGHT = 00000000
+static uint8_t latest_command = 0;
 
 void controller_http_set_command(CONTROLLER_COMMAND command)
 {
-    latest_command = command;
+    // Keep only the 3 valid command bits
+    latest_command = command & 0x07u;
+}
+
+CONTROLLER_COMMAND controller_http_get_command(void)
+{
+    return latest_command;
 }
