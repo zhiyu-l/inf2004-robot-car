@@ -9,8 +9,8 @@
 #define S5_MAX_SCAN_SAMPLES       (17U)
 #define S5_MAX_EDGE_SCAN_SAMPLES  (53U)
 #define S5_EDGE_CONSECUTIVE_SAMPLES (3U)
+#define S5_SCAN_DIRECTION_MIN_FAR_RUN (3U)
 #define S5_SCAN_DIRECTION_MIN_ADVANTAGE (3U)
-#define S5_SCAN_DIRECTION_MIN_SUPPORT   (3U)
 #define S5_MIN_VALID_SCAN_PINGS         (3U)
 
 typedef struct
@@ -328,6 +328,29 @@ s5_profile_status_t s5_profile_find_relative_edges(
     return S5_PROFILE_OK;
 }
 
+static uint8_t s5_scan_longest_far_run(
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t first,
+    uint8_t last
+)
+{
+    uint8_t run_length = 0U;
+    uint8_t longest_run = 0U;
+    uint8_t i;
+
+    for (i = first; i <= last; i++) {
+        if ((uint16_t)near_counts[i] * 5U <= valid_counts[i]) {
+            run_length++;
+            if (run_length > longest_run) longest_run = run_length;
+        } else {
+            run_length = 0U;
+        }
+    }
+
+    return longest_run;
+}
+
 s5_profile_status_t s5_profile_prefer_scan_direction(
     const uint8_t *near_counts,
     const uint8_t *valid_counts,
@@ -335,13 +358,13 @@ s5_profile_status_t s5_profile_prefer_scan_direction(
     s5_scan_direction_diagnostic_t *diagnostic
 )
 {
-    uint8_t side_count;
+    uint8_t scan_centre;
     uint8_t right_start;
     uint8_t i;
 
     if (diagnostic == 0) return S5_PROFILE_INVALID;
-    diagnostic->left_far_positions = 0U;
-    diagnostic->right_far_positions = 0U;
+    diagnostic->left_far_run_length = 0U;
+    diagnostic->right_far_run_length = 0U;
     diagnostic->positions_per_side = 0U;
     diagnostic->complete = 0U;
     diagnostic->preferred_direction = S5_DIRECTION_NONE;
@@ -351,10 +374,6 @@ s5_profile_status_t s5_profile_prefer_scan_direction(
         return S5_PROFILE_INVALID;
     }
 
-    side_count = (uint8_t)(sample_count / 3U);
-    right_start = (uint8_t)(sample_count - side_count);
-    diagnostic->positions_per_side = side_count;
-
     for (i = 0U; i < sample_count; i++) {
         if (valid_counts[i] < S5_MIN_VALID_SCAN_PINGS ||
             near_counts[i] > valid_counts[i]) {
@@ -363,26 +382,26 @@ s5_profile_status_t s5_profile_prefer_scan_direction(
     }
     diagnostic->complete = 1U;
 
-    for (i = 0U; i < side_count; i++) {
-        if ((uint16_t)near_counts[i] * 5U <= valid_counts[i]) {
-            diagnostic->left_far_positions++;
-        }
-        if ((uint16_t)near_counts[right_start + i] * 5U <=
-            valid_counts[right_start + i]) {
-            diagnostic->right_far_positions++;
-        }
-    }
+    scan_centre = (uint8_t)(sample_count / 2U);
+    right_start = (uint8_t)(sample_count - scan_centre);
+    diagnostic->positions_per_side = scan_centre;
+    diagnostic->left_far_run_length =
+        s5_scan_longest_far_run(near_counts, valid_counts, 0U,
+                                (uint8_t)(scan_centre - 1U));
+    diagnostic->right_far_run_length =
+        s5_scan_longest_far_run(near_counts, valid_counts, right_start,
+                                (uint8_t)(sample_count - 1U));
 
-    if (diagnostic->left_far_positions >= S5_SCAN_DIRECTION_MIN_SUPPORT &&
-        diagnostic->left_far_positions >=
-            (uint8_t)(diagnostic->right_far_positions +
-                      S5_SCAN_DIRECTION_MIN_ADVANTAGE)) {
+    if (diagnostic->left_far_run_length >= S5_SCAN_DIRECTION_MIN_FAR_RUN &&
+        (uint16_t)diagnostic->left_far_run_length >=
+            (uint16_t)diagnostic->right_far_run_length +
+                S5_SCAN_DIRECTION_MIN_ADVANTAGE) {
         diagnostic->preferred_direction = S5_DIRECTION_LEFT;
-    } else if (diagnostic->right_far_positions >=
-                   S5_SCAN_DIRECTION_MIN_SUPPORT &&
-        diagnostic->right_far_positions >=
-            (uint8_t)(diagnostic->left_far_positions +
-                      S5_SCAN_DIRECTION_MIN_ADVANTAGE)) {
+    } else if (diagnostic->right_far_run_length >=
+                   S5_SCAN_DIRECTION_MIN_FAR_RUN &&
+        (uint16_t)diagnostic->right_far_run_length >=
+            (uint16_t)diagnostic->left_far_run_length +
+                S5_SCAN_DIRECTION_MIN_ADVANTAGE) {
         diagnostic->preferred_direction = S5_DIRECTION_RIGHT;
     }
 

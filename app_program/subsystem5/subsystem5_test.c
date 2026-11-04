@@ -20,8 +20,8 @@ EXPORT void subsystem5_test(void)
 	s5_scan_sample_t edge_scan[7];
 	s5_scan_edge_diagnostic_t edge_diagnostic;
 	s5_scan_direction_diagnostic_t direction_diagnostic;
-	uint8_t direction_near_counts[9];
-	uint8_t direction_valid_counts[9];
+	uint8_t direction_near_counts[17];
+	uint8_t direction_valid_counts[17];
 	uint8_t i;
 	bool no_obstacle;
 	bool left_candidate_is_unverified;
@@ -139,66 +139,102 @@ EXPORT void subsystem5_test(void)
 		   edge_diagnostic.right_edge_found == 0U,
 		   "two-sample echo rise is rejected as an edge");
 
-	for (i = 0U; i < 9U; i++) {
-		direction_near_counts[i] = (i < 3U) ? 0U : 5U;
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] = (i < 3U) ? 5U : 0U;
 		direction_valid_counts[i] = 5U;
 	}
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
-		9U,
+		17U,
 		&direction_diagnostic);
 	TEST_CHECK("S5-U11", status == S5_PROFILE_OK &&
 		   direction_diagnostic.complete != 0U &&
-		   direction_diagnostic.preferred_direction == S5_DIRECTION_LEFT &&
-		   direction_diagnostic.left_far_positions == 3U &&
-		   direction_diagnostic.right_far_positions == 0U,
-		   "clear lower-pulse scan sector prefers left without claiming clearance");
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_RIGHT &&
+		   direction_diagnostic.left_far_run_length == 5U &&
+		   direction_diagnostic.right_far_run_length == 8U,
+		   "longer continuous FAR run on the right selects a right hint");
 
-	for (i = 0U; i < 9U; i++) {
-		direction_near_counts[i] = (i >= 6U) ? 0U : 5U;
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] = (i >= 14U) ? 5U : 0U;
 	}
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
-		9U,
+		17U,
 		&direction_diagnostic);
 	TEST_CHECK("S5-U12", status == S5_PROFILE_OK &&
-		   direction_diagnostic.preferred_direction == S5_DIRECTION_RIGHT,
-		   "clear higher-pulse scan sector prefers right");
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_LEFT &&
+		   direction_diagnostic.left_far_run_length == 8U &&
+		   direction_diagnostic.right_far_run_length == 5U,
+		   "longer continuous FAR run on the left selects a left hint");
 
-	for (i = 0U; i < 9U; i++) {
-		direction_near_counts[i] = 0U;
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] =
+			(i >= 7U && i <= 9U) ? 5U : 0U;
 	}
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
-		9U,
+		17U,
 		&direction_diagnostic);
 	TEST_CHECK("S5-U13", status == S5_PROFILE_OK &&
-		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
-		   "equal scan sectors do not produce a direction preference");
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE &&
+		   direction_diagnostic.left_far_run_length == 7U &&
+		   direction_diagnostic.right_far_run_length == 7U,
+		   "equal background runs around a centred object produce no hint");
 
-	direction_near_counts[6] = 5U;
-	direction_near_counts[7] = 5U;
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] = 0U;
+	}
+	direction_near_counts[10] = 2U;
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
-		9U,
+		17U,
 		&direction_diagnostic);
 	TEST_CHECK("S5-U14", status == S5_PROFILE_OK &&
-		   direction_diagnostic.left_far_positions == 3U &&
-		   direction_diagnostic.right_far_positions == 1U &&
+		   direction_diagnostic.left_far_run_length == 8U &&
+		   direction_diagnostic.right_far_run_length == 6U &&
 		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
-		   "small side-count difference is treated as ambiguous");
+		   "MIXED readings break runs and small differences remain ambiguous");
+
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] = (i <= 10U) ? 5U : 0U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		17U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U15", status == S5_PROFILE_OK &&
+		   direction_diagnostic.left_far_run_length == 0U &&
+		   direction_diagnostic.right_far_run_length == 6U &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_RIGHT,
+		   "a broad near region leaves only the sustained FAR side as a hint");
+
+	for (i = 0U; i < 17U; i++) {
+		direction_near_counts[i] =
+			(i < 3U || i >= 14U) ? 5U : 0U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		17U,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U16", status == S5_PROFILE_OK &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE &&
+		   direction_diagnostic.left_far_run_length == 5U &&
+		   direction_diagnostic.right_far_run_length == 5U,
+		   "equal FAR runs separated by multiple NEAR regions produce no hint");
 
 	direction_valid_counts[0] = 2U;
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
-		9U,
+		17U,
 		&direction_diagnostic);
-	TEST_CHECK("S5-U15", status == S5_PROFILE_OK &&
+	TEST_CHECK("S5-U17", status == S5_PROFILE_OK &&
 		   direction_diagnostic.complete == 0U &&
 		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
 		   "incomplete scan data suppresses direction preference");

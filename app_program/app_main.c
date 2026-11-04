@@ -26,6 +26,7 @@
 #define BENCH_ENCODER_TIMEOUT_MS  (750U)
 #define BENCH_UPDATE_DELAY_MS     (10U)
 #define BENCH_TELEMETRY_PERIOD_MS (100U)
+#define BENCH_WIFI_START_GATE_ENABLE (0U)
 
 #if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
@@ -227,6 +228,7 @@ EXPORT INT usermain(void)
     feedback = motion_get_feedback();
     bench_publish_distance(&feedback, &publish_errors);
 
+#if BENCH_WIFI_START_GATE_ENABLE
     /* START GATE: Buddy 5's scan and the bench drive must not begin until
      * the car and the remote are talking to each other.  Motors are
      * already stopped (motor_stop_all above), so waiting here is safe.
@@ -284,6 +286,9 @@ EXPORT INT usermain(void)
             gate_waited_ms += 100U;
         }
     }
+#else
+    tm_printf((UB *)"[GATE] WiFi/remote START gate disabled for local Buddy 5 test\n");
+#endif
 
     er = subsystem5_init();
     if (er != E_OK) {
@@ -309,7 +314,7 @@ EXPORT INT usermain(void)
                     "[BENCH] forward/backward value is cm; turns are degrees\n"
                     "[BENCH] left encoder GP2/GP3; right GP4/GP5\n"
                     "[BENCH] base-speed setting=%u mm/s\n"
-                    "[BENCH] starting in %u ms; after remote START\n",
+                    "[BENCH] starting in %u ms\n",
               (UINT)BENCH_COMMAND, (UINT)(BENCH_COMMAND_VALUE * 10.0f + 0.5f),
               (UINT)(BENCH_BASE_SPEED_CMS * 10.0f + 0.5f), (UINT)BENCH_START_DELAY_MS);
 

@@ -62,8 +62,8 @@ typedef struct
 
 typedef struct
 {
-    uint8_t left_far_positions;
-    uint8_t right_far_positions;
+    uint8_t left_far_run_length;
+    uint8_t right_far_run_length;
     uint8_t positions_per_side;
     uint8_t complete;
     s5_obstacle_direction_t preferred_direction;
@@ -91,7 +91,7 @@ s5_profile_status_t s5_profile_find_relative_edges(
     s5_scan_edge_diagnostic_t *diagnostic
 );
 
-/* Diagnostic only: compares FAR positions in the outer scan thirds. */
+/* Diagnostic only: compares longest continuous FAR runs on either side. */
 s5_profile_status_t s5_profile_prefer_scan_direction(
     const uint8_t *near_counts,
     const uint8_t *valid_counts,

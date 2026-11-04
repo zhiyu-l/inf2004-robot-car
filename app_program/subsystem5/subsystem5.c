@@ -557,12 +557,12 @@ static void print_scan_direction_preference(
 		break;
 	}
 
-	tm_printf((UB *)"[S5 PREFERENCE] outer thirds; LEFT=lower pulse, "
-		"RIGHT=higher pulse; FAR(>=35 cm) positions=%u/%u vs %u/%u; "
+	tm_printf((UB *)"[S5 PREFERENCE] longest continuous FAR runs "
+		"(>=80%% echoes >=35 cm): LEFT=%u/%u RIGHT=%u/%u; "
 		"preferred=%s; clearance=unverified; turn=NO\n",
-		(UINT)diagnostic.left_far_positions,
+		(UINT)diagnostic.left_far_run_length,
 		(UINT)diagnostic.positions_per_side,
-		(UINT)diagnostic.right_far_positions,
+		(UINT)diagnostic.right_far_run_length,
 		(UINT)diagnostic.positions_per_side,
 		(UB *)preference);
 }
