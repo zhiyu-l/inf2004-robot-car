@@ -2,7 +2,8 @@
  * Buddy 2 motion bench with Buddy 1 telemetry and Buddy 5 stop requests.
  * Build the car with SMP=0, WIFI_ONLY=0, NET=lwip and REST=server.
  * WIFI_ONLY=1 retains Buddy 1's standalone communication image.
- * The selected movement runs once after boot. Lift wheels for first test.
+ * The bench performs its configured forward approach, then may run one
+ * scan-derived offset stage followed by bounded scan-and-advance clearance.
  *
  * Run only in a clear, supervised test area with an easy way to cut power.
  *
@@ -29,8 +30,12 @@
 #define BENCH_UPDATE_DELAY_MS     (10U)
 #define BENCH_TELEMETRY_PERIOD_MS (100U)
 #define BENCH_WIFI_START_GATE_ENABLE (0U)
-#define BENCH_OBSTACLE_TURN_TIMEOUT_MS (10000U)
+#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (10000U)
 #define BENCH_OBSTACLE_TURN_MAX_DEG_X10 (3600U)
+#define BENCH_OBSTACLE_OFFSET_MAX_CM_X10 (400U)
+#define BENCH_CLEARANCE_STEP_CM_X10 (20U)
+#define BENCH_CLEARANCE_MAX_CM_X10 (400U)
+#define BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS (2U)
 
 #if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
@@ -384,9 +389,10 @@ static bool bench_s5_stop_requested(bench_result_t *result)
     return false;
 }
 
-static motion_status_t bench_execute_bounded_turn(
-    s5_obstacle_direction_t direction,
-    uint16_t turn_angle_deg_x10,
+static motion_status_t bench_execute_bounded_command(
+    motion_command_t command,
+    uint16_t amount_x10,
+    const char *segment_name,
     bool require_obstacle_request
 )
 {
@@ -399,13 +405,26 @@ static motion_status_t bench_execute_bounded_turn(
     uint32_t elapsed_ms = 0U;
     uint32_t left_inactive_ms = 0U;
     uint32_t right_inactive_ms = 0U;
+    const char *command_name;
+    const char *unit_name;
+    uint16_t command_limit_x10;
     UINT requests;
     ER stop_error;
 
-    if ((direction != S5_DIRECTION_LEFT &&
-         direction != S5_DIRECTION_RIGHT) ||
-        turn_angle_deg_x10 == 0U ||
-        turn_angle_deg_x10 > BENCH_OBSTACLE_TURN_MAX_DEG_X10) {
+    if (command == CMD_LEFT || command == CMD_RIGHT) {
+        command_name = command == CMD_LEFT ? "LEFT" : "RIGHT";
+        unit_name = "deg";
+        command_limit_x10 = BENCH_OBSTACLE_TURN_MAX_DEG_X10;
+    } else if (command == CMD_FORWARD) {
+        command_name = "FORWARD";
+        unit_name = "cm";
+        command_limit_x10 = BENCH_OBSTACLE_OFFSET_MAX_CM_X10;
+    } else {
+        return MOTION_INVALID_PARAM;
+    }
+
+    if (segment_name == 0 || amount_x10 == 0U ||
+        amount_x10 > command_limit_x10) {
         return MOTION_INVALID_PARAM;
     }
 
@@ -420,25 +439,24 @@ static motion_status_t bench_execute_bounded_turn(
     feedback = motion_get_feedback();
     start_left = feedback.left_ticks;
     start_right = feedback.right_ticks;
-    status = motion_execute(
-        direction == S5_DIRECTION_LEFT ? CMD_LEFT : CMD_RIGHT,
-        (float)turn_angle_deg_x10 / 10.0f);
+    status = motion_execute(command, (float)amount_x10 / 10.0f);
     if (status != MOTION_OK) {
         stop_error = motor_stop_all();
-        tm_printf((UB *)"[BENCH] turn command rejected: status=%u stop=%d\n",
-            (UINT)status, (INT)stop_error);
+        tm_printf((UB *)"[BENCH] %s command rejected: status=%u stop=%d\n",
+            (UB *)segment_name, (UINT)status, (INT)stop_error);
         return status;
     }
 
     previous_left = feedback.left_ticks;
     previous_right = feedback.right_ticks;
-    tm_printf((UB *)"[BENCH] turn-only test started: %s %u.%u degrees; "
-        "no forward or reverse movement will follow\n",
-        direction == S5_DIRECTION_LEFT ? (UB *)"LEFT" : (UB *)"RIGHT",
-        (UINT)(turn_angle_deg_x10 / 10U),
-        (UINT)(turn_angle_deg_x10 % 10U));
+    tm_printf((UB *)"[BENCH] %s started: %s %u.%u %s\n",
+        (UB *)segment_name,
+        (UB *)command_name,
+        (UINT)(amount_x10 / 10U),
+        (UINT)(amount_x10 % 10U),
+        (UB *)unit_name);
 
-    while (elapsed_ms < BENCH_OBSTACLE_TURN_TIMEOUT_MS) {
+    while (elapsed_ms < BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS) {
         motion_update();
         feedback = motion_get_feedback();
 
@@ -449,24 +467,24 @@ static motion_status_t bench_execute_bounded_turn(
             feedback.state == MOTION_FAULT) {
             motion_stop();
             stop_error = motor_stop_all();
-            tm_printf((UB *)"[BENCH] turn-only test aborted: safety or "
-                "motion fault; stop=%d\n", (INT)stop_error);
+            tm_printf((UB *)"[BENCH] motion aborted: safety or "
+                "motion fault during %s; stop=%d\n",
+                (UB *)segment_name, (INT)stop_error);
             return MOTION_FAULTED;
         }
 
         if (!feedback.busy) {
             stop_error = motor_stop_all();
             if (stop_error != E_OK) {
-                tm_printf((UB *)"[BENCH] turn completed but motor stop "
-                    "failed: %d\n", (INT)stop_error);
+                tm_printf((UB *)"[BENCH] %s completed but motor stop "
+                    "failed: %d\n", (UB *)segment_name, (INT)stop_error);
                 return MOTION_FAULTED;
             }
-            tm_printf((UB *)"[BENCH] turn-only test complete; motors stopped; "
-                "encoder delta L=%d R=%d (start L=%d R=%d, end L=%d R=%d)\n",
+            tm_printf((UB *)"[BENCH] %s complete; motors stopped; "
+                "encoder delta L=%d R=%d\n",
+                (UB *)segment_name,
                 (INT)((int32_t)feedback.left_ticks - start_left),
-                (INT)((int32_t)feedback.right_ticks - start_right),
-                (INT)start_left, (INT)start_right,
-                (INT)feedback.left_ticks, (INT)feedback.right_ticks);
+                (INT)((int32_t)feedback.right_ticks - start_right));
             return MOTION_OK;
         }
 
@@ -486,15 +504,15 @@ static motion_status_t bench_execute_bounded_turn(
             right_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS) {
             motion_stop();
             stop_error = motor_stop_all();
-            tm_printf((UB *)"[BENCH] turn-only test aborted: encoder "
-                "inactivity; stop=%d\n", (INT)stop_error);
+            tm_printf((UB *)"[BENCH] %s aborted: encoder inactivity; "
+                "stop=%d\n", (UB *)segment_name, (INT)stop_error);
             return MOTION_FAULTED;
         }
         if (tk_dly_tsk(BENCH_UPDATE_DELAY_MS) != E_OK) {
             motion_stop();
             stop_error = motor_stop_all();
-            tm_printf((UB *)"[BENCH] turn-only test aborted: delay error; "
-                "stop=%d\n", (INT)stop_error);
+            tm_printf((UB *)"[BENCH] %s aborted: delay error; stop=%d\n",
+                (UB *)segment_name, (INT)stop_error);
             return MOTION_FAULTED;
         }
         elapsed_ms += BENCH_UPDATE_DELAY_MS;
@@ -502,9 +520,141 @@ static motion_status_t bench_execute_bounded_turn(
 
     motion_stop();
     stop_error = motor_stop_all();
-    tm_printf((UB *)"[BENCH] turn-only test timed out; stop=%d\n",
-        (INT)stop_error);
+    tm_printf((UB *)"[BENCH] %s timed out; stop=%d\n",
+        (UB *)segment_name, (INT)stop_error);
     return MOTION_FAULTED;
+}
+
+static motion_status_t bench_execute_clearance_stage(
+    s5_obstacle_direction_t bypass_direction
+);
+
+static motion_status_t bench_execute_offset_stage(
+    s5_obstacle_direction_t direction,
+    uint16_t turn_angle_deg_x10,
+    const s5_positioning_plan_t *plan
+)
+{
+    motion_status_t status;
+    motion_command_t initial_turn;
+    motion_command_t return_turn;
+
+    if (plan == 0 || plan->valid == 0U ||
+        (direction != S5_DIRECTION_LEFT &&
+         direction != S5_DIRECTION_RIGHT) ||
+        plan->direction != direction ||
+        plan->turn_angle_deg_x10 != turn_angle_deg_x10 ||
+        plan->straighten_angle_deg_x10 != turn_angle_deg_x10 ||
+        plan->advance_distance_cm_x10 == 0U ||
+        plan->advance_distance_cm_x10 >
+            BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+        tm_printf((UB *)"[BENCH] offset stage rejected: invalid plan\n");
+        return MOTION_INVALID_PARAM;
+    }
+
+    initial_turn = direction == S5_DIRECTION_LEFT ? CMD_LEFT : CMD_RIGHT;
+    return_turn = direction == S5_DIRECTION_LEFT ? CMD_RIGHT : CMD_LEFT;
+    tm_printf((UB *)"[BENCH] offset stage: turn=%u.%u deg forward=%u.%u cm "
+        "then counterturn; stop for inspection; no live scan during moves\n",
+        (UINT)(turn_angle_deg_x10 / 10U),
+        (UINT)(turn_angle_deg_x10 % 10U),
+        (UINT)(plan->advance_distance_cm_x10 / 10U),
+        (UINT)(plan->advance_distance_cm_x10 % 10U));
+
+    status = bench_execute_bounded_command(
+        initial_turn,
+        turn_angle_deg_x10,
+        "offset turn",
+        true);
+    if (status != MOTION_OK) return status;
+
+    status = bench_execute_bounded_command(
+        CMD_FORWARD,
+        plan->advance_distance_cm_x10,
+        "offset forward",
+        true);
+    if (status != MOTION_OK) return status;
+
+    status = bench_execute_bounded_command(
+        return_turn,
+        plan->straighten_angle_deg_x10,
+        "offset counterturn",
+        true);
+    if (status != MOTION_OK) return status;
+
+    tm_printf((UB *)"[BENCH] offset stage complete; beginning clearance "
+        "checks; bypass is not complete\n");
+    return bench_execute_clearance_stage(direction);
+}
+
+static motion_status_t bench_execute_clearance_stage(
+    s5_obstacle_direction_t bypass_direction
+)
+{
+    uint16_t advanced_cm_x10 = 0U;
+    uint8_t consecutive_clear_scans = 0U;
+    s5_clearance_scan_result_t scan_result;
+    motion_status_t status;
+    ER scan_error;
+
+    tm_printf((UB *)"[BENCH] clearance stage: stopped scans between "
+        "%u.%u cm forward steps; limit=%u.%u cm\n",
+        (UINT)(BENCH_CLEARANCE_STEP_CM_X10 / 10U),
+        (UINT)(BENCH_CLEARANCE_STEP_CM_X10 % 10U),
+        (UINT)(BENCH_CLEARANCE_MAX_CM_X10 / 10U),
+        (UINT)(BENCH_CLEARANCE_MAX_CM_X10 % 10U));
+
+    while (1) {
+        scan_result = S5_CLEARANCE_RESULT_PRESENT;
+        scan_error = s5_scan_obstacle_clearance(
+            bypass_direction, &scan_result);
+        if (scan_error != E_OK) {
+            ER stop_error = motor_stop_all();
+            tm_printf((UB *)"[BENCH] clearance scan failed: %d; "
+                "remain stopped (motor stop=%d)\n",
+                (INT)scan_error, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+
+        if (scan_result == S5_CLEARANCE_RESULT_FORWARD_BLOCKED) {
+            tm_printf((UB *)"[BENCH] forward path blocked; "
+                "clearance stage ends with car stopped\n");
+            return MOTION_OK;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_UNOBSERVED) {
+            tm_printf((UB *)"[BENCH] obstacle side was not positively "
+                "observed; cannot confirm clearance; car remains stopped\n");
+            return MOTION_OK;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_CLEAR) {
+            consecutive_clear_scans++;
+            if (consecutive_clear_scans >=
+                BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS) {
+                tm_printf((UB *)"[BENCH] obstacle clear on two scans; "
+                    "car stopped; bypass remains incomplete\n");
+                return MOTION_OK;
+            }
+            tm_printf((UB *)"[BENCH] first clear scan; confirming "
+                "without moving\n");
+            continue;
+        }
+
+        consecutive_clear_scans = 0U;
+        if (advanced_cm_x10 >= BENCH_CLEARANCE_MAX_CM_X10) {
+            tm_printf((UB *)"[BENCH] clearance distance limit reached; "
+                "obstacle still detected; car remains stopped\n");
+            return MOTION_OK;
+        }
+
+        status = bench_execute_bounded_command(
+            CMD_FORWARD,
+            BENCH_CLEARANCE_STEP_CM_X10,
+            "clearance step",
+            true);
+        if (status != MOTION_OK) return status;
+        advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+            BENCH_CLEARANCE_STEP_CM_X10);
+    }
 }
 
 #if APP_TEST
@@ -857,6 +1007,7 @@ stopped:
                     UINT preference_bits;
                     bool direction_matches_selection;
                     ER plan_error;
+                    ER positioning_error;
                     motion_status_t turn_status;
 
                     obstacle_turn_handled = true;
@@ -865,6 +1016,8 @@ stopped:
                          S5_DIRECTION_PREFERRED_RIGHT);
                     plan_error = s5_get_turn_candidate(
                         &turn_direction, &turn_angle_deg_x10);
+                    positioning_error =
+                        s5_get_positioning_plan(&plan);
                     direction_matches_selection =
                         ((preference_bits &
                           S5_DIRECTION_PREFERRED_LEFT) != 0U &&
@@ -888,23 +1041,31 @@ stopped:
                         tm_printf((UB *)"[BENCH] no matching bounded turn "
                             "candidate (error=%d); car remains stopped\n",
                             (INT)plan_error);
+                    } else if (positioning_error != E_OK ||
+                        plan.valid == 0U ||
+                        plan.direction != turn_direction ||
+                        plan.turn_angle_deg_x10 != turn_angle_deg_x10 ||
+                        plan.straighten_angle_deg_x10 !=
+                            turn_angle_deg_x10 ||
+                        plan.advance_distance_cm_x10 == 0U ||
+                        plan.advance_distance_cm_x10 >
+                            BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+                        tm_printf((UB *)"[BENCH] no valid bounded offset plan "
+                            "(error=%d); car remains stopped\n",
+                            (INT)positioning_error);
                     } else {
                         if (preference_bits == 0U) {
                             tm_printf((UB *)"[BENCH] no clear preference; "
                                 "using default RIGHT direction\n");
                         }
-                        tm_printf((UB *)"[BENCH] turn-only test selected; "
-                            "forward bypass remains disabled\n");
-                        turn_status = bench_execute_bounded_turn(
-                            turn_direction, turn_angle_deg_x10, true);
+                        turn_status = bench_execute_offset_stage(
+                            turn_direction,
+                            turn_angle_deg_x10,
+                            &plan);
                         if (turn_status != MOTION_OK) {
-                            tm_printf((UB *)"[BENCH] turn-only test failed: "
-                                "status=%u\n", (UINT)turn_status);
-                        }
-                        if (s5_get_positioning_plan(&plan) == E_OK &&
-                            plan.valid != 0U) {
-                            tm_printf((UB *)"[BENCH] bypass plan is diagnostic "
-                                "only; no further movement will occur\n");
+                            tm_printf((UB *)"[BENCH] offset stage stopped "
+                                "with status=%u; no further movement\n",
+                                (UINT)turn_status);
                         }
                     }
                 }

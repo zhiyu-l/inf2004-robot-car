@@ -99,6 +99,15 @@ typedef enum
     S5_CLEARANCE_REJECTION_NO_TURN_CLEARANCE
 } s5_clearance_rejection_reason_t;
 
+typedef struct
+{
+    uint16_t evaluated_angle_deg_x10;
+    uint16_t minimum_cross_track_cm_x10;
+    uint16_t required_clearance_cm_x10;
+    uint8_t limiting_sample_index;
+    uint8_t valid;
+} s5_turn_clearance_diagnostic_t;
+
 typedef enum
 {
     S5_PLAN_REJECTION_NONE = 0,
@@ -173,7 +182,8 @@ s5_profile_status_t s5_profile_select_turn_direction(
  * Finds the smallest turn angle that clears the scanned obstacle cross-section
  * using the robot/object footprint and the selected turn direction.
  * A zero angle means the scan cannot establish clearance within the bound.
- * When provided, rejection_reason identifies why no angle was returned.
+ * When provided, rejection_reason identifies why no angle was returned and
+ * diagnostic reports the limiting sample and clearance at the last angle.
  */
 s5_profile_status_t s5_profile_turn_angle_for_clearance(
     const s5_scan_sample_t *samples,
@@ -188,7 +198,8 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,
     uint16_t *turn_angle_deg_x10,
-    s5_clearance_rejection_reason_t *rejection_reason
+    s5_clearance_rejection_reason_t *rejection_reason,
+    s5_turn_clearance_diagnostic_t *diagnostic
 );
 
 /* Calculates a bounded lateral staging candidate; it does not certify clearance. */

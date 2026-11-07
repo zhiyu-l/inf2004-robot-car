@@ -24,11 +24,29 @@
 #define S5_DIRECTION_PREFERRED_LEFT    (1U << 4)
 #define S5_DIRECTION_PREFERRED_RIGHT   (1U << 5)
 #define S5_DIRECTION_DEFAULTED_RIGHT   (1U << 6)
+#define S5_CLEARANCE_SCAN_REQUEST      (1U << 7)
+#define S5_CLEARANCE_SCAN_DONE         (1U << 8)
+#define S5_CLEARANCE_SCAN_CLEAR        (1U << 9)
+#define S5_CLEARANCE_SCAN_BLOCKED      (1U << 10)
+#define S5_CLEARANCE_SCAN_FAULT        (1U << 11)
+#define S5_CLEARANCE_SCAN_UNOBSERVED   (1U << 12)
+
+typedef enum
+{
+	S5_CLEARANCE_RESULT_PRESENT = 0,
+	S5_CLEARANCE_RESULT_CLEAR,
+	S5_CLEARANCE_RESULT_FORWARD_BLOCKED,
+	S5_CLEARANCE_RESULT_UNOBSERVED
+} s5_clearance_scan_result_t;
 
 ER s5_get_positioning_plan(s5_positioning_plan_t *plan);
 ER s5_get_turn_candidate(
 	s5_obstacle_direction_t *direction,
 	uint16_t *turn_angle_deg_x10
+);
+ER s5_scan_obstacle_clearance(
+	s5_obstacle_direction_t bypass_direction,
+	s5_clearance_scan_result_t *result
 );
 
 #if APP_TEST

@@ -34,6 +34,7 @@ EXPORT void subsystem5_test(void)
 	uint8_t direction_valid_counts[S5_TEST_DENSE_SCAN_COUNT];
 	s5_positioning_plan_t positioning_plan;
 	s5_clearance_rejection_reason_t clearance_rejection;
+	s5_turn_clearance_diagnostic_t clearance_diagnostic;
 	s5_obstacle_direction_t coarse_direction;
 	s5_obstacle_direction_t selected_turn_direction;
 	uint8_t turn_direction_defaulted;
@@ -306,13 +307,19 @@ EXPORT void subsystem5_test(void)
 		38U,
 		500U,
 		&turn_angle_candidate,
-		&clearance_rejection);
+		&clearance_rejection,
+		&clearance_diagnostic);
 	clearance_turn_angle = status == S5_PROFILE_OK &&
 		clearance_rejection == S5_CLEARANCE_REJECTION_NONE &&
 		turn_angle_candidate >= 300U &&
-		turn_angle_candidate <= 400U;
+		turn_angle_candidate <= 400U &&
+		clearance_diagnostic.valid != 0U &&
+		clearance_diagnostic.evaluated_angle_deg_x10 ==
+			turn_angle_candidate &&
+		clearance_diagnostic.minimum_cross_track_cm_x10 >=
+			clearance_diagnostic.required_clearance_cm_x10;
 	TEST_CHECK("S5-U19", clearance_turn_angle,
-		   "turn angle is derived from the scanned footprint clearance");
+		   "turn angle diagnostics report the limiting scan clearance");
 
 	status = s5_profile_turn_angle_for_clearance(
 		positioning_scan,
@@ -327,7 +334,8 @@ EXPORT void subsystem5_test(void)
 		38U,
 		300U,
 		&turn_angle_candidate,
-		&clearance_rejection);
+		&clearance_rejection,
+		0);
 	turn_rejected_below_clearance = status == S5_PROFILE_OK &&
 		turn_angle_candidate == 0U &&
 		clearance_rejection ==
@@ -360,6 +368,7 @@ EXPORT void subsystem5_test(void)
 		38U,
 		3600U,
 		&turn_angle_candidate,
+		0,
 		0);
 	turn_angle_can_exceed_50_degrees =
 		status == S5_PROFILE_OK &&

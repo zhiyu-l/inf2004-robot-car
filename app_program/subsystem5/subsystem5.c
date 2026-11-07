@@ -24,8 +24,8 @@
 #define S5_SERVO_CALIBRATION_COUNTDOWN_MS (5000U)
 #define S5_POSITIONING_ROBOT_WIDTH_CM_X10 (125U)
 #define S5_POSITIONING_ROBOT_LENGTH_CM_X10 (175U)
-#define S5_POSITIONING_OBJECT_WIDTH_CM_X10 (95U)
-#define S5_POSITIONING_OBJECT_DEPTH_CM_X10 (20U)
+#define S5_POSITIONING_OBJECT_WIDTH_CM_X10 (100U)
+#define S5_POSITIONING_OBJECT_DEPTH_CM_X10 (15U)
 #define S5_POSITIONING_CLEARANCE_MARGIN_CM_X10 (50U)
 #define S5_POSITIONING_DESIRED_FRONT_GAP_CM_X10 (300U)
 #define S5_POSITIONING_STAGING_FRONT_GAP_CM_X10 (450U)
@@ -43,6 +43,8 @@ static s5_positioning_plan_t g_s5_positioning_plan;
 static s5_obstacle_direction_t g_s5_turn_direction;
 static uint16_t g_s5_turn_angle_deg_x10;
 static uint8_t g_s5_turn_candidate_valid;
+static volatile s5_obstacle_direction_t g_s5_clearance_bypass_direction;
+static uint8_t g_s5_clearance_obstacle_seen;
 
 static struct
 {
@@ -313,6 +315,134 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	return S5_ULTRASONIC_OK;
 }
 
+static s5_ultrasonic_status_t scan_obstacle_clearance(
+	s5_obstacle_direction_t bypass_direction,
+	s5_clearance_scan_result_t *result
+)
+{
+	static const uint16_t right_side_pulses[] = {
+		1050U, 1100U, 1150U, 1200U, 1250U, 1300U, 1350U
+	};
+	static const uint16_t left_side_pulses[] = {
+		1650U, 1700U, 1750U, 1800U, 1850U, 1900U, 1950U
+	};
+	const uint16_t *side_pulses;
+	s5_ultrasonic_reading_t reading;
+	s5_ultrasonic_status_t status;
+	ER servo_error;
+	uint8_t pulse_count;
+	uint8_t i;
+	uint8_t side_obstacle_detected;
+
+	if (result == 0 ||
+		(bypass_direction != S5_DIRECTION_LEFT &&
+		 bypass_direction != S5_DIRECTION_RIGHT)) {
+		return S5_ULTRASONIC_INVALID;
+	}
+	*result = S5_CLEARANCE_RESULT_PRESENT;
+
+	status = scan_position_filtered(
+		1500U,
+		&reading,
+		S5_FORWARD_SAMPLE_COUNT,
+		S5_FORWARD_MIN_VALID_SAMPLES,
+		S5_FORWARD_SAMPLE_GAP_MS,
+		0U,
+		0,
+		0);
+	if (status != S5_ULTRASONIC_OK) return status;
+	tm_printf((UB *)"[S5 CLEAR SCAN] pulse=1500 distance=");
+	print_distance(reading.distance_cm_x10);
+	tm_printf((UB *)" cm path=forward\n");
+	if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+		*result = S5_CLEARANCE_RESULT_FORWARD_BLOCKED;
+		return S5_ULTRASONIC_OK;
+	}
+
+	/* The obstacle is on the side opposite the direction of the offset. */
+	if (bypass_direction == S5_DIRECTION_LEFT) {
+		side_pulses = right_side_pulses;
+		pulse_count = (uint8_t)(sizeof(right_side_pulses) /
+			sizeof(right_side_pulses[0]));
+	} else {
+		side_pulses = left_side_pulses;
+		pulse_count = (uint8_t)(sizeof(left_side_pulses) /
+			sizeof(left_side_pulses[0]));
+	}
+
+	side_obstacle_detected = 0U;
+	for (i = 0U; i < pulse_count; i++) {
+		status = scan_position_filtered(
+			side_pulses[i],
+			&reading,
+			S5_SAMPLE_COUNT,
+			S5_MIN_VALID_SAMPLES,
+			S5_SAMPLE_GAP_MS,
+			S5_PROFILE_SETTLE_DELAY_MS,
+			0,
+			0);
+		if (status != S5_ULTRASONIC_OK) return status;
+		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=%u distance=",
+			(UINT)side_pulses[i]);
+		print_distance(reading.distance_cm_x10);
+		tm_printf((UB *)" cm path=obstacle-side\n");
+		if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+			side_obstacle_detected = 1U;
+		}
+	}
+
+	servo_error = s5_servo_move_smooth(1500U);
+	if (servo_error != E_OK) return S5_ULTRASONIC_SERVO_ERROR;
+	if (side_obstacle_detected != 0U) {
+		g_s5_clearance_obstacle_seen = 1U;
+	} else if (g_s5_clearance_obstacle_seen != 0U) {
+		*result = S5_CLEARANCE_RESULT_CLEAR;
+	} else {
+		*result = S5_CLEARANCE_RESULT_UNOBSERVED;
+	}
+	return S5_ULTRASONIC_OK;
+}
+
+EXPORT ER s5_scan_obstacle_clearance(
+	s5_obstacle_direction_t bypass_direction,
+	s5_clearance_scan_result_t *result
+)
+{
+	UINT response_flags = 0U;
+	ER error;
+
+	if (result == 0 ||
+		(bypass_direction != S5_DIRECTION_LEFT &&
+		 bypass_direction != S5_DIRECTION_RIGHT)) {
+		return E_PAR;
+	}
+	if (s5_stop_events <= 0) return E_OBJ;
+	*result = S5_CLEARANCE_RESULT_PRESENT;
+	g_s5_clearance_bypass_direction = bypass_direction;
+
+	error = tk_set_flg(s5_stop_events, S5_CLEARANCE_SCAN_REQUEST);
+	if (error != E_OK) return error;
+	error = tk_wai_flg(s5_stop_events,
+		S5_CLEARANCE_SCAN_DONE |
+		S5_CLEARANCE_SCAN_CLEAR |
+		S5_CLEARANCE_SCAN_BLOCKED |
+		S5_CLEARANCE_SCAN_FAULT |
+		S5_CLEARANCE_SCAN_UNOBSERVED,
+		TWF_ORW | TWF_BITCLR,
+		&response_flags,
+		TMO_FEVR);
+	if (error != E_OK) return error;
+	if ((response_flags & S5_CLEARANCE_SCAN_FAULT) != 0U) return E_SYS;
+	if ((response_flags & S5_CLEARANCE_SCAN_BLOCKED) != 0U) {
+		*result = S5_CLEARANCE_RESULT_FORWARD_BLOCKED;
+	} else if ((response_flags & S5_CLEARANCE_SCAN_CLEAR) != 0U) {
+		*result = S5_CLEARANCE_RESULT_CLEAR;
+	} else if ((response_flags & S5_CLEARANCE_SCAN_UNOBSERVED) != 0U) {
+		*result = S5_CLEARANCE_RESULT_UNOBSERVED;
+	}
+	return E_OK;
+}
+
 static void print_profile(
 	uint16_t scan_number,
 	const s5_ultrasonic_reading_t *left,
@@ -568,6 +698,8 @@ static void print_positioning_plan(
 	s5_profile_status_t status;
 	uint16_t turn_angle_deg_x10;
 	s5_clearance_rejection_reason_t clearance_reason;
+	s5_turn_clearance_diagnostic_t clearance_diagnostic;
+	s5_clearance_rejection_reason_t positioning_clearance_reason;
 
 	if (direction != S5_DIRECTION_LEFT &&
 		direction != S5_DIRECTION_RIGHT) {
@@ -593,7 +725,8 @@ static void print_positioning_plan(
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_MAX_ANGLE_DEG_X10,
 		&turn_angle_deg_x10,
-		&clearance_reason);
+		&clearance_reason,
+		&clearance_diagnostic);
 	if (status != S5_PROFILE_OK || turn_angle_deg_x10 == 0U) {
 		g_s5_turn_candidate_valid = 0U;
 		tm_printf((UB *)"[S5 TURN] unavailable: reason=%s\n",
@@ -608,6 +741,43 @@ static void print_positioning_plan(
 				? (UB *)"LEFT" : (UB *)"RIGHT");
 		print_distance(turn_angle_deg_x10);
 		tm_printf((UB *)" deg (scan clearance)\n");
+		if (turn_angle_deg_x10 > 600U) {
+			s5_turn_clearance_diagnostic_t limit_diagnostic;
+			uint16_t limit_turn_angle_deg_x10 = 0U;
+
+			(void)s5_profile_turn_angle_for_clearance(
+				samples,
+				near_counts,
+				valid_counts,
+				S5_PROFILE_SWEEP_COUNT,
+				direction,
+				S5_POSITIONING_ROBOT_WIDTH_CM_X10,
+				S5_POSITIONING_ROBOT_LENGTH_CM_X10,
+				S5_POSITIONING_OBJECT_DEPTH_CM_X10,
+				S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
+				S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
+				600U,
+				&limit_turn_angle_deg_x10,
+				&positioning_clearance_reason,
+				&limit_diagnostic);
+			if (limit_diagnostic.valid != 0U) {
+				tm_printf((UB *)"[S5 CLEARANCE] %s at 60.0 deg: "
+					"minimum cross-track=",
+					direction == S5_DIRECTION_LEFT
+						? (UB *)"LEFT" : (UB *)"RIGHT");
+				print_distance(
+					limit_diagnostic.minimum_cross_track_cm_x10);
+				tm_printf((UB *)" cm; required=");
+				print_distance(
+					limit_diagnostic.required_clearance_cm_x10);
+				tm_printf((UB *)" cm; limiting sample=%u "
+					"bearing=%d degx10; plan limit=60.0 deg\n",
+					(UINT)limit_diagnostic.limiting_sample_index,
+					(INT)samples[limit_diagnostic.
+						limiting_sample_index].
+						angle_deg_x10);
+			}
+		}
 	}
 
 	status = s5_profile_plan_positioning(
@@ -640,6 +810,15 @@ static void print_positioning_plan(
 		tm_printf((UB *)"; no bypass motion\n");
 		return;
 	}
+
+	tm_printf((UB *)"[S5 PLAN] ready: turn=%u.%u deg forward=%u.%u cm "
+		"lateral-offset=%u.%u cm\n",
+		(UINT)(g_s5_positioning_plan.turn_angle_deg_x10 / 10U),
+		(UINT)(g_s5_positioning_plan.turn_angle_deg_x10 % 10U),
+		(UINT)(g_s5_positioning_plan.advance_distance_cm_x10 / 10U),
+		(UINT)(g_s5_positioning_plan.advance_distance_cm_x10 % 10U),
+		(UINT)(g_s5_positioning_plan.lateral_offset_cm_x10 / 10U),
+		(UINT)(g_s5_positioning_plan.lateral_offset_cm_x10 % 10U));
 }
 
 #endif /* calibrated servo angles */
@@ -660,6 +839,11 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t right_status;
 	uint16_t scan_number;
 	uint8_t fault_mask;
+	UINT clearance_request;
+	UINT clearance_response;
+	s5_clearance_scan_result_t clearance_result;
+	s5_ultrasonic_status_t clearance_status;
+	ER clearance_error;
 #if S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 	s5_ultrasonic_status_t sweep_status;
 	s5_obstacle_direction_t preferred_direction;
@@ -830,8 +1014,73 @@ static void subsystem5_task(INT stacd, void *exinf)
 				while (1) tk_dly_tsk(1000);
 			}
 #endif
-			tm_printf((UB *)"[S5] stopped profile captured; scan latched\n");
-			while (1) tk_dly_tsk(1000);
+			g_s5_clearance_obstacle_seen = 0U;
+			tm_printf((UB *)"[S5] stopped profile captured; awaiting "
+				"bounded clearance-scan requests\n");
+			while (1) {
+				clearance_request = 0U;
+				clearance_error = tk_wai_flg(
+					s5_stop_events,
+					S5_CLEARANCE_SCAN_REQUEST,
+					TWF_ORW | TWF_BITCLR,
+					&clearance_request,
+					TMO_FEVR);
+				if (clearance_error != E_OK) {
+					tm_printf((UB *)"[S5] clearance request wait "
+						"failed: %d; scans stopped\n",
+						(INT)clearance_error);
+					(void)s5_latch_stop_request(
+						S5_STOP_REQUEST_SENSOR_FAULT);
+					while (1) tk_dly_tsk(1000);
+				}
+
+				clearance_result = S5_CLEARANCE_RESULT_PRESENT;
+				clearance_status = scan_obstacle_clearance(
+					g_s5_clearance_bypass_direction,
+					&clearance_result);
+				clearance_response = S5_CLEARANCE_SCAN_DONE;
+				if (clearance_status != S5_ULTRASONIC_OK) {
+					fault_mask = fault_bit_for_status(
+						clearance_status);
+					(void)s5_latch_stop_request(
+						S5_STOP_REQUEST_SENSOR_FAULT);
+					clearance_response |=
+						S5_CLEARANCE_SCAN_FAULT;
+					tm_printf((UB *)"[S5 CLEARANCE] scan fault "
+						"mask=0x%02x\n", (UINT)fault_mask);
+				} else if (clearance_result ==
+					S5_CLEARANCE_RESULT_CLEAR) {
+					clearance_response |=
+						S5_CLEARANCE_SCAN_CLEAR;
+					tm_printf((UB *)"[S5 CLEARANCE] obstacle side "
+						"and forward path clear\n");
+				} else if (clearance_result ==
+					S5_CLEARANCE_RESULT_FORWARD_BLOCKED) {
+					clearance_response |=
+						S5_CLEARANCE_SCAN_BLOCKED;
+					tm_printf((UB *)"[S5 CLEARANCE] forward path "
+						"blocked; remain stopped\n");
+				} else if (clearance_result ==
+					S5_CLEARANCE_RESULT_UNOBSERVED) {
+					clearance_response |=
+						S5_CLEARANCE_SCAN_UNOBSERVED;
+					tm_printf((UB *)"[S5 CLEARANCE] obstacle side "
+						"not positively observed; remain stopped\n");
+				} else {
+					tm_printf((UB *)"[S5 CLEARANCE] obstacle "
+						"still detected beside car\n");
+				}
+				clearance_error = tk_set_flg(
+					s5_stop_events, clearance_response);
+				if (clearance_error != E_OK) {
+					tm_printf((UB *)"[S5] clearance result "
+						"publish failed: %d\n",
+						(INT)clearance_error);
+					(void)s5_latch_stop_request(
+						S5_STOP_REQUEST_SENSOR_FAULT);
+					while (1) tk_dly_tsk(1000);
+				}
+			}
 		}
 		tk_dly_tsk(S5_SCAN_PAUSE_MS);
 		continue;

@@ -622,7 +622,8 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,
     uint16_t *turn_angle_deg_x10,
-    s5_clearance_rejection_reason_t *rejection_reason
+    s5_clearance_rejection_reason_t *rejection_reason,
+    s5_turn_clearance_diagnostic_t *diagnostic
 )
 {
     uint8_t index;
@@ -645,6 +646,13 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
 
     if (rejection_reason != 0) {
         *rejection_reason = S5_CLEARANCE_REJECTION_INVALID_INPUT;
+    }
+    if (diagnostic != 0) {
+        diagnostic->evaluated_angle_deg_x10 = 0U;
+        diagnostic->minimum_cross_track_cm_x10 = 0U;
+        diagnostic->required_clearance_cm_x10 = 0U;
+        diagnostic->limiting_sample_index = 0U;
+        diagnostic->valid = 0U;
     }
     if (turn_angle_deg_x10 == 0) return S5_PROFILE_INVALID;
     *turn_angle_deg_x10 = 0U;
@@ -777,12 +785,18 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
                      lateral * cos_q1000) / 1000;
             if (signed_cross_track_cm_x10 <= 0) {
                 minimum_cross_track_cm_x10 = 0U;
+                if (diagnostic != 0) {
+                    diagnostic->limiting_sample_index = index;
+                }
                 break;
             }
             cross_track_cm_x10 =
                 (uint32_t)signed_cross_track_cm_x10;
             if (cross_track_cm_x10 < minimum_cross_track_cm_x10) {
                 minimum_cross_track_cm_x10 = cross_track_cm_x10;
+                if (diagnostic != 0) {
+                    diagnostic->limiting_sample_index = index;
+                }
             }
         }
         projected_object_half_depth_cm_x10 =
@@ -793,6 +807,14 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
             (uint32_t)(robot_width_cm_x10 + 1U) / 2U +
             clearance_margin_cm_x10 +
             projected_object_half_depth_cm_x10;
+        if (diagnostic != 0) {
+            diagnostic->evaluated_angle_deg_x10 = angle_deg_x10;
+            diagnostic->minimum_cross_track_cm_x10 =
+                (uint16_t)minimum_cross_track_cm_x10;
+            diagnostic->required_clearance_cm_x10 =
+                (uint16_t)required_clearance_cm_x10;
+            diagnostic->valid = 1U;
+        }
         if (minimum_cross_track_cm_x10 >= required_clearance_cm_x10) {
             *turn_angle_deg_x10 = angle_deg_x10;
             if (rejection_reason != 0) {
@@ -879,7 +901,8 @@ s5_profile_status_t s5_profile_plan_positioning(
             sensor_forward_offset_cm_x10,
             max_turn_angle_deg_x10,
             &edge_turn_angle_deg_x10,
-            &clearance_reason) != S5_PROFILE_OK ||
+            &clearance_reason,
+            0) != S5_PROFILE_OK ||
         edge_turn_angle_deg_x10 == 0U) {
         plan->rejection_reason = S5_PLAN_REJECTION_CLEARANCE;
         plan->clearance_rejection_reason = (uint8_t)clearance_reason;
