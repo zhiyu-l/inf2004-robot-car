@@ -179,8 +179,9 @@ s5_profile_status_t s5_profile_select_turn_direction(
 );
 
 /*
- * Finds the smallest turn angle that clears the scanned obstacle cross-section
- * using the robot/object footprint and the selected turn direction.
+ * Finds the smallest turn angle that clears the measured obstacle returns
+ * using the robot footprint and the selected turn direction.  No object-size
+ * assumption is used; the scan returns are treated as the obstacle boundary.
  * A zero angle means the scan cannot establish clearance within the bound.
  * When provided, rejection_reason identifies why no angle was returned and
  * diagnostic reports the limiting sample and clearance at the last angle.
@@ -193,7 +194,6 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     s5_obstacle_direction_t direction,
     uint16_t robot_width_cm_x10,
     uint16_t robot_length_cm_x10,
-    uint16_t object_depth_cm_x10,
     uint16_t clearance_margin_cm_x10,
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,
@@ -202,7 +202,7 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     s5_turn_clearance_diagnostic_t *diagnostic
 );
 
-/* Calculates a bounded lateral staging candidate; it does not certify clearance. */
+/* Calculates a bounded staging candidate from measured obstacle edges; it does not certify clearance. */
 s5_profile_status_t s5_profile_plan_positioning(
     const s5_scan_sample_t *samples,
     const uint8_t *near_counts,
@@ -211,8 +211,6 @@ s5_profile_status_t s5_profile_plan_positioning(
     s5_obstacle_direction_t direction,
     uint16_t robot_width_cm_x10,
     uint16_t robot_length_cm_x10,
-    uint16_t object_width_cm_x10,
-    uint16_t object_depth_cm_x10,
     uint16_t clearance_margin_cm_x10,
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,

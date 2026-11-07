@@ -25,6 +25,8 @@ typedef struct
 } s5_servo_angle_calibration_t;
 
 static const s5_servo_angle_calibration_t s5_servo_angle_calibration[] = {
+    /* Endpoint estimates pending physical confirmation with TEST=1. */
+    {1000U, -300},
     {1050U, -250},
     {1150U, -150},
     {1250U, -100},
@@ -34,7 +36,8 @@ static const s5_servo_angle_calibration_t s5_servo_angle_calibration[] = {
     {1650U,  150},
     {1750U,  300},
     {1850U,  350},
-    {1950U,  350}
+    {1950U,  350},
+    {2000U,  350}
 };
 
 typedef struct
@@ -617,7 +620,6 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     s5_obstacle_direction_t direction,
     uint16_t robot_width_cm_x10,
     uint16_t robot_length_cm_x10,
-    uint16_t object_depth_cm_x10,
     uint16_t clearance_margin_cm_x10,
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,
@@ -636,7 +638,6 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     uint32_t cross_track_cm_x10;
     uint32_t minimum_cross_track_cm_x10;
     uint32_t required_clearance_cm_x10;
-    uint32_t projected_object_half_depth_cm_x10;
     uint32_t robot_sweep_clearance_cm_x10;
     uint32_t point_distance_sq;
     int32_t signed_cross_track_cm_x10;
@@ -661,7 +662,6 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         (direction != S5_DIRECTION_LEFT &&
          direction != S5_DIRECTION_RIGHT) ||
         robot_width_cm_x10 == 0U || robot_length_cm_x10 == 0U ||
-        object_depth_cm_x10 == 0U ||
         max_turn_angle_deg_x10 == 0U ||
         max_turn_angle_deg_x10 > 3600U) {
         return S5_PROFILE_INVALID;
@@ -799,14 +799,9 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
                 }
             }
         }
-        projected_object_half_depth_cm_x10 =
-            (uint32_t)object_depth_cm_x10 *
-            (uint16_t)(sin_q1000 < 0 ? -sin_q1000 : sin_q1000) /
-            2000U;
         required_clearance_cm_x10 =
             (uint32_t)(robot_width_cm_x10 + 1U) / 2U +
-            clearance_margin_cm_x10 +
-            projected_object_half_depth_cm_x10;
+            clearance_margin_cm_x10;
         if (diagnostic != 0) {
             diagnostic->evaluated_angle_deg_x10 = angle_deg_x10;
             diagnostic->minimum_cross_track_cm_x10 =
@@ -838,8 +833,6 @@ s5_profile_status_t s5_profile_plan_positioning(
     s5_obstacle_direction_t direction,
     uint16_t robot_width_cm_x10,
     uint16_t robot_length_cm_x10,
-    uint16_t object_width_cm_x10,
-    uint16_t object_depth_cm_x10,
     uint16_t clearance_margin_cm_x10,
     uint16_t sensor_forward_offset_cm_x10,
     uint16_t max_turn_angle_deg_x10,
@@ -848,9 +841,7 @@ s5_profile_status_t s5_profile_plan_positioning(
     s5_positioning_plan_t *plan
 )
 {
-    int16_t near_laterals[S5_MAX_EDGE_SCAN_SAMPLES];
     int16_t lateral;
-    int16_t object_centre_lateral;
     int32_t target_lateral;
     uint16_t near_count;
     uint32_t required_lateral_cm_x10;
@@ -862,8 +853,8 @@ s5_profile_status_t s5_profile_plan_positioning(
     uint32_t advance_cm_x10;
     uint8_t centre_found;
     uint8_t i;
-    uint8_t j;
-    int16_t temporary;
+    int16_t min_near_lateral;
+    int16_t max_near_lateral;
     s5_clearance_rejection_reason_t clearance_reason;
 
     if (plan == 0) return S5_PROFILE_INVALID;
@@ -882,7 +873,6 @@ s5_profile_status_t s5_profile_plan_positioning(
         (direction != S5_DIRECTION_LEFT &&
          direction != S5_DIRECTION_RIGHT) ||
         robot_width_cm_x10 == 0U || robot_length_cm_x10 == 0U ||
-        object_width_cm_x10 == 0U || object_depth_cm_x10 == 0U ||
         desired_front_gap_cm_x10 == 0U ||
         staging_front_gap_cm_x10 <= desired_front_gap_cm_x10) {
         return S5_PROFILE_INVALID;
@@ -896,7 +886,6 @@ s5_profile_status_t s5_profile_plan_positioning(
             direction,
             robot_width_cm_x10,
             robot_length_cm_x10,
-            object_depth_cm_x10,
             clearance_margin_cm_x10,
             sensor_forward_offset_cm_x10,
             max_turn_angle_deg_x10,
@@ -913,6 +902,8 @@ s5_profile_status_t s5_profile_plan_positioning(
 
     centre_found = 0U;
     near_count = 0U;
+    min_near_lateral = INT16_MAX;
+    max_near_lateral = INT16_MIN;
     for (i = 0U; i < sample_count; i++) {
         if (valid_counts[i] < S5_MIN_VALID_SCAN_PINGS ||
             near_counts[i] > valid_counts[i]) {
@@ -947,7 +938,9 @@ s5_profile_status_t s5_profile_plan_positioning(
         if (!s5_scan_lateral_cm_x10(&samples[i], &lateral)) {
             continue;
         }
-        near_laterals[near_count++] = lateral;
+        near_count++;
+        if (lateral < min_near_lateral) min_near_lateral = lateral;
+        if (lateral > max_near_lateral) max_near_lateral = lateral;
     }
     if (centre_found == 0U || near_count < S5_EDGE_CONSECUTIVE_SAMPLES) {
         plan->rejection_reason = centre_found == 0U
@@ -956,28 +949,23 @@ s5_profile_status_t s5_profile_plan_positioning(
         return S5_PROFILE_OK;
     }
 
-    for (i = 0U; i < near_count; i++) {
-        for (j = (uint8_t)(i + 1U); j < near_count; j++) {
-            if (near_laterals[j] < near_laterals[i]) {
-                temporary = near_laterals[i];
-                near_laterals[i] = near_laterals[j];
-                near_laterals[j] = temporary;
-            }
-        }
-    }
-    object_centre_lateral = near_laterals[near_count / 2U];
     required_lateral_cm_x10 =
-        ((uint32_t)robot_width_cm_x10 + object_width_cm_x10 + 1U) / 2U +
+        ((uint32_t)robot_width_cm_x10 + 1U) / 2U +
         clearance_margin_cm_x10;
     if (required_lateral_cm_x10 > S5_POSITIONING_MAX_LATERAL_CM_X10) {
         plan->rejection_reason =
             S5_PLAN_REJECTION_LATERAL_OFFSET_EXCEEDED;
         return S5_PROFILE_OK;
     }
-    target_lateral = (int32_t)object_centre_lateral +
-        (direction == S5_DIRECTION_LEFT
-            ? (int32_t)required_lateral_cm_x10
-            : -(int32_t)required_lateral_cm_x10);
+    /*
+     * Use the measured near-return edge rather than an assumed object width.
+     * Positive lateral is physical left; negative lateral is physical right.
+     */
+    target_lateral = direction == S5_DIRECTION_LEFT
+        ? (int32_t)max_near_lateral +
+            (int32_t)required_lateral_cm_x10
+        : (int32_t)min_near_lateral -
+            (int32_t)required_lateral_cm_x10;
     if ((direction == S5_DIRECTION_LEFT && target_lateral <= 0) ||
         (direction == S5_DIRECTION_RIGHT && target_lateral >= 0)) {
         plan->rejection_reason =

@@ -17,11 +17,11 @@
 EXPORT void subsystem5_test(void)
 {
 	static const uint16_t calibration_pulses[] = {
-		1050U, 1150U, 1250U, 1350U, 1450U,
-		1550U, 1650U, 1750U, 1850U, 1950U
+		1000U, 1050U, 1150U, 1250U, 1350U, 1450U,
+		1550U, 1650U, 1750U, 1850U, 1950U, 2000U
 	};
 	static const int16_t calibration_angles[] = {
-		-250, -150, -100, 0, 0, 0, 150, 300, 350, 350
+		-300, -250, -150, -100, 0, 0, 0, 150, 300, 350, 350, 350
 	};
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
@@ -302,7 +302,6 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_RIGHT,
 		125U,
 		175U,
-		20U,
 		50U,
 		38U,
 		500U,
@@ -329,7 +328,6 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_RIGHT,
 		125U,
 		175U,
-		20U,
 		50U,
 		38U,
 		300U,
@@ -363,7 +361,6 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_RIGHT,
 		125U,
 		175U,
-		20U,
 		50U,
 		38U,
 		3600U,
@@ -396,12 +393,12 @@ EXPORT void subsystem5_test(void)
 		   "intermediate servo pulse bearings use linear interpolation");
 
 	servo_angle_mapping_rejects_out_of_range =
-		s5_profile_angle_for_servo_pulse(1049U) ==
+		s5_profile_angle_for_servo_pulse(999U) ==
 			S5_SCAN_ANGLE_UNCALIBRATED &&
-		s5_profile_angle_for_servo_pulse(1951U) ==
+		s5_profile_angle_for_servo_pulse(2001U) ==
 			S5_SCAN_ANGLE_UNCALIBRATED;
 	TEST_CHECK("S5-U26", servo_angle_mapping_rejects_out_of_range,
-		   "pulses beyond the measured sweep remain uncalibrated");
+		   "pulses beyond the calibrated 1050-1950 us map remain uncalibrated");
 
 	status = s5_profile_prefer_coarse_direction(
 		1993U, 190U, &coarse_direction);
@@ -444,12 +441,12 @@ EXPORT void subsystem5_test(void)
 	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
 		positioning_scan[i].angle_deg_x10 =
 			(i >= 15U && i <= 37U)
-				? (int16_t)(((int16_t)i - 26) * 18)
+				? (int16_t)(((int16_t)i - 26) * 10)
 				: S5_SCAN_ANGLE_UNCALIBRATED;
 		positioning_scan[i].distance_cm_x10 =
-			(i >= 22U && i <= 30U) ? 200U : 4000U;
+			(i >= 25U && i <= 27U) ? 200U : 4000U;
 		direction_near_counts[i] =
-			(i >= 22U && i <= 30U) ? 5U : 0U;
+			(i >= 25U && i <= 27U) ? 5U : 0U;
 	}
 
 	status = s5_profile_plan_positioning(
@@ -460,8 +457,6 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_LEFT,
 		125U,
 		175U,
-		95U,
-		20U,
 		50U,
 		38U,
 		500U,
@@ -475,14 +470,14 @@ EXPORT void subsystem5_test(void)
 		positioning_plan.retreat_distance_cm_x10 == 0U &&
 		positioning_plan.straighten_angle_deg_x10 ==
 			positioning_plan.turn_angle_deg_x10 &&
-		positioning_plan.lateral_offset_cm_x10 >= 155U &&
-		positioning_plan.lateral_offset_cm_x10 <= 165U &&
-		positioning_plan.turn_angle_deg_x10 >= 350U &&
-		positioning_plan.turn_angle_deg_x10 <= 400U &&
-		positioning_plan.advance_distance_cm_x10 > 250U &&
-		positioning_plan.advance_distance_cm_x10 < 300U;
+		positioning_plan.lateral_offset_cm_x10 >= 140U &&
+		positioning_plan.lateral_offset_cm_x10 <= 150U &&
+		positioning_plan.turn_angle_deg_x10 >= 440U &&
+		positioning_plan.turn_angle_deg_x10 <= 460U &&
+		positioning_plan.advance_distance_cm_x10 > 200U &&
+		positioning_plan.advance_distance_cm_x10 < 230U;
 	TEST_CHECK("S5-U21", bounded_positioning_plan,
-		   "turn angle and staging distance satisfy scan-derived footprint clearance");
+		   "turn angle and staging distance use measured obstacle edges and robot footprint");
 
 	positioning_scan[4].valid = 0U;
 	status = s5_profile_plan_positioning(
@@ -493,8 +488,6 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_LEFT,
 		125U,
 		175U,
-		95U,
-		20U,
 		50U,
 		38U,
 		500U,

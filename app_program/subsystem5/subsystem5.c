@@ -8,6 +8,9 @@
 #define S5_SAMPLE_COUNT       (5U)
 #define S5_MIN_VALID_SAMPLES  (3U)
 #define S5_SAMPLE_GAP_MS      (70U)
+#define S5_SIDE_SAMPLE_COUNT  (3U)
+#define S5_SIDE_MIN_VALID_SAMPLES (2U)
+#define S5_SIDE_SETTLE_DELAY_MS (200U)
 #define S5_FORWARD_SAMPLE_COUNT (3U)
 #define S5_FORWARD_MIN_VALID_SAMPLES (2U)
 #define S5_FORWARD_SAMPLE_GAP_MS (30U)
@@ -18,19 +21,18 @@
 #define S5_SERVO_MOVE_DELAY_MS (20U)
 #define S5_PROFILE_SETTLE_DELAY_MS (300U)
 #define S5_SCAN_PAUSE_MS       (250U)
-#define S5_SERVO_SCAN_MIN_PULSE_US (1050U)
-#define S5_SERVO_SCAN_MAX_PULSE_US (1950U)
+#define S5_SERVO_SCAN_MIN_PULSE_US (1000U)
+#define S5_SERVO_SCAN_MAX_PULSE_US (2000U)
 #define S5_SERVO_CALIBRATION_DWELL_MS (3000U)
 #define S5_SERVO_CALIBRATION_COUNTDOWN_MS (5000U)
 #define S5_POSITIONING_ROBOT_WIDTH_CM_X10 (125U)
 #define S5_POSITIONING_ROBOT_LENGTH_CM_X10 (175U)
-#define S5_POSITIONING_OBJECT_WIDTH_CM_X10 (100U)
-#define S5_POSITIONING_OBJECT_DEPTH_CM_X10 (15U)
 #define S5_POSITIONING_CLEARANCE_MARGIN_CM_X10 (50U)
 #define S5_POSITIONING_DESIRED_FRONT_GAP_CM_X10 (300U)
 #define S5_POSITIONING_STAGING_FRONT_GAP_CM_X10 (450U)
 #define S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10 (38U)
 #define S5_TURN_MAX_ANGLE_DEG_X10 (3600U)
+#define S5_CLEARANCE_MIN_SIDE_NEAR_RUN (2U)
 /* Accumulate Buddy 5 fault causes in one five-bit mask for scan reporting. */
 #define S5_FAULT_NO_ECHO       (1U << 0)
 #define S5_FAULT_INVALID_RANGE (1U << 1)
@@ -321,10 +323,12 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 )
 {
 	static const uint16_t right_side_pulses[] = {
-		1050U, 1100U, 1150U, 1200U, 1250U, 1300U, 1350U
+		1000U, 1050U, 1100U, 1150U, 1200U, 1250U, 1300U, 1350U,
+		1400U, 1450U
 	};
 	static const uint16_t left_side_pulses[] = {
-		1650U, 1700U, 1750U, 1800U, 1850U, 1900U, 1950U
+		1550U, 1600U, 1650U, 1700U, 1750U, 1800U, 1850U,
+		1900U, 1950U, 2000U
 	};
 	const uint16_t *side_pulses;
 	s5_ultrasonic_reading_t reading;
@@ -333,6 +337,9 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	uint8_t pulse_count;
 	uint8_t i;
 	uint8_t side_obstacle_detected;
+	uint8_t side_near_count;
+	uint8_t side_near_run;
+	uint8_t side_max_near_run;
 
 	if (result == 0 ||
 		(bypass_direction != S5_DIRECTION_LEFT &&
@@ -359,7 +366,10 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		return S5_ULTRASONIC_OK;
 	}
 
-	/* The obstacle is on the side opposite the direction of the offset. */
+	side_obstacle_detected = 0U;
+	side_near_count = 0U;
+	side_max_near_run = 0U;
+	/* Scan only the obstacle side: it is opposite the bypass direction. */
 	if (bypass_direction == S5_DIRECTION_LEFT) {
 		side_pulses = right_side_pulses;
 		pulse_count = (uint8_t)(sizeof(right_side_pulses) /
@@ -369,16 +379,15 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		pulse_count = (uint8_t)(sizeof(left_side_pulses) /
 			sizeof(left_side_pulses[0]));
 	}
-
-	side_obstacle_detected = 0U;
+	side_near_run = 0U;
 	for (i = 0U; i < pulse_count; i++) {
 		status = scan_position_filtered(
 			side_pulses[i],
 			&reading,
-			S5_SAMPLE_COUNT,
-			S5_MIN_VALID_SAMPLES,
+			S5_SIDE_SAMPLE_COUNT,
+			S5_SIDE_MIN_VALID_SAMPLES,
 			S5_SAMPLE_GAP_MS,
-			S5_PROFILE_SETTLE_DELAY_MS,
+			S5_SIDE_SETTLE_DELAY_MS,
 			0,
 			0);
 		if (status != S5_ULTRASONIC_OK) return status;
@@ -387,9 +396,24 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		print_distance(reading.distance_cm_x10);
 		tm_printf((UB *)" cm path=obstacle-side\n");
 		if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
-			side_obstacle_detected = 1U;
+			side_near_count++;
+			side_near_run++;
+			if (side_near_run > side_max_near_run) {
+				side_max_near_run = side_near_run;
+			}
+		} else {
+			side_near_run = 0U;
 		}
 	}
+	side_obstacle_detected = side_max_near_run >=
+		S5_CLEARANCE_MIN_SIDE_NEAR_RUN;
+	tm_printf((UB *)"[S5 CLEAR SCAN] side near=%u max-run=%u/%u "
+		"classified=%s (requires %u adjacent)\n",
+		(UINT)side_near_count,
+		(UINT)side_max_near_run,
+		(UINT)pulse_count,
+		side_obstacle_detected != 0U ? (UB *)"PRESENT" : (UB *)"CLEAR",
+		(UINT)S5_CLEARANCE_MIN_SIDE_NEAR_RUN);
 
 	servo_error = s5_servo_move_smooth(1500U);
 	if (servo_error != E_OK) return S5_ULTRASONIC_SERVO_ERROR;
@@ -608,6 +632,32 @@ static const char *range_class_name(
 	return "MIXED";
 }
 
+static uint8_t dense_scan_obstacle_side_seen(
+	const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+	s5_obstacle_direction_t bypass_direction
+)
+{
+	uint8_t i;
+	uint8_t first_index;
+
+	if (near_counts == 0 || valid_counts == 0) return 0U;
+	first_index = bypass_direction == S5_DIRECTION_RIGHT
+		? (uint8_t)(S5_PROFILE_SWEEP_COUNT / 2U + 1U)
+		: 0U;
+	for (i = first_index; i < S5_PROFILE_SWEEP_COUNT; i++) {
+		if (bypass_direction == S5_DIRECTION_LEFT &&
+			i >= (uint8_t)(S5_PROFILE_SWEEP_COUNT / 2U)) {
+			break;
+		}
+		if (valid_counts[i] >= S5_MIN_VALID_SAMPLES &&
+			near_counts[i] >= S5_MIN_VALID_SAMPLES) {
+			return 1U;
+		}
+	}
+	return 0U;
+}
+
 static s5_obstacle_direction_t print_scan_direction_preference(
 	const uint8_t *near_counts,
 	const uint8_t *valid_counts,
@@ -720,7 +770,6 @@ static void print_positioning_plan(
 		direction,
 		S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 		S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-		S5_POSITIONING_OBJECT_DEPTH_CM_X10,
 		S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_MAX_ANGLE_DEG_X10,
@@ -753,7 +802,6 @@ static void print_positioning_plan(
 				direction,
 				S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 				S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-				S5_POSITIONING_OBJECT_DEPTH_CM_X10,
 				S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
 				S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 				600U,
@@ -788,8 +836,6 @@ static void print_positioning_plan(
 		direction,
 		S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 		S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-		S5_POSITIONING_OBJECT_WIDTH_CM_X10,
-		S5_POSITIONING_OBJECT_DEPTH_CM_X10,
 		S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_MAX_ANGLE_DEG_X10,
@@ -810,6 +856,12 @@ static void print_positioning_plan(
 		tm_printf((UB *)"; no bypass motion\n");
 		return;
 	}
+
+	g_s5_clearance_obstacle_seen = dense_scan_obstacle_side_seen(
+		near_counts, valid_counts, direction);
+	tm_printf((UB *)"[S5 CLEARANCE] initial obstacle-side evidence=%s\n",
+		g_s5_clearance_obstacle_seen != 0U
+			? (UB *)"YES" : (UB *)"NO");
 
 	tm_printf((UB *)"[S5 PLAN] ready: turn=%u.%u deg forward=%u.%u cm "
 		"lateral-offset=%u.%u cm\n",
@@ -969,6 +1021,7 @@ static void subsystem5_task(INT stacd, void *exinf)
 						"verified clearance\n");
 				}
 			}
+			g_s5_clearance_obstacle_seen = 0U;
 			print_positioning_plan(
 				profile_samples,
 				profile_near_counts,
@@ -1014,7 +1067,6 @@ static void subsystem5_task(INT stacd, void *exinf)
 				while (1) tk_dly_tsk(1000);
 			}
 #endif
-			g_s5_clearance_obstacle_seen = 0U;
 			tm_printf((UB *)"[S5] stopped profile captured; awaiting "
 				"bounded clearance-scan requests\n");
 			while (1) {
