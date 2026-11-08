@@ -30,13 +30,15 @@
 #define S5_CLEARANCE_SCAN_BLOCKED      (1U << 10)
 #define S5_CLEARANCE_SCAN_FAULT        (1U << 11)
 #define S5_CLEARANCE_SCAN_UNOBSERVED   (1U << 12)
+#define S5_CLEARANCE_SCAN_FORWARD_CLEAR (1U << 13)
 
 typedef enum
 {
 	S5_CLEARANCE_RESULT_PRESENT = 0,
 	S5_CLEARANCE_RESULT_CLEAR,
 	S5_CLEARANCE_RESULT_FORWARD_BLOCKED,
-	S5_CLEARANCE_RESULT_UNOBSERVED
+	S5_CLEARANCE_RESULT_UNOBSERVED,
+	S5_CLEARANCE_RESULT_FORWARD_CLEAR
 } s5_clearance_scan_result_t;
 
 /* Compact value sent through WIFI_TOPIC_OBSTACLE_STATUS. */
@@ -72,6 +74,7 @@ ER s5_scan_obstacle_clearance(
 	s5_obstacle_direction_t bypass_direction,
 	s5_clearance_scan_result_t *result
 );
+ER s5_scan_forward_clearance(s5_clearance_scan_result_t *result);
 ER s5_get_clearance_edge_observation(
 	s5_clearance_edge_observation_t *observation
 );

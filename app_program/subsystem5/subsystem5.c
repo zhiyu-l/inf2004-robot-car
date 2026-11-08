@@ -24,12 +24,12 @@
 #define S5_PROFILE_COARSE_SAMPLE_COUNT (3U)
 #define S5_PROFILE_COARSE_MIN_VALID_SAMPLES (2U)
 #define S5_PROFILE_COARSE_SAMPLE_GAP_MS (S5_ULTRASONIC_RETRIGGER_GAP_MS)
-#define S5_PROFILE_COARSE_SETTLE_DELAY_MS (150U)
+#define S5_PROFILE_COARSE_SETTLE_DELAY_MS (105U)
 #define S5_RANGE_CLASS_CUTOFF_CM_X10 (350U)
 #define S5_CONSOLE_DRAIN_DELAY_MS (10U)
 #define S5_SERVO_MOVE_STEP_US (25U)
 #define S5_SERVO_MOVE_DELAY_MS (20U)
-#define S5_PROFILE_SETTLE_DELAY_MS (300U)
+#define S5_PROFILE_SETTLE_DELAY_MS (225U)
 #define S5_SCAN_PAUSE_MS       (50U)
 #define S5_SERVO_SCAN_MIN_PULSE_US (950U)
 #define S5_SERVO_SCAN_MAX_PULSE_US (2050U)
@@ -40,7 +40,7 @@
 #define S5_POSITIONING_CLEARANCE_MARGIN_CM_X10 (50U)
 #define S5_POSITIONING_DESIRED_FRONT_GAP_CM_X10 (300U)
 #define S5_POSITIONING_STAGING_FRONT_GAP_CM_X10 (450U)
-#define S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10 (38U)
+#define S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10 (100U)
 #define S5_TURN_MAX_ANGLE_DEG_X10 (650U)
 #define S5_TURN_RESCAN_LIMIT_DEG_X10 (600U)
 #define S5_TURN_RESCAN_SAMPLE_COUNT (5U)
@@ -68,6 +68,7 @@ static volatile s5_obstacle_direction_t g_s5_clearance_bypass_direction;
  * transition without a positive observation from the stopped side sweep. */
 static uint8_t g_s5_clearance_dense_obstacle_seen;
 static uint8_t g_s5_clearance_side_confirmed;
+static volatile uint8_t g_s5_forward_only_clearance_request;
 static s5_clearance_edge_observation_t g_s5_clearance_edge_observation;
 static volatile uint16_t g_s5_latest_forward_distance_cm_x10;
 static volatile uint8_t g_s5_latest_forward_distance_valid;
@@ -386,7 +387,8 @@ static s5_ultrasonic_status_t scan_position_filtered(
 
 static s5_ultrasonic_status_t scan_obstacle_clearance(
 	s5_obstacle_direction_t bypass_direction,
-	s5_clearance_scan_result_t *result
+	s5_clearance_scan_result_t *result,
+	uint8_t forward_only
 )
 {
 	static const uint16_t right_side_pulses[] = {
@@ -430,9 +432,9 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	uint32_t side_end_ms;
 	uint32_t clearance_end_ms;
 
-	if (result == 0 ||
+	if (result == 0 || (forward_only == 0U &&
 		(bypass_direction != S5_DIRECTION_LEFT &&
-		 bypass_direction != S5_DIRECTION_RIGHT)) {
+		 bypass_direction != S5_DIRECTION_RIGHT))) {
 		return S5_ULTRASONIC_INVALID;
 	}
 	*result = S5_CLEARANCE_RESULT_PRESENT;
@@ -525,6 +527,20 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 				(UINT)s5_elapsed_ms(clearance_start_ms,
 					clearance_end_ms),
 				(UINT)forward_retry_count);
+		}
+		return S5_ULTRASONIC_OK;
+	}
+	if (forward_only != 0U) {
+		*result = S5_CLEARANCE_RESULT_FORWARD_CLEAR;
+		timing_valid = (uint8_t)(
+			timing_valid != 0U &&
+			s5_capture_uptime_ms(&clearance_end_ms));
+		if (timing_valid != 0U && forward_timing_valid != 0U) {
+			tm_printf((UB *)"[S5 TIMING] clearance forward=%u ms "
+				"total=%u ms; result=forward-clear\n",
+				(UINT)s5_elapsed_ms(forward_start_ms, forward_end_ms),
+				(UINT)s5_elapsed_ms(clearance_start_ms,
+					clearance_end_ms));
 		}
 		return S5_ULTRASONIC_OK;
 	}
@@ -797,22 +813,26 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	return S5_ULTRASONIC_OK;
 }
 
-EXPORT ER s5_scan_obstacle_clearance(
+static ER s5_request_clearance_scan(
 	s5_obstacle_direction_t bypass_direction,
-	s5_clearance_scan_result_t *result
+	s5_clearance_scan_result_t *result,
+	uint8_t forward_only
 )
 {
 	UINT response_flags = 0U;
 	ER error;
 
-	if (result == 0 ||
+	if (result == 0 || (forward_only == 0U &&
 		(bypass_direction != S5_DIRECTION_LEFT &&
-		 bypass_direction != S5_DIRECTION_RIGHT)) {
+		 bypass_direction != S5_DIRECTION_RIGHT))) {
 		return E_PAR;
 	}
 	if (s5_stop_events <= 0) return E_OBJ;
 	*result = S5_CLEARANCE_RESULT_PRESENT;
-	g_s5_clearance_bypass_direction = bypass_direction;
+	if (forward_only == 0U) {
+		g_s5_clearance_bypass_direction = bypass_direction;
+	}
+	g_s5_forward_only_clearance_request = forward_only;
 
 	error = tk_set_flg(s5_stop_events, S5_CLEARANCE_SCAN_REQUEST);
 	if (error != E_OK) return error;
@@ -821,7 +841,8 @@ EXPORT ER s5_scan_obstacle_clearance(
 		S5_CLEARANCE_SCAN_CLEAR |
 		S5_CLEARANCE_SCAN_BLOCKED |
 		S5_CLEARANCE_SCAN_FAULT |
-		S5_CLEARANCE_SCAN_UNOBSERVED,
+		S5_CLEARANCE_SCAN_UNOBSERVED |
+		S5_CLEARANCE_SCAN_FORWARD_CLEAR,
 		TWF_ORW | TWF_BITCLR,
 		&response_flags,
 		TMO_FEVR);
@@ -833,8 +854,25 @@ EXPORT ER s5_scan_obstacle_clearance(
 		*result = S5_CLEARANCE_RESULT_CLEAR;
 	} else if ((response_flags & S5_CLEARANCE_SCAN_UNOBSERVED) != 0U) {
 		*result = S5_CLEARANCE_RESULT_UNOBSERVED;
+	} else if ((response_flags &
+		S5_CLEARANCE_SCAN_FORWARD_CLEAR) != 0U) {
+		*result = S5_CLEARANCE_RESULT_FORWARD_CLEAR;
 	}
 	return E_OK;
+}
+
+EXPORT ER s5_scan_obstacle_clearance(
+	s5_obstacle_direction_t bypass_direction,
+	s5_clearance_scan_result_t *result
+)
+{
+	return s5_request_clearance_scan(bypass_direction, result, 0U);
+}
+
+EXPORT ER s5_scan_forward_clearance(s5_clearance_scan_result_t *result)
+{
+	return s5_request_clearance_scan(
+		S5_DIRECTION_NONE, result, 1U);
 }
 
 static void print_profile(
@@ -1560,6 +1598,7 @@ static void subsystem5_task(INT stacd, void *exinf)
 	uint8_t fault_mask;
 	UINT clearance_request;
 	UINT clearance_response;
+	uint8_t forward_only_clearance;
 	s5_clearance_scan_result_t clearance_result;
 	s5_ultrasonic_status_t clearance_status;
 	ER clearance_error;
@@ -1809,10 +1848,14 @@ static void subsystem5_task(INT stacd, void *exinf)
 					while (1) tk_dly_tsk(1000);
 				}
 
+				forward_only_clearance =
+					g_s5_forward_only_clearance_request;
+				g_s5_forward_only_clearance_request = 0U;
 				clearance_result = S5_CLEARANCE_RESULT_PRESENT;
 				clearance_status = scan_obstacle_clearance(
 					g_s5_clearance_bypass_direction,
-					&clearance_result);
+					&clearance_result,
+					forward_only_clearance);
 				clearance_response = S5_CLEARANCE_SCAN_DONE;
 				if (clearance_status != S5_ULTRASONIC_OK) {
 					fault_mask = fault_bit_for_status(
@@ -1843,9 +1886,15 @@ static void subsystem5_task(INT stacd, void *exinf)
 						S5_TELEMETRY_STATUS_SIDE_UNOBSERVED);
 					clearance_response |=
 						S5_CLEARANCE_SCAN_UNOBSERVED;
-                    tm_printf((UB *)"[S5 CLEARANCE] obstacle side "
-                        "not positively observed; forward path clear; "
-                        "bounded verification required\n");
+					tm_printf((UB *)"[S5 CLEARANCE] obstacle side "
+						"not positively observed; forward path clear; "
+						"bounded verification required\n");
+				} else if (clearance_result ==
+					S5_CLEARANCE_RESULT_FORWARD_CLEAR) {
+					clearance_response |=
+						S5_CLEARANCE_SCAN_FORWARD_CLEAR;
+					tm_printf((UB *)"[S5 CLEARANCE] forward path clear "
+						"after vehicle-length verification\n");
 				} else {
 					publish_obstacle_status(
 						S5_TELEMETRY_STATUS_SIDE_PRESENT);

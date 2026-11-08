@@ -24,9 +24,9 @@
 
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
-#define BENCH_APPROACH_SPEED_CMS  (8.0f)
+#define BENCH_APPROACH_SPEED_CMS  (3.0f)
 #define BENCH_APPROACH_CRAWL_SPEED_CMS (2.0f)
-#define BENCH_BYPASS_SPEED_CMS    (5.0f)
+#define BENCH_BYPASS_SPEED_CMS    (3.0f)
 /* Slow before the 20 cm detection threshold so stop latency cannot carry
  * the car deeply into the obstacle's clearance footprint. */
 #define BENCH_APPROACH_BRAKE_DISTANCE_CM_X10 (450U)
@@ -36,11 +36,11 @@
 #define BENCH_UPDATE_DELAY_MS     (10U)
 #define BENCH_TELEMETRY_PERIOD_MS (100U)
 #define BENCH_WIFI_START_GATE_ENABLE (0U)
-#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (10000U)
+#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (17000U)
 #define BENCH_OBSTACLE_TURN_MAX_DEG_X10 (3600U)
 #define BENCH_OBSTACLE_OFFSET_MAX_CM_X10 (400U)
-#define BENCH_TURN_TRACK_LEFT_MM (122U)
-#define BENCH_TURN_TRACK_RIGHT_MM (120U)
+#define BENCH_TURN_TRACK_LEFT_MM (110U)
+#define BENCH_TURN_TRACK_RIGHT_MM (110U)
 #define BENCH_TURN_PI_SCALED (314159U)
 #define BENCH_TURN_PI_SCALE (100000U)
 #define BENCH_TURN_CORRECTION_MIN_DEG_X10 (5U)
@@ -966,7 +966,7 @@ static motion_status_t bench_execute_clearance_stage(
     uint8_t consecutive_clear_scans = 0U;
     uint8_t consecutive_unobserved_scans = 0U;
     uint8_t unobserved_safety_steps = 0U;
-    bool unobserved_verification_done = false;
+    bool vehicle_length_verification_done = false;
     s5_clearance_scan_result_t scan_result;
     s5_clearance_edge_observation_t edge_observation;
     motion_status_t status;
@@ -990,8 +990,12 @@ static motion_status_t bench_execute_clearance_stage(
 
     while (1) {
         scan_result = S5_CLEARANCE_RESULT_PRESENT;
-        scan_error = s5_scan_obstacle_clearance(
-            bypass_direction, &scan_result);
+        if (vehicle_length_verification_done) {
+            scan_error = s5_scan_forward_clearance(&scan_result);
+        } else {
+            scan_error = s5_scan_obstacle_clearance(
+                bypass_direction, &scan_result);
+        }
         if (scan_error != E_OK) {
             ER stop_error = motor_stop_all();
             bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
@@ -1010,72 +1014,37 @@ static motion_status_t bench_execute_clearance_stage(
         if (scan_result == S5_CLEARANCE_RESULT_UNOBSERVED) {
             uint8_t required_unobserved_scans;
 
+            if (vehicle_length_verification_done) {
+                ER stop_error = motor_stop_all();
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                tm_printf((UB *)"[BENCH] unexpected side-scan result after "
+                    "vehicle-length verification; remain stopped "
+                    "(motor stop=%d)\n", (INT)stop_error);
+                return MOTION_FAULTED;
+            }
             consecutive_clear_scans = 0U;
             consecutive_unobserved_scans++;
-            if (!unobserved_verification_done) {
-                required_unobserved_scans =
-                    unobserved_safety_steps == 0U
-                        ? BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS
-                        : BENCH_CLEARANCE_UNOBSERVED_POST_STEP_CONFIRM_SCANS;
-                if (consecutive_unobserved_scans <
-                    required_unobserved_scans) {
-                    tm_printf((UB *)"[BENCH] side unobserved; forward path "
-                        "clear; confirming scan %u/%u without moving\n",
-                        (UINT)consecutive_unobserved_scans,
-                        (UINT)required_unobserved_scans);
-                    continue;
-                }
-                if (unobserved_safety_steps <
-                    BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS) {
-                    bench_publish_obstacle_status(
-                        S5_TELEMETRY_STATUS_VERIFYING);
-                    status = bench_execute_bounded_command(
-                        CMD_FORWARD,
-                        BENCH_CLEARANCE_STEP_CM_X10,
-                        "unobserved-side safety step",
-                        true);
-                    if (status != MOTION_OK) {
-                        bench_publish_obstacle_status(
-                            S5_TELEMETRY_STATUS_STOPPED);
-                        return status;
-                    }
-                    advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
-                        BENCH_CLEARANCE_STEP_CM_X10);
-                    unobserved_safety_steps++;
-                    consecutive_unobserved_scans = 0U;
-                    tm_printf((UB *)"[BENCH] side unobserved; safety step "
-                        "%u/%u complete; rescanning before next advance\n",
-                        (UINT)unobserved_safety_steps,
-                        (UINT)BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS);
-                    continue;
-                }
-                verification_remaining_cm_x10 =
-                    BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10;
-                if ((uint32_t)advanced_cm_x10 +
-                    verification_remaining_cm_x10 >
-                    BENCH_CLEARANCE_MAX_CM_X10) {
-                    verification_remaining_cm_x10 = (uint16_t)(
-                        BENCH_CLEARANCE_MAX_CM_X10 - advanced_cm_x10);
-                }
-                if (verification_remaining_cm_x10 == 0U) {
-                    bench_publish_obstacle_status(
-                        S5_TELEMETRY_STATUS_STOPPED);
-                    tm_printf((UB *)"[BENCH] side remained unobserved at "
-                        "clearance distance limit; car remains stopped\n");
-                    return MOTION_OK;
-                }
-                tm_printf((UB *)"[BENCH] side unobserved on %u scans; "
-                    "forward path clear; advancing %u.%u cm for "
-                    "vehicle-length verification\n",
+            required_unobserved_scans =
+                unobserved_safety_steps == 0U
+                    ? BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS
+                    : BENCH_CLEARANCE_UNOBSERVED_POST_STEP_CONFIRM_SCANS;
+            if (consecutive_unobserved_scans <
+                required_unobserved_scans) {
+                tm_printf((UB *)"[BENCH] side unobserved; forward path "
+                    "clear; confirming scan %u/%u without moving\n",
                     (UINT)consecutive_unobserved_scans,
-                    (UINT)(verification_remaining_cm_x10 / 10U),
-                    (UINT)(verification_remaining_cm_x10 % 10U));
+                    (UINT)required_unobserved_scans);
+                continue;
+            }
+            if (unobserved_safety_steps <
+                BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS) {
                 bench_publish_obstacle_status(
                     S5_TELEMETRY_STATUS_VERIFYING);
                 status = bench_execute_bounded_command(
                     CMD_FORWARD,
-                    verification_remaining_cm_x10,
-                    "unobserved-side vehicle-length verification",
+                    BENCH_CLEARANCE_STEP_CM_X10,
+                    "unobserved-side safety step",
                     true);
                 if (status != MOTION_OK) {
                     bench_publish_obstacle_status(
@@ -1083,18 +1052,52 @@ static motion_status_t bench_execute_clearance_stage(
                     return status;
                 }
                 advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
-                    verification_remaining_cm_x10);
-                unobserved_verification_done = true;
+                    BENCH_CLEARANCE_STEP_CM_X10);
+                unobserved_safety_steps++;
                 consecutive_unobserved_scans = 0U;
-            } else if (consecutive_unobserved_scans >=
-                BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS) {
-                tm_printf((UB *)"[BENCH] side remained unobserved after "
-                    "vehicle-length verification; forward path clear on "
-                    "%u scans; starting return-to-path maneuver\n",
-                    (UINT)consecutive_unobserved_scans);
-                return bench_execute_return_to_path(
-                    bypass_direction, plan);
+                tm_printf((UB *)"[BENCH] side unobserved; safety step "
+                    "%u/%u complete; rescanning before next advance\n",
+                    (UINT)unobserved_safety_steps,
+                    (UINT)BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS);
+                continue;
             }
+            verification_remaining_cm_x10 =
+                BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10;
+            if ((uint32_t)advanced_cm_x10 +
+                verification_remaining_cm_x10 >
+                BENCH_CLEARANCE_MAX_CM_X10) {
+                verification_remaining_cm_x10 = (uint16_t)(
+                    BENCH_CLEARANCE_MAX_CM_X10 - advanced_cm_x10);
+            }
+            if (verification_remaining_cm_x10 == 0U) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                tm_printf((UB *)"[BENCH] side remained unobserved at "
+                    "clearance distance limit; car remains stopped\n");
+                return MOTION_OK;
+            }
+            tm_printf((UB *)"[BENCH] side unobserved on %u scans; "
+                "forward path clear; advancing %u.%u cm for "
+                "vehicle-length verification\n",
+                (UINT)consecutive_unobserved_scans,
+                (UINT)(verification_remaining_cm_x10 / 10U),
+                (UINT)(verification_remaining_cm_x10 % 10U));
+            bench_publish_obstacle_status(
+                S5_TELEMETRY_STATUS_VERIFYING);
+            status = bench_execute_bounded_command(
+                CMD_FORWARD,
+                verification_remaining_cm_x10,
+                "unobserved-side vehicle-length verification",
+                true);
+            if (status != MOTION_OK) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                return status;
+            }
+            advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+                verification_remaining_cm_x10);
+            vehicle_length_verification_done = true;
+            consecutive_unobserved_scans = 0U;
             continue;
         }
         if (scan_result == S5_CLEARANCE_RESULT_CLEAR) {
@@ -1140,6 +1143,7 @@ static motion_status_t bench_execute_clearance_stage(
                 }
                 advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
                     verification_remaining_cm_x10);
+                vehicle_length_verification_done = true;
                 continue;
             }
             consecutive_clear_scans++;
@@ -1152,6 +1156,22 @@ static motion_status_t bench_execute_clearance_stage(
             }
             tm_printf((UB *)"[BENCH] first clear scan; confirming "
                 "without moving\n");
+            continue;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_FORWARD_CLEAR) {
+            consecutive_unobserved_scans = 0U;
+            consecutive_clear_scans++;
+            if (consecutive_clear_scans >=
+                BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS) {
+                tm_printf((UB *)"[BENCH] forward path clear on %u "
+                    "stopped checks after vehicle-length verification; "
+                    "starting return-to-path maneuver\n",
+                    (UINT)consecutive_clear_scans);
+                return bench_execute_return_to_path(
+                    bypass_direction, plan);
+            }
+            tm_printf((UB *)"[BENCH] first forward-only check clear after "
+                "vehicle-length verification; confirming while stopped\n");
             continue;
         }
 
@@ -1623,7 +1643,7 @@ stopped:
                          * through clearance verification and return-to-path. */
                         motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
                         tm_printf((UB *)"[BENCH] bypass sequence speed=%u mm/s "
-                            "(reduced from approach speed)\n",
+                            "(same as approach cruise)\n",
                             (UINT)(BENCH_BYPASS_SPEED_CMS * 10.0f + 0.5f));
                         if (preference_bits == 0U) {
                             tm_printf((UB *)"[BENCH] no clear preference; "
