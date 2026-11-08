@@ -17,6 +17,7 @@
 #define S5_POSITIONING_MAX_LATERAL_CM_X10 (300U)
 #define S5_POSITIONING_MAX_ADVANCE_CM_X10 (400U)
 #define S5_POSITIONING_MAX_NEAR_ANGLE_DEG_X10 (250)
+#define S5_POSITIONING_MAX_TURN_ANGLE_DEG_X10 (650U)
 
 typedef struct
 {
@@ -26,6 +27,7 @@ typedef struct
 
 static const s5_servo_angle_calibration_t s5_servo_angle_calibration[] = {
     /* Endpoint estimates pending physical confirmation with TEST=1. */
+    { 950U, -350},
     {1000U, -300},
     {1050U, -250},
     {1150U, -150},
@@ -37,7 +39,8 @@ static const s5_servo_angle_calibration_t s5_servo_angle_calibration[] = {
     {1750U,  300},
     {1850U,  350},
     {1950U,  350},
-    {2000U,  350}
+    {2000U,  350},
+    {2050U,  350}
 };
 
 typedef struct
@@ -632,6 +635,8 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     int16_t lateral;
     uint32_t nearest_point_distance_sq = UINT32_MAX;
     uint8_t calibrated_near_count = 0U;
+    uint8_t calibrated_near_run = 0U;
+    uint8_t maximum_calibrated_near_run = 0U;
     uint16_t angle_deg_x10;
     int16_t sin_q1000;
     int16_t cos_q1000;
@@ -643,6 +648,7 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
     int32_t signed_cross_track_cm_x10;
     uint16_t forward_cm_x10;
     uint16_t robot_corner_radius_cm_x10;
+    uint8_t nearest_point_index = 0U;
     int8_t obstacle_side_sign;
 
     if (rejection_reason != 0) {
@@ -652,7 +658,11 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         diagnostic->evaluated_angle_deg_x10 = 0U;
         diagnostic->minimum_cross_track_cm_x10 = 0U;
         diagnostic->required_clearance_cm_x10 = 0U;
+        diagnostic->nearest_point_distance_cm_x10 = 0U;
+        diagnostic->sweep_radius_cm_x10 = 0U;
         diagnostic->limiting_sample_index = 0U;
+        diagnostic->nearest_sample_index = 0U;
+        diagnostic->geometry_valid = 0U;
         diagnostic->valid = 0U;
     }
     if (turn_angle_deg_x10 == 0) return S5_PROFILE_INVALID;
@@ -675,6 +685,10 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
          (uint32_t)robot_length_cm_x10 * robot_length_cm_x10 + 3U) / 4U);
     robot_sweep_clearance_cm_x10 =
         robot_corner_radius_cm_x10 + clearance_margin_cm_x10;
+    if (diagnostic != 0) {
+        diagnostic->sweep_radius_cm_x10 =
+            (uint16_t)robot_sweep_clearance_cm_x10;
+    }
     for (index = 0U; index < sample_count; index++) {
         if (valid_counts[index] < S5_MIN_VALID_SCAN_PINGS ||
             near_counts[index] > valid_counts[index]) {
@@ -686,6 +700,7 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         }
         if (!s5_scan_position_is_near(
                 near_counts[index], valid_counts[index])) {
+            calibrated_near_run = 0U;
             continue;
         }
         if (samples[index].valid == 0U ||
@@ -698,6 +713,7 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         }
         if (samples[index].angle_deg_x10 ==
             S5_SCAN_ANGLE_UNCALIBRATED) {
+            calibrated_near_run = 0U;
             uint8_t centre_index = (uint8_t)(sample_count / 2U);
             if ((direction == S5_DIRECTION_RIGHT &&
                  index < centre_index) ||
@@ -726,6 +742,10 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
                 return S5_PROFILE_OK;
             }
             calibrated_near_count++;
+            calibrated_near_run++;
+            if (calibrated_near_run > maximum_calibrated_near_run) {
+                maximum_calibrated_near_run = calibrated_near_run;
+            }
             forward_cm_x10 = (uint16_t)(
                 s5_scan_forward_cm_x10(&samples[index]) +
                 sensor_forward_offset_cm_x10);
@@ -735,10 +755,12 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         }
         if (point_distance_sq < nearest_point_distance_sq) {
             nearest_point_distance_sq = point_distance_sq;
+            nearest_point_index = index;
         }
     }
 
     if (calibrated_near_count < S5_EDGE_CONSECUTIVE_SAMPLES ||
+        maximum_calibrated_near_run < S5_EDGE_CONSECUTIVE_SAMPLES ||
         nearest_point_distance_sq == UINT32_MAX) {
         if (rejection_reason != 0) {
             *rejection_reason =
@@ -746,14 +768,16 @@ s5_profile_status_t s5_profile_turn_angle_for_clearance(
         }
         return S5_PROFILE_OK;
     }
-    if (nearest_point_distance_sq <
-        robot_sweep_clearance_cm_x10 * robot_sweep_clearance_cm_x10) {
-        if (rejection_reason != 0) {
-            *rejection_reason =
-                S5_CLEARANCE_REJECTION_NEAR_POINT_WITHIN_SWEEP_RADIUS;
-        }
-        return S5_PROFILE_OK;
+    if (diagnostic != 0) {
+        diagnostic->nearest_point_distance_cm_x10 =
+            s5_ceil_sqrt_u32(nearest_point_distance_sq);
+        diagnostic->nearest_sample_index = nearest_point_index;
+        diagnostic->geometry_valid = 1U;
     }
+    /* Do not reject solely because the nearest point is inside the current
+     * robot-radius envelope. That point may be cleared by the selected turn.
+     * The angle-by-angle cross-track test below is the authoritative path
+     * clearance check; retain the radius comparison for diagnostics only. */
     obstacle_side_sign = direction == S5_DIRECTION_RIGHT ? 1 : -1;
 
     for (angle_deg_x10 = 10U;
@@ -982,12 +1006,12 @@ s5_profile_status_t s5_profile_plan_positioning(
     longitudinal_cm_x10 = (uint16_t)(
         staging_front_gap_cm_x10 - desired_front_gap_cm_x10);
     turn_angle_deg_x10 = edge_turn_angle_deg_x10;
-    if (turn_angle_deg_x10 > 600U) {
+    if (turn_angle_deg_x10 > S5_POSITIONING_MAX_TURN_ANGLE_DEG_X10) {
         plan->rejection_reason = S5_PLAN_REJECTION_TURN_ANGLE_EXCEEDED;
         return S5_PROFILE_OK;
     }
     i = (uint8_t)((turn_angle_deg_x10 + 49U) / 50U);
-    if (i == 0U || i > 12U) {
+    if (i == 0U || i > 13U) {
         plan->rejection_reason = S5_PLAN_REJECTION_TURN_ANGLE_EXCEEDED;
         return S5_PROFILE_OK;
     }

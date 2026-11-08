@@ -104,7 +104,11 @@ typedef struct
     uint16_t evaluated_angle_deg_x10;
     uint16_t minimum_cross_track_cm_x10;
     uint16_t required_clearance_cm_x10;
+    uint16_t nearest_point_distance_cm_x10;
+    uint16_t sweep_radius_cm_x10;
     uint8_t limiting_sample_index;
+    uint8_t nearest_sample_index;
+    uint8_t geometry_valid;
     uint8_t valid;
 } s5_turn_clearance_diagnostic_t;
 

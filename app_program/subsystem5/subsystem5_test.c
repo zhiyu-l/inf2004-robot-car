@@ -17,11 +17,11 @@
 EXPORT void subsystem5_test(void)
 {
 	static const uint16_t calibration_pulses[] = {
-		1000U, 1050U, 1150U, 1250U, 1350U, 1450U,
-		1550U, 1650U, 1750U, 1850U, 1950U, 2000U
+		950U, 1000U, 1050U, 1150U, 1250U, 1350U, 1450U,
+		1550U, 1650U, 1750U, 1850U, 1950U, 2000U, 2050U
 	};
 	static const int16_t calibration_angles[] = {
-		-300, -250, -150, -100, 0, 0, 0, 150, 300, 350, 350, 350
+		-350, -300, -250, -150, -100, 0, 0, 0, 150, 300, 350, 350, 350, 350
 	};
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
@@ -395,10 +395,10 @@ EXPORT void subsystem5_test(void)
 	servo_angle_mapping_rejects_out_of_range =
 		s5_profile_angle_for_servo_pulse(999U) ==
 			S5_SCAN_ANGLE_UNCALIBRATED &&
-		s5_profile_angle_for_servo_pulse(2001U) ==
+		s5_profile_angle_for_servo_pulse(2051U) ==
 			S5_SCAN_ANGLE_UNCALIBRATED;
 	TEST_CHECK("S5-U26", servo_angle_mapping_rejects_out_of_range,
-		   "pulses beyond the calibrated 1050-1950 us map remain uncalibrated");
+		   "pulses beyond the calibrated 950-2050 us map remain uncalibrated");
 
 	status = s5_profile_prefer_coarse_direction(
 		1993U, 190U, &coarse_direction);

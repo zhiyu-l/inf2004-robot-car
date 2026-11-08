@@ -39,6 +39,30 @@ typedef enum
 	S5_CLEARANCE_RESULT_UNOBSERVED
 } s5_clearance_scan_result_t;
 
+/* Compact value sent through WIFI_TOPIC_OBSTACLE_STATUS. */
+typedef enum
+{
+	S5_TELEMETRY_STATUS_IDLE = 0,
+	S5_TELEMETRY_STATUS_STOPPED = 1,
+	S5_TELEMETRY_STATUS_OFFSET = 2,
+	S5_TELEMETRY_STATUS_SIDE_PRESENT = 3,
+	S5_TELEMETRY_STATUS_SIDE_UNOBSERVED = 4,
+	S5_TELEMETRY_STATUS_VERIFYING = 5,
+	S5_TELEMETRY_STATUS_RETURNING = 6,
+	S5_TELEMETRY_STATUS_CLEARANCE_CLEAR = 7
+} s5_telemetry_status_t;
+
+typedef struct
+{
+	uint8_t side_near_count;
+	uint8_t side_max_near_run;
+	uint8_t side_pulse_count;
+	uint8_t edge_found;
+	uint16_t edge_pulse_us;
+	/* 0=no side evidence, 1=weak/edge evidence, 2=strong evidence. */
+	uint8_t edge_confidence;
+} s5_clearance_edge_observation_t;
+
 ER s5_get_positioning_plan(s5_positioning_plan_t *plan);
 ER s5_get_turn_candidate(
 	s5_obstacle_direction_t *direction,
@@ -48,6 +72,13 @@ ER s5_scan_obstacle_clearance(
 	s5_obstacle_direction_t bypass_direction,
 	s5_clearance_scan_result_t *result
 );
+ER s5_get_clearance_edge_observation(
+	s5_clearance_edge_observation_t *observation
+);
+ER s5_publish_telemetry_status(s5_telemetry_status_t status);
+
+/* Return the most recent valid forward reading for approach-speed control. */
+ER s5_get_latest_forward_distance(uint16_t *distance_cm_x10);
 
 #if APP_TEST
 ER subsystem5_calibrate_servo_bearing(void);
