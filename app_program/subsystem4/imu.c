@@ -134,8 +134,12 @@ EXPORT void imu_task(INT stacd, void *exinf)
         }
 
         tm_printf(
-            (UB*)"[THROTTLE] Y=%d mg Level=%u/15\n",
+            (UB*)"[IMU RAW] OK=%u X=%d Y=%d Z=%d mg Mode=%u Throttle=%u\n",
+            (unsigned int)imu_ok,
+            (int)(a_X * 1000.0f),
             (int)(a_Y * 1000.0f),
+            (int)(a_Z * 1000.0f),
+            (unsigned int)mode,
             (unsigned int)throttle
         );
 

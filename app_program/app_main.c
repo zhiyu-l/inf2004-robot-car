@@ -58,6 +58,9 @@
 #endif
 #define BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS (2U)
 
+
+#define IMU_DIAGNOSTIC_ONLY 1
+
 #if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
 #endif
@@ -1825,6 +1828,32 @@ EXPORT INT usermain(void)
     tm_printf((UB *)"dual-core (SMP) build, usermain on core %d\n", tk_get_prc() - 1);
 #else
     tm_printf((UB *)"single-core build\n");
+#endif
+
+#if TM_REST_CLIENT && IMU_DIAGNOSTIC_ONLY
+
+    tm_printf((UB*)"[IMU DIAG] Starting standalone IMU test\n");
+
+    ID imu_diag_tid = app_start_task(
+        imu_task,
+        19,
+        0,
+        "imu_diag"
+    );
+
+    if (imu_diag_tid < E_OK)
+    {
+        tm_printf(
+            (UB*)"[IMU DIAG] Task startup failed=%d\n",
+            (int)imu_diag_tid
+        );
+    }
+
+    for (;;)
+    {
+        (void)tk_slp_tsk(TMO_FEVR);
+    }
+
 #endif
     er = subsystem1_init();
     CHECK(er, "subsystem1_init");
