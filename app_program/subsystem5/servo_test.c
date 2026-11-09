@@ -11,8 +11,8 @@
 #define S5_SERVO_PWM_SLICE           (7U)
 #define S5_SERVO_PWM_DIV             (640U)
 #define S5_SERVO_PWM_TOP             (62499U)
-#define S5_SERVO_LEFT_US             (1300U)
-#define S5_SERVO_RIGHT_US            (1700U)
+#define S5_SERVO_RIGHT_US            (1300U)
+#define S5_SERVO_LEFT_US             (1700U)
 #define S5_SERVO_CENTRE_US           (1500U)
 #define S5_SERVO_RESET_WAIT_LIMIT    (100U)
 

@@ -11,7 +11,8 @@
 #endif
 
 #define S5_TRIGGER_US       (10U)
-#define S5_TIMEOUT_US       (30000U)
+/* Some no-target HC-SR04P echo pulses can remain high for about 46 ms. */
+#define S5_TIMEOUT_US       (50000U)
 #define S5_MIN_DISTANCE_X10 (20U)
 #define S5_MAX_DISTANCE_X10 (4000U)
 #define S5_MIN_ECHO_US      ((S5_MIN_DISTANCE_X10 * 58U) / 10U)
@@ -24,7 +25,16 @@ static struct
 {
 	uint8_t ready : 1;
 	uint8_t invalid_reported : 1;
+	uint8_t over_range_reported : 1;
 } g_s5_ultrasonic_state;
+
+static void s5_report_timeout(const char *phase, uint8_t echo_high)
+{
+    tm_printf((UB *)"[S5 ULTRA] timeout phase=%s echo=%s limit=%u us\n",
+              (UB *)phase,
+              echo_high != 0U ? (UB *)"HIGH" : (UB *)"LOW",
+              (UINT)S5_TIMEOUT_US);
+}
 
 ER s5_ultrasonic_init(void)
 {
@@ -45,6 +55,7 @@ ER s5_ultrasonic_init(void)
 
     g_s5_ultrasonic_state.ready = 1U;
     g_s5_ultrasonic_state.invalid_reported = 0U;
+    g_s5_ultrasonic_state.over_range_reported = 0U;
     return E_OK;
 }
 
@@ -71,6 +82,7 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
     {
         if ((UW)(in_w(TIMER_TIMERAWL) - wait_start_us) >= S5_TIMEOUT_US)
         {
+            s5_report_timeout("before-trigger-echo-not-low", 1U);
             return S5_ULTRASONIC_TIMEOUT;
         }
     }
@@ -91,6 +103,8 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
         if ((UW)(in_w(TIMER_TIMERAWL) - wait_start_us) >= S5_TIMEOUT_US)
         {
             s5_ultrasonic_pio_stop();
+            s5_report_timeout("pio-no-capture",
+                              gpio_get_val(S5_ULTRASONIC_ECHO_PIN));
             return S5_ULTRASONIC_TIMEOUT;
         }
     }
@@ -105,6 +119,7 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
     {
         if ((UW)(in_w(TIMER_TIMERAWL) - wait_start_us) >= S5_TIMEOUT_US)
         {
+            s5_report_timeout("echo-did-not-rise", 0U);
             return S5_ULTRASONIC_TIMEOUT;
         }
     }
@@ -113,14 +128,17 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
     while (gpio_get_val(S5_ULTRASONIC_ECHO_PIN) != 0U)
     {
         elapsed_us = (UW)(in_w(TIMER_TIMERAWL) - echo_start_us);
-        if (elapsed_us >= S5_TIMEOUT_US) return S5_ULTRASONIC_TIMEOUT;
+        if (elapsed_us >= S5_TIMEOUT_US)
+        {
+            s5_report_timeout("echo-did-not-fall", 1U);
+            return S5_ULTRASONIC_TIMEOUT;
+        }
     }
 
     elapsed_us = (UW)(in_w(TIMER_TIMERAWL) - echo_start_us);
 #endif
     distance_cm_x10 = (uint16_t)((elapsed_us * 10U) / 58U);
-    if (elapsed_us < S5_MIN_ECHO_US ||
-        distance_cm_x10 > S5_MAX_DISTANCE_X10)
+    if (elapsed_us < S5_MIN_ECHO_US)
     {
         if (g_s5_ultrasonic_state.invalid_reported == 0U)
         {
@@ -131,6 +149,22 @@ s5_ultrasonic_status_t s5_ultrasonic_read(s5_ultrasonic_reading_t *reading)
                       (UINT)(distance_cm_x10 % 10U));
         }
         return S5_ULTRASONIC_INVALID;
+    }
+
+    if (distance_cm_x10 > S5_MAX_DISTANCE_X10)
+    {
+        if (g_s5_ultrasonic_state.over_range_reported == 0U)
+        {
+            g_s5_ultrasonic_state.over_range_reported = 1U;
+            tm_printf((UB *)"[S5 ULTRA] over-range echo=%u us range>%u.%u cm; "
+                      "using max-range bound\n",
+                      elapsed_us,
+                      (UINT)(S5_MAX_DISTANCE_X10 / 10U),
+                      (UINT)(S5_MAX_DISTANCE_X10 % 10U));
+        }
+        reading->distance_cm_x10 = S5_MAX_DISTANCE_X10;
+        reading->valid = 1U;
+        return S5_ULTRASONIC_OK;
     }
 
     reading->distance_cm_x10 = distance_cm_x10;

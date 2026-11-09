@@ -2,7 +2,8 @@
  * Buddy 2 motion bench with Buddy 1 telemetry and Buddy 5 stop requests.
  * Build the car with SMP=0, WIFI_ONLY=0, NET=lwip and REST=server.
  * WIFI_ONLY=1 retains Buddy 1's standalone communication image.
- * The selected movement runs once after boot. Lift wheels for first test.
+ * The bench performs its configured forward approach, then may run one
+ * scan-derived offset stage followed by bounded scan-and-advance clearance.
  *
  * Run only in a clear, supervised test area with an easy way to cut power.
  *
@@ -15,19 +16,47 @@
 #include "subsystem2/motion_control.h"
 #include "subsystem1/subsystem1.h"
 #include "subsystem5/subsystem5.h"
+#include "subsystem5/obstacle_scan.h"
+#include "bench_config.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
 #include "subsystem4/imu.h"
 
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
-#define BENCH_BASE_SPEED_CMS      (8.0f)
-#define BENCH_START_DELAY_MS      (5000U)
+#define BENCH_APPROACH_SPEED_CMS  (3.0f)
+#define BENCH_APPROACH_CRAWL_SPEED_CMS (2.0f)
+#define BENCH_BYPASS_SPEED_CMS    (3.0f)
+/* Slow before the 20 cm detection threshold so stop latency cannot carry
+ * the car deeply into the obstacle's clearance footprint. */
+#define BENCH_APPROACH_BRAKE_DISTANCE_CM_X10 (450U)
+#define BENCH_START_DELAY_MS      (3000U)
 #define BENCH_TIMEOUT_MS          (30000U)
 #define BENCH_ENCODER_TIMEOUT_MS  (750U)
 #define BENCH_UPDATE_DELAY_MS     (10U)
 #define BENCH_TELEMETRY_PERIOD_MS (100U)
 #define BENCH_WIFI_START_GATE_ENABLE (0U)
+#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (17000U)
+#define BENCH_OBSTACLE_TURN_MAX_DEG_X10 (3600U)
+#define BENCH_OBSTACLE_OFFSET_MAX_CM_X10 (400U)
+#define BENCH_TURN_TRACK_LEFT_MM (110U)
+#define BENCH_TURN_TRACK_RIGHT_MM (110U)
+#define BENCH_TURN_PI_SCALED (314159U)
+#define BENCH_TURN_PI_SCALE (100000U)
+#define BENCH_TURN_CORRECTION_MIN_DEG_X10 (5U)
+#define BENCH_TURN_CORRECTION_MAX_DEG_X10 (150U)
+#define BENCH_TRIG_Q1000_AT_5DEG_COUNT (19U)
+#define BENCH_CLEARANCE_STEP_CM_X10 (40U)
+/* About one vehicle length plus margin, aligned to the 4 cm step size. */
+#define BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10 (240U)
+#define BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS (2U)
+#define BENCH_CLEARANCE_UNOBSERVED_POST_STEP_CONFIRM_SCANS (1U)
+#define BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS (2U)
+#ifndef BENCH_CLEARANCE_MAX_CM_X10
+/* Bounded cumulative travel after the lateral offset, not an object length. */
+#define BENCH_CLEARANCE_MAX_CM_X10 (1000U)
+#endif
+#define BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS (2U)
 
 #if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
@@ -456,7 +485,13 @@ static void bench_print_result(UINT result)
 {
     switch ((bench_result_t)result) {
     case BENCH_COMPLETED:
-        tm_printf((UB *)"[RESULT] command completed without latched faults\n"); break;
+#if APP_TEST
+        tm_printf((UB *)"[RESULT] servo bearing calibration completed without "
+            "latched faults\n");
+#else
+        tm_printf((UB *)"[RESULT] command completed without latched faults\n");
+#endif
+        break;
     case BENCH_OVERALL_TIMEOUT:
         tm_printf((UB *)"[RESULT] overall timeout; forced stop\n"); break;
     case BENCH_ENCODER_INACTIVE:
@@ -511,6 +546,853 @@ static bool bench_s5_stop_requested(bench_result_t *result)
     return false;
 }
 
+static bool bench_update_approach_speed(bool *crawl_speed_selected)
+{
+    uint16_t forward_distance_cm_x10;
+
+    if (crawl_speed_selected == 0 || *crawl_speed_selected) return false;
+    if (s5_get_latest_forward_distance(&forward_distance_cm_x10) != E_OK)
+        return false;
+    if (forward_distance_cm_x10 > BENCH_APPROACH_BRAKE_DISTANCE_CM_X10)
+        return false;
+
+    motion_set_base_speed(BENCH_APPROACH_CRAWL_SPEED_CMS);
+    *crawl_speed_selected = true;
+    tm_printf((UB *)"[BENCH] approach braking band: forward=%u.%u cm; "
+        "speed reduced to %u mm/s\n",
+        (UINT)(forward_distance_cm_x10 / 10U),
+        (UINT)(forward_distance_cm_x10 % 10U),
+        (UINT)(BENCH_APPROACH_CRAWL_SPEED_CMS * 10.0f + 0.5f));
+    return true;
+}
+
+static motion_status_t bench_execute_bounded_command(
+    motion_command_t command,
+    uint16_t amount_x10,
+    const char *segment_name,
+    bool require_obstacle_request
+)
+{
+    motion_status_t status;
+    motion_feedback_t feedback;
+    int16_t previous_left;
+    int16_t previous_right;
+    int16_t start_left;
+    int16_t start_right;
+    uint32_t elapsed_ms = 0U;
+    uint32_t left_inactive_ms = 0U;
+    uint32_t right_inactive_ms = 0U;
+    const char *command_name;
+    const char *unit_name;
+    uint16_t command_limit_x10;
+    UINT requests;
+    ER stop_error;
+
+    if (command == CMD_LEFT || command == CMD_RIGHT) {
+        command_name = command == CMD_LEFT ? "LEFT" : "RIGHT";
+        unit_name = "deg";
+        command_limit_x10 = BENCH_OBSTACLE_TURN_MAX_DEG_X10;
+    } else if (command == CMD_FORWARD) {
+        command_name = "FORWARD";
+        unit_name = "cm";
+        command_limit_x10 = BENCH_OBSTACLE_OFFSET_MAX_CM_X10;
+    } else {
+        return MOTION_INVALID_PARAM;
+    }
+
+    if (segment_name == 0 || amount_x10 == 0U ||
+        amount_x10 > command_limit_x10) {
+        return MOTION_INVALID_PARAM;
+    }
+
+    if (require_obstacle_request) {
+        if (bench_read_s5_stop_request(&requests) != E_OK ||
+            (requests & S5_STOP_REQUEST_OBSTACLE) == 0U ||
+            (requests & S5_STOP_REQUEST_SENSOR_FAULT) != 0U) {
+            return MOTION_FAULTED;
+        }
+    }
+
+    feedback = motion_get_feedback();
+    status = motion_execute(command, (float)amount_x10 / 10.0f);
+    if (status != MOTION_OK) {
+        stop_error = motor_stop_all();
+        tm_printf((UB *)"[BENCH] %s command rejected: status=%u stop=%d\n",
+            (UB *)segment_name, (UINT)status, (INT)stop_error);
+        return status;
+    }
+
+    /* motion_execute() resets the encoder counts at the command boundary. */
+    start_left = 0;
+    start_right = 0;
+
+    previous_left = feedback.left_ticks;
+    previous_right = feedback.right_ticks;
+    tm_printf((UB *)"[BENCH] %s started: %s %u.%u %s\n",
+        (UB *)segment_name,
+        (UB *)command_name,
+        (UINT)(amount_x10 / 10U),
+        (UINT)(amount_x10 % 10U),
+        (UB *)unit_name);
+
+    while (elapsed_ms < BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS) {
+        motion_update();
+        feedback = motion_get_feedback();
+
+        if ((require_obstacle_request &&
+             (bench_read_s5_stop_request(&requests) != E_OK ||
+              (requests & S5_STOP_REQUEST_SENSOR_FAULT) != 0U)) ||
+            feedback.faults != MOTION_FAULT_NONE ||
+            feedback.state == MOTION_FAULT) {
+            motion_stop();
+            stop_error = motor_stop_all();
+            tm_printf((UB *)"[BENCH] motion aborted: safety or "
+                "motion fault during %s; stop=%d\n",
+                (UB *)segment_name, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+
+        if (!feedback.busy) {
+            stop_error = motor_stop_all();
+            if (stop_error != E_OK) {
+                tm_printf((UB *)"[BENCH] %s completed but motor stop "
+                    "failed: %d\n", (UB *)segment_name, (INT)stop_error);
+                return MOTION_FAULTED;
+            }
+            tm_printf((UB *)"[BENCH] %s complete; motors stopped; "
+                "encoder delta L=%d R=%d\n",
+                (UB *)segment_name,
+                (INT)((int32_t)feedback.left_ticks - start_left),
+                (INT)((int32_t)feedback.right_ticks - start_right));
+            return MOTION_OK;
+        }
+
+        if (feedback.left_ticks != previous_left) {
+            previous_left = feedback.left_ticks;
+            left_inactive_ms = 0U;
+        } else {
+            left_inactive_ms += BENCH_UPDATE_DELAY_MS;
+        }
+        if (feedback.right_ticks != previous_right) {
+            previous_right = feedback.right_ticks;
+            right_inactive_ms = 0U;
+        } else {
+            right_inactive_ms += BENCH_UPDATE_DELAY_MS;
+        }
+        if (left_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS ||
+            right_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS) {
+            motion_stop();
+            stop_error = motor_stop_all();
+            tm_printf((UB *)"[BENCH] %s aborted: encoder inactivity; "
+                "stop=%d\n", (UB *)segment_name, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+        if (tk_dly_tsk(BENCH_UPDATE_DELAY_MS) != E_OK) {
+            motion_stop();
+            stop_error = motor_stop_all();
+            tm_printf((UB *)"[BENCH] %s aborted: delay error; stop=%d\n",
+                (UB *)segment_name, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+        elapsed_ms += BENCH_UPDATE_DELAY_MS;
+    }
+
+    motion_stop();
+    stop_error = motor_stop_all();
+    tm_printf((UB *)"[BENCH] %s timed out; stop=%d\n",
+        (UB *)segment_name, (INT)stop_error);
+    return MOTION_FAULTED;
+}
+
+static motion_status_t bench_execute_clearance_stage(
+    s5_obstacle_direction_t bypass_direction,
+    const s5_positioning_plan_t *plan
+);
+
+static uint16_t bench_adaptive_clearance_step(
+    const s5_clearance_edge_observation_t *observation
+)
+{
+    if (observation == 0) return BENCH_CLEARANCE_STEP_CM_X10;
+
+    /* Near the measured edge, use a half-step so a noisy transition cannot
+     * move the car past the obstacle before the next stopped scan. */
+    if (observation->edge_confidence == 1U ||
+        observation->side_max_near_run <= 2U) {
+        return BENCH_CLEARANCE_STEP_CM_X10 / 2U;
+    }
+    return BENCH_CLEARANCE_STEP_CM_X10;
+}
+
+static void bench_publish_obstacle_status(s5_telemetry_status_t status)
+{
+#if BENCH_WIFI_ENABLE
+    ER er = s5_publish_telemetry_status(status);
+    if (er != E_OK) {
+        tm_printf((UB *)"[BENCH TEL] obstacle status publish failed: %d\n",
+            (INT)er);
+    }
+#else
+    (void)status;
+#endif
+}
+
+static uint16_t bench_measured_turn_angle_deg_x10(
+    const motion_feedback_t *feedback,
+    s5_obstacle_direction_t direction
+)
+{
+    uint32_t track_mm;
+    uint64_t numerator;
+
+    if (feedback == 0U) return 0U;
+
+    track_mm = direction == S5_DIRECTION_LEFT
+        ? BENCH_TURN_TRACK_LEFT_MM
+        : BENCH_TURN_TRACK_RIGHT_MM;
+    numerator = (uint64_t)feedback->distance_mm * 3600U *
+        BENCH_TURN_PI_SCALE;
+    return (uint16_t)((numerator +
+        ((uint64_t)BENCH_TURN_PI_SCALED * track_mm) / 2U) /
+        ((uint64_t)BENCH_TURN_PI_SCALED * track_mm));
+}
+
+static uint16_t bench_sin_q1000_for_angle(uint16_t angle_deg_x10)
+{
+    static const uint16_t sin_q1000[BENCH_TRIG_Q1000_AT_5DEG_COUNT] = {
+        0U, 87U, 174U, 259U, 342U, 423U, 500U,
+        574U, 643U, 707U, 766U, 819U, 866U,
+        906U, 940U, 966U, 985U, 996U, 1000U
+    };
+    uint16_t index = (uint16_t)((angle_deg_x10 + 25U) / 50U);
+
+    if (index >= BENCH_TRIG_Q1000_AT_5DEG_COUNT) {
+        index = BENCH_TRIG_Q1000_AT_5DEG_COUNT - 1U;
+    }
+    return sin_q1000[index];
+}
+
+static uint16_t bench_cos_q1000_for_angle(uint16_t angle_deg_x10)
+{
+    static const uint16_t cos_q1000[BENCH_TRIG_Q1000_AT_5DEG_COUNT] = {
+        1000U, 996U, 985U, 966U, 940U, 906U, 866U,
+        819U, 766U, 707U, 643U, 574U, 500U,
+        423U, 342U, 259U, 174U, 87U, 0U
+    };
+    uint16_t index = (uint16_t)((angle_deg_x10 + 25U) / 50U);
+
+    if (index >= BENCH_TRIG_Q1000_AT_5DEG_COUNT) {
+        index = BENCH_TRIG_Q1000_AT_5DEG_COUNT - 1U;
+    }
+    return cos_q1000[index];
+}
+
+static void bench_adjust_forward_for_measured_turn(
+    const s5_positioning_plan_t *planned,
+    uint16_t measured_turn_angle_deg_x10,
+    s5_positioning_plan_t *adjusted,
+    const char *segment_name
+)
+{
+    uint16_t planned_sin;
+    uint16_t measured_sin;
+    uint16_t planned_cos;
+    uint16_t measured_cos;
+    uint32_t lateral_projection;
+    uint32_t longitudinal_projection;
+    uint32_t lateral_distance;
+    uint32_t longitudinal_distance;
+    uint32_t required_distance;
+
+    if (planned == 0 || adjusted == 0 || segment_name == 0) return;
+    *adjusted = *planned;
+    if (measured_turn_angle_deg_x10 == 0U) return;
+    planned_sin = bench_sin_q1000_for_angle(planned->turn_angle_deg_x10);
+    measured_sin = bench_sin_q1000_for_angle(measured_turn_angle_deg_x10);
+    planned_cos = bench_cos_q1000_for_angle(planned->turn_angle_deg_x10);
+    measured_cos = bench_cos_q1000_for_angle(measured_turn_angle_deg_x10);
+    if (planned_sin == 0U || measured_sin == 0U || measured_cos == 0U) {
+        return;
+    }
+
+    /* Preserve the scan-derived lateral and longitudinal progress already
+     * represented by the original plan. Never shorten the planned motion. */
+    lateral_projection = (uint32_t)planned->advance_distance_cm_x10 *
+        planned_sin;
+    longitudinal_projection = (uint32_t)planned->advance_distance_cm_x10 *
+        planned_cos;
+    lateral_distance = (lateral_projection + measured_sin - 1U) /
+        measured_sin;
+    longitudinal_distance = (longitudinal_projection + measured_cos - 1U) /
+        measured_cos;
+    required_distance = lateral_distance > longitudinal_distance
+        ? lateral_distance : longitudinal_distance;
+    if (required_distance > adjusted->advance_distance_cm_x10) {
+        adjusted->advance_distance_cm_x10 = (uint16_t)required_distance;
+        tm_printf((UB *)"[BENCH] measured turn=%u.%u deg; %s forward "
+            "increased to %u.%u cm\n",
+            (UINT)(measured_turn_angle_deg_x10 / 10U),
+            (UINT)(measured_turn_angle_deg_x10 % 10U),
+            (UB *)segment_name,
+            (UINT)(adjusted->advance_distance_cm_x10 / 10U),
+            (UINT)(adjusted->advance_distance_cm_x10 % 10U));
+    } else {
+        tm_printf((UB *)"[BENCH] measured turn=%u.%u deg; planned %s "
+            "forward retained at %u.%u cm\n",
+            (UINT)(measured_turn_angle_deg_x10 / 10U),
+            (UINT)(measured_turn_angle_deg_x10 % 10U),
+            (UB *)segment_name,
+            (UINT)(adjusted->advance_distance_cm_x10 / 10U),
+            (UINT)(adjusted->advance_distance_cm_x10 % 10U));
+    }
+}
+
+static motion_status_t bench_correct_offset_heading(
+    s5_obstacle_direction_t direction,
+    const motion_feedback_t *initial_turn_feedback,
+    const motion_feedback_t *counterturn_feedback,
+    const char *correction_segment_name
+)
+{
+    uint16_t initial_angle_deg_x10;
+    uint16_t counterturn_angle_deg_x10;
+    uint16_t correction_deg_x10;
+    motion_command_t correction_command;
+
+    initial_angle_deg_x10 = bench_measured_turn_angle_deg_x10(
+        initial_turn_feedback, direction);
+    counterturn_angle_deg_x10 = bench_measured_turn_angle_deg_x10(
+        counterturn_feedback,
+        direction == S5_DIRECTION_LEFT ? S5_DIRECTION_RIGHT :
+            S5_DIRECTION_LEFT);
+
+    tm_printf((UB *)"[BENCH] measured turns: initial=%u.%u deg "
+        "counterturn=%u.%u deg\n",
+        (UINT)(initial_angle_deg_x10 / 10U),
+        (UINT)(initial_angle_deg_x10 % 10U),
+        (UINT)(counterturn_angle_deg_x10 / 10U),
+        (UINT)(counterturn_angle_deg_x10 % 10U));
+
+    if (initial_angle_deg_x10 >= counterturn_angle_deg_x10) {
+        correction_deg_x10 = (uint16_t)(initial_angle_deg_x10 -
+            counterturn_angle_deg_x10);
+        correction_command = direction == S5_DIRECTION_LEFT
+            ? CMD_RIGHT : CMD_LEFT;
+    } else {
+        correction_deg_x10 = (uint16_t)(counterturn_angle_deg_x10 -
+            initial_angle_deg_x10);
+        correction_command = direction == S5_DIRECTION_LEFT
+            ? CMD_LEFT : CMD_RIGHT;
+    }
+
+    if (correction_deg_x10 < BENCH_TURN_CORRECTION_MIN_DEG_X10) {
+        tm_printf((UB *)"[BENCH] encoder turn balance within tolerance; "
+            "no heading correction\n");
+        return MOTION_OK;
+    }
+    if (correction_deg_x10 > BENCH_TURN_CORRECTION_MAX_DEG_X10) {
+        correction_deg_x10 = BENCH_TURN_CORRECTION_MAX_DEG_X10;
+    }
+
+    tm_printf((UB *)"[BENCH] heading correction: %s %u.%u deg\n",
+        correction_command == CMD_LEFT ? (UB *)"LEFT" : (UB *)"RIGHT",
+        (UINT)(correction_deg_x10 / 10U),
+        (UINT)(correction_deg_x10 % 10U));
+    return bench_execute_bounded_command(
+        correction_command,
+        correction_deg_x10,
+        correction_segment_name,
+        true);
+}
+
+static motion_status_t bench_execute_offset_stage(
+    s5_obstacle_direction_t direction,
+    uint16_t turn_angle_deg_x10,
+    const s5_positioning_plan_t *plan
+)
+{
+    motion_status_t status;
+    motion_command_t initial_turn;
+    motion_command_t return_turn;
+    motion_feedback_t initial_turn_feedback;
+    motion_feedback_t counterturn_feedback;
+    s5_positioning_plan_t adjusted_plan;
+    uint16_t measured_initial_turn_deg_x10;
+
+    if (plan == 0 || plan->valid == 0U ||
+        (direction != S5_DIRECTION_LEFT &&
+         direction != S5_DIRECTION_RIGHT) ||
+        plan->direction != direction ||
+        plan->turn_angle_deg_x10 != turn_angle_deg_x10 ||
+        plan->straighten_angle_deg_x10 != turn_angle_deg_x10 ||
+        plan->advance_distance_cm_x10 == 0U ||
+        plan->advance_distance_cm_x10 >
+            BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+        tm_printf((UB *)"[BENCH] offset stage rejected: invalid plan\n");
+        return MOTION_INVALID_PARAM;
+    }
+
+    initial_turn = direction == S5_DIRECTION_LEFT ? CMD_LEFT : CMD_RIGHT;
+    return_turn = direction == S5_DIRECTION_LEFT ? CMD_RIGHT : CMD_LEFT;
+    bench_publish_obstacle_status(S5_TELEMETRY_STATUS_OFFSET);
+    tm_printf((UB *)"[BENCH] offset stage: turn=%u.%u deg forward=%u.%u cm "
+        "then counterturn; stop for inspection; no live scan during moves\n",
+        (UINT)(turn_angle_deg_x10 / 10U),
+        (UINT)(turn_angle_deg_x10 % 10U),
+        (UINT)(plan->advance_distance_cm_x10 / 10U),
+        (UINT)(plan->advance_distance_cm_x10 % 10U));
+
+    status = bench_execute_bounded_command(
+        initial_turn,
+        turn_angle_deg_x10,
+        "offset turn",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+    initial_turn_feedback = motion_get_feedback();
+    measured_initial_turn_deg_x10 = bench_measured_turn_angle_deg_x10(
+        &initial_turn_feedback, direction);
+    bench_adjust_forward_for_measured_turn(
+        plan, measured_initial_turn_deg_x10, &adjusted_plan, "offset");
+
+    status = bench_execute_bounded_command(
+        CMD_FORWARD,
+        adjusted_plan.advance_distance_cm_x10,
+        "offset forward",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+
+    status = bench_execute_bounded_command(
+        return_turn,
+        plan->straighten_angle_deg_x10,
+        "offset counterturn",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+    counterturn_feedback = motion_get_feedback();
+
+    status = bench_correct_offset_heading(
+        direction,
+        &initial_turn_feedback,
+        &counterturn_feedback,
+        "offset heading correction");
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+
+    tm_printf((UB *)"[BENCH] offset stage complete; beginning clearance "
+        "checks; bypass is not complete\n");
+    return bench_execute_clearance_stage(direction, &adjusted_plan);
+}
+
+static motion_status_t bench_execute_return_to_path(
+    s5_obstacle_direction_t bypass_direction,
+    const s5_positioning_plan_t *plan
+)
+{
+    motion_status_t status;
+    s5_obstacle_direction_t return_direction;
+    motion_command_t return_turn;
+    motion_command_t straighten_turn;
+    motion_feedback_t return_turn_feedback;
+    motion_feedback_t straighten_feedback;
+    s5_positioning_plan_t adjusted_plan;
+    uint16_t measured_return_turn_deg_x10;
+
+    if (plan == 0 || plan->valid == 0U ||
+        (bypass_direction != S5_DIRECTION_LEFT &&
+         bypass_direction != S5_DIRECTION_RIGHT) ||
+        plan->direction != bypass_direction ||
+        plan->turn_angle_deg_x10 == 0U ||
+        plan->advance_distance_cm_x10 == 0U) {
+        tm_printf((UB *)"[BENCH] return-to-path rejected: invalid plan\n");
+        return MOTION_INVALID_PARAM;
+    }
+
+    return_direction = bypass_direction == S5_DIRECTION_LEFT
+        ? S5_DIRECTION_RIGHT : S5_DIRECTION_LEFT;
+    return_turn = return_direction == S5_DIRECTION_LEFT
+        ? CMD_LEFT : CMD_RIGHT;
+    straighten_turn = return_direction == S5_DIRECTION_LEFT
+        ? CMD_RIGHT : CMD_LEFT;
+
+    tm_printf((UB *)"[BENCH] return-to-path: turn=%u.%u deg forward=%u.%u cm "
+        "then counterturn; no live scan during moves\n",
+        (UINT)(plan->turn_angle_deg_x10 / 10U),
+        (UINT)(plan->turn_angle_deg_x10 % 10U),
+        (UINT)(plan->advance_distance_cm_x10 / 10U),
+        (UINT)(plan->advance_distance_cm_x10 % 10U));
+    bench_publish_obstacle_status(S5_TELEMETRY_STATUS_RETURNING);
+
+    status = bench_execute_bounded_command(
+        return_turn,
+        plan->turn_angle_deg_x10,
+        "return turn",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+    return_turn_feedback = motion_get_feedback();
+    measured_return_turn_deg_x10 = bench_measured_turn_angle_deg_x10(
+        &return_turn_feedback, return_direction);
+    bench_adjust_forward_for_measured_turn(
+        plan, measured_return_turn_deg_x10, &adjusted_plan, "return");
+    if (adjusted_plan.advance_distance_cm_x10 >
+        BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+        tm_printf((UB *)"[BENCH] measured return turn requires forward "
+            "distance=%u.%u cm above limit; remain stopped\n",
+            (UINT)(adjusted_plan.advance_distance_cm_x10 / 10U),
+            (UINT)(adjusted_plan.advance_distance_cm_x10 % 10U));
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return MOTION_INVALID_PARAM;
+    }
+
+    status = bench_execute_bounded_command(
+        CMD_FORWARD,
+        adjusted_plan.advance_distance_cm_x10,
+        "return forward",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+
+    status = bench_execute_bounded_command(
+        straighten_turn,
+        plan->straighten_angle_deg_x10,
+        "return counterturn",
+        true);
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+    straighten_feedback = motion_get_feedback();
+
+    status = bench_correct_offset_heading(
+        return_direction,
+        &return_turn_feedback,
+        &straighten_feedback,
+        "return heading correction");
+    if (status != MOTION_OK) {
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return status;
+    }
+
+    tm_printf((UB *)"[BENCH] return-to-path complete; motors stopped\n");
+    bench_publish_obstacle_status(S5_TELEMETRY_STATUS_IDLE);
+    return MOTION_OK;
+}
+
+static motion_status_t bench_execute_clearance_stage(
+    s5_obstacle_direction_t bypass_direction,
+    const s5_positioning_plan_t *plan
+)
+{
+    uint16_t advanced_cm_x10 = 0U;
+    uint16_t verification_remaining_cm_x10;
+    uint8_t consecutive_clear_scans = 0U;
+    uint8_t consecutive_unobserved_scans = 0U;
+    uint8_t unobserved_safety_steps = 0U;
+    bool vehicle_length_verification_done = false;
+    s5_clearance_scan_result_t scan_result;
+    s5_clearance_edge_observation_t edge_observation;
+    motion_status_t status;
+    ER scan_error;
+
+    bench_publish_obstacle_status(S5_TELEMETRY_STATUS_VERIFYING);
+    tm_printf((UB *)"[BENCH] clearance stage: stopped scans; present-step="
+        "%u.%u cm; unobserved-confirm initial=%u after-step=%u; "
+        "safety-steps=%u; "
+        "verification=%u.%u cm; "
+        "limit=%u.%u cm\n",
+        (UINT)(BENCH_CLEARANCE_STEP_CM_X10 / 10U),
+        (UINT)(BENCH_CLEARANCE_STEP_CM_X10 % 10U),
+        (UINT)BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS,
+        (UINT)BENCH_CLEARANCE_UNOBSERVED_POST_STEP_CONFIRM_SCANS,
+        (UINT)BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS,
+        (UINT)(BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10 / 10U),
+        (UINT)(BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10 % 10U),
+        (UINT)(BENCH_CLEARANCE_MAX_CM_X10 / 10U),
+        (UINT)(BENCH_CLEARANCE_MAX_CM_X10 % 10U));
+
+    while (1) {
+        scan_result = S5_CLEARANCE_RESULT_PRESENT;
+        if (vehicle_length_verification_done) {
+            scan_error = s5_scan_forward_clearance(&scan_result);
+        } else {
+            scan_error = s5_scan_obstacle_clearance(
+                bypass_direction, &scan_result);
+        }
+        if (scan_error != E_OK) {
+            ER stop_error = motor_stop_all();
+            bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+            tm_printf((UB *)"[BENCH] clearance scan failed: %d; "
+                "remain stopped (motor stop=%d)\n",
+                (INT)scan_error, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+
+        if (scan_result == S5_CLEARANCE_RESULT_FORWARD_BLOCKED) {
+            bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+            tm_printf((UB *)"[BENCH] forward path blocked; "
+                "clearance stage ends with car stopped\n");
+            return MOTION_OK;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_UNOBSERVED) {
+            uint8_t required_unobserved_scans;
+
+            if (vehicle_length_verification_done) {
+                ER stop_error = motor_stop_all();
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                tm_printf((UB *)"[BENCH] unexpected side-scan result after "
+                    "vehicle-length verification; remain stopped "
+                    "(motor stop=%d)\n", (INT)stop_error);
+                return MOTION_FAULTED;
+            }
+            consecutive_clear_scans = 0U;
+            consecutive_unobserved_scans++;
+            required_unobserved_scans =
+                unobserved_safety_steps == 0U
+                    ? BENCH_CLEARANCE_UNOBSERVED_CONFIRM_SCANS
+                    : BENCH_CLEARANCE_UNOBSERVED_POST_STEP_CONFIRM_SCANS;
+            if (consecutive_unobserved_scans <
+                required_unobserved_scans) {
+                tm_printf((UB *)"[BENCH] side unobserved; forward path "
+                    "clear; confirming scan %u/%u without moving\n",
+                    (UINT)consecutive_unobserved_scans,
+                    (UINT)required_unobserved_scans);
+                continue;
+            }
+            if (unobserved_safety_steps <
+                BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_VERIFYING);
+                status = bench_execute_bounded_command(
+                    CMD_FORWARD,
+                    BENCH_CLEARANCE_STEP_CM_X10,
+                    "unobserved-side safety step",
+                    true);
+                if (status != MOTION_OK) {
+                    bench_publish_obstacle_status(
+                        S5_TELEMETRY_STATUS_STOPPED);
+                    return status;
+                }
+                advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+                    BENCH_CLEARANCE_STEP_CM_X10);
+                unobserved_safety_steps++;
+                consecutive_unobserved_scans = 0U;
+                tm_printf((UB *)"[BENCH] side unobserved; safety step "
+                    "%u/%u complete; rescanning before next advance\n",
+                    (UINT)unobserved_safety_steps,
+                    (UINT)BENCH_CLEARANCE_UNOBSERVED_SAFETY_STEPS);
+                continue;
+            }
+            verification_remaining_cm_x10 =
+                BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10;
+            if ((uint32_t)advanced_cm_x10 +
+                verification_remaining_cm_x10 >
+                BENCH_CLEARANCE_MAX_CM_X10) {
+                verification_remaining_cm_x10 = (uint16_t)(
+                    BENCH_CLEARANCE_MAX_CM_X10 - advanced_cm_x10);
+            }
+            if (verification_remaining_cm_x10 == 0U) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                tm_printf((UB *)"[BENCH] side remained unobserved at "
+                    "clearance distance limit; car remains stopped\n");
+                return MOTION_OK;
+            }
+            tm_printf((UB *)"[BENCH] side unobserved on %u scans; "
+                "forward path clear; advancing %u.%u cm for "
+                "vehicle-length verification\n",
+                (UINT)consecutive_unobserved_scans,
+                (UINT)(verification_remaining_cm_x10 / 10U),
+                (UINT)(verification_remaining_cm_x10 % 10U));
+            bench_publish_obstacle_status(
+                S5_TELEMETRY_STATUS_VERIFYING);
+            status = bench_execute_bounded_command(
+                CMD_FORWARD,
+                verification_remaining_cm_x10,
+                "unobserved-side vehicle-length verification",
+                true);
+            if (status != MOTION_OK) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                return status;
+            }
+            advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+                verification_remaining_cm_x10);
+            vehicle_length_verification_done = true;
+            consecutive_unobserved_scans = 0U;
+            continue;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_CLEAR) {
+            if (advanced_cm_x10 < BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10) {
+                /*
+                 * Require two stopped clear scans before committing to the
+                 * vehicle-length verification advance.  This prevents one
+                 * missed side return from skipping the 4 cm observation loop.
+                 */
+                consecutive_clear_scans++;
+                if (consecutive_clear_scans <
+                    BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS) {
+                    tm_printf((UB *)"[BENCH] first clear side scan; "
+                        "confirming without moving\n");
+                    continue;
+                }
+                consecutive_clear_scans = 0U;
+                verification_remaining_cm_x10 =
+                    (uint16_t)(BENCH_CLEARANCE_INITIAL_VERIFY_CM_X10 -
+                    advanced_cm_x10);
+                if ((uint32_t)advanced_cm_x10 +
+                    verification_remaining_cm_x10 >
+                    BENCH_CLEARANCE_MAX_CM_X10) {
+                    verification_remaining_cm_x10 =
+                        (uint16_t)(BENCH_CLEARANCE_MAX_CM_X10 -
+                        advanced_cm_x10);
+                }
+                tm_printf((UB *)"[BENCH] side clear; advancing %u.%u cm "
+                    "for vehicle-length verification\n",
+                    (UINT)(verification_remaining_cm_x10 / 10U),
+                    (UINT)(verification_remaining_cm_x10 % 10U));
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_VERIFYING);
+                status = bench_execute_bounded_command(
+                    CMD_FORWARD,
+                    verification_remaining_cm_x10,
+                    "clearance verification advance",
+                    true);
+                if (status != MOTION_OK) {
+                    bench_publish_obstacle_status(
+                        S5_TELEMETRY_STATUS_STOPPED);
+                    return status;
+                }
+                advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+                    verification_remaining_cm_x10);
+                vehicle_length_verification_done = true;
+                continue;
+            }
+            consecutive_clear_scans++;
+            if (consecutive_clear_scans >=
+                BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS) {
+                tm_printf((UB *)"[BENCH] obstacle clear on two scans; "
+                    "starting return-to-path maneuver\n");
+                return bench_execute_return_to_path(
+                    bypass_direction, plan);
+            }
+            tm_printf((UB *)"[BENCH] first clear scan; confirming "
+                "without moving\n");
+            continue;
+        }
+        if (scan_result == S5_CLEARANCE_RESULT_FORWARD_CLEAR) {
+            consecutive_unobserved_scans = 0U;
+            consecutive_clear_scans++;
+            if (consecutive_clear_scans >=
+                BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS) {
+                tm_printf((UB *)"[BENCH] forward path clear on %u "
+                    "stopped checks after vehicle-length verification; "
+                    "starting return-to-path maneuver\n",
+                    (UINT)consecutive_clear_scans);
+                return bench_execute_return_to_path(
+                    bypass_direction, plan);
+            }
+            tm_printf((UB *)"[BENCH] first forward-only check clear after "
+                "vehicle-length verification; confirming while stopped\n");
+            continue;
+        }
+
+        consecutive_clear_scans = 0U;
+        consecutive_unobserved_scans = 0U;
+        if (advanced_cm_x10 >= BENCH_CLEARANCE_MAX_CM_X10) {
+            bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+            tm_printf((UB *)"[BENCH] clearance distance limit reached; "
+                "obstacle still detected; car remains stopped\n");
+            return MOTION_OK;
+        }
+
+        {
+            uint16_t clearance_step_cm_x10;
+
+            if (s5_get_clearance_edge_observation(&edge_observation) != E_OK) {
+                clearance_step_cm_x10 = BENCH_CLEARANCE_STEP_CM_X10;
+                tm_printf((UB *)"[BENCH] adaptive edge observation unavailable; "
+                    "using %u.%u cm step\n",
+                    (UINT)(clearance_step_cm_x10 / 10U),
+                    (UINT)(clearance_step_cm_x10 % 10U));
+            } else {
+                clearance_step_cm_x10 = bench_adaptive_clearance_step(
+                    &edge_observation);
+                tm_printf((UB *)"[BENCH] adaptive edge tracking: near=%u "
+                    "run=%u edge-found=%u edge-pulse=%u confidence=%u "
+                    "next-step=%u.%u cm\n",
+                    (UINT)edge_observation.side_near_count,
+                    (UINT)edge_observation.side_max_near_run,
+                    (UINT)edge_observation.edge_found,
+                    (UINT)edge_observation.edge_pulse_us,
+                    (UINT)edge_observation.edge_confidence,
+                    (UINT)(clearance_step_cm_x10 / 10U),
+                    (UINT)(clearance_step_cm_x10 % 10U));
+            }
+
+            if ((uint32_t)advanced_cm_x10 + clearance_step_cm_x10 >
+                BENCH_CLEARANCE_MAX_CM_X10) {
+                clearance_step_cm_x10 = (uint16_t)(
+                    BENCH_CLEARANCE_MAX_CM_X10 - advanced_cm_x10);
+            }
+            if (clearance_step_cm_x10 == 0U) {
+                bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+                tm_printf((UB *)"[BENCH] clearance distance limit reached; "
+                    "obstacle still detected; car remains stopped\n");
+                return MOTION_OK;
+            }
+
+            bench_publish_obstacle_status(S5_TELEMETRY_STATUS_VERIFYING);
+            status = bench_execute_bounded_command(
+                CMD_FORWARD,
+                clearance_step_cm_x10,
+                "clearance step",
+                true);
+            if (status != MOTION_OK) {
+                bench_publish_obstacle_status(
+                    S5_TELEMETRY_STATUS_STOPPED);
+                return status;
+            }
+            advanced_cm_x10 = (uint16_t)(advanced_cm_x10 +
+                clearance_step_cm_x10);
+        }
+    }
+}
+
+#if APP_TEST
+static bench_result_t bench_run_servo_bearing_calibration(void)
+{
+    ER error;
+
+    tm_printf((UB *)"[SERVO CAL] running Buddy 5 scan/planner self-tests\n");
+    subsystem5_test();
+
+    error = subsystem5_init();
+    if (error != E_OK) {
+        tm_printf((UB *)"[SERVO CAL] subsystem5_init failed: %d\n",
+            (INT)error);
+        return BENCH_KERNEL_ERROR;
+    }
+
+    error = subsystem5_calibrate_servo_bearing();
+    return error == E_OK ? BENCH_COMPLETED : BENCH_KERNEL_ERROR;
+}
+#endif
+
 /* Only the motion-owning task obtains feedback. WiFi receives a value copy.
  * This API takes a short mutex; it never waits for network transmission.
  * A failed publish is counted, without printing in the control loop.
@@ -518,11 +1400,16 @@ static bool bench_s5_stop_requested(bench_result_t *result)
 static void bench_publish_distance(const motion_feedback_t *feedback,
                                    UH *publish_errors)
 {
+#if BENCH_WIFI_ENABLE
     ER er = wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM,
                                    (INT)feedback->distance_mm);
     if (er != E_OK && *publish_errors != 65535U) {
         (*publish_errors)++;
     }
+#else
+    (void)feedback;
+    (void)publish_errors;
+#endif
 }
 
 EXPORT INT usermain(void)
@@ -535,6 +1422,7 @@ EXPORT INT usermain(void)
     bool wifi_ready = false;
     bool s5_started = false;
     bool s5_obstacle_acknowledged = false;
+    bool obstacle_turn_handled = false;
     UH publish_errors = 0U;
     int16_t previous_left = 0;
     int16_t previous_right = 0;
@@ -545,6 +1433,7 @@ EXPORT INT usermain(void)
     uint32_t telemetry_elapsed_ms = 0U;
     uint32_t start_wait_ms;
     UINT s5_requests;
+    bool approach_crawl_speed_selected = false;
 
     er = motor_init();
     if (er != E_OK) {
@@ -567,8 +1456,14 @@ EXPORT INT usermain(void)
     motion_init();
     motion_ready = true;
     motion_reset_encoders();
-    motion_set_base_speed(BENCH_BASE_SPEED_CMS);
+    motion_set_base_speed(BENCH_APPROACH_SPEED_CMS);
 
+#if APP_TEST
+    result = bench_run_servo_bearing_calibration();
+    goto stopped;
+#endif
+
+#if BENCH_WIFI_ENABLE
     er = subsystem1_init();
     if (er != E_OK) {
         tm_printf((UB *)"[BENCH] subsystem1_init failed: %d\n", (INT)er);
@@ -582,10 +1477,14 @@ EXPORT INT usermain(void)
         goto stopped;
     }
     wifi_ready = true;
+#else
+    tm_printf((UB *)"[WIFI] temporarily disabled for local serial bench; "
+        "set BENCH_WIFI_ENABLE=1 for final integration\n");
+#endif
     feedback = motion_get_feedback();
     bench_publish_distance(&feedback, &publish_errors);
 
-#if BENCH_WIFI_START_GATE_ENABLE
+#if BENCH_WIFI_ENABLE && BENCH_WIFI_START_GATE_ENABLE
     /* START GATE: Buddy 5's scan and the bench drive must not begin until
      * the car and the remote are talking to each other.  Motors are
      * already stopped (motor_stop_all above), so waiting here is safe.
@@ -670,10 +1569,15 @@ EXPORT INT usermain(void)
     tm_printf((UB *)"\n[BENCH] one-shot command=%u value_x10=%u\n"
                     "[BENCH] forward/backward value is cm; turns are degrees\n"
                     "[BENCH] left encoder GP2/GP3; right GP4/GP5\n"
-                    "[BENCH] base-speed setting=%u mm/s\n"
+                    "[BENCH] approach-speed setting=%u mm/s; crawl=%u mm/s; "
+                    "braking band=%u.%u cm\n"
                     "[BENCH] starting in %u ms\n",
               (UINT)BENCH_COMMAND, (UINT)(BENCH_COMMAND_VALUE * 10.0f + 0.5f),
-              (UINT)(BENCH_BASE_SPEED_CMS * 10.0f + 0.5f), (UINT)BENCH_START_DELAY_MS);
+              (UINT)(BENCH_APPROACH_SPEED_CMS * 10.0f + 0.5f),
+              (UINT)(BENCH_APPROACH_CRAWL_SPEED_CMS * 10.0f + 0.5f),
+              (UINT)(BENCH_APPROACH_BRAKE_DISTANCE_CM_X10 / 10U),
+              (UINT)(BENCH_APPROACH_BRAKE_DISTANCE_CM_X10 % 10U),
+              (UINT)BENCH_START_DELAY_MS);
 
     for (start_wait_ms = 0U; start_wait_ms < BENCH_START_DELAY_MS;
          start_wait_ms += BENCH_UPDATE_DELAY_MS) {
@@ -701,6 +1605,7 @@ EXPORT INT usermain(void)
     for (;;) {
         motion_update();
         feedback = motion_get_feedback();
+        (void)bench_update_approach_speed(&approach_crawl_speed_selected);
         if (bench_s5_stop_requested(&result)) break;
         if (feedback.faults != MOTION_FAULT_NONE || feedback.state == MOTION_FAULT) {
             tm_printf((UB *)"[BENCH] motion fault: 0x%x\n", (UINT)feedback.faults);
@@ -727,6 +1632,7 @@ EXPORT INT usermain(void)
         telemetry_elapsed_ms += BENCH_UPDATE_DELAY_MS;
         motion_update();
         feedback = motion_get_feedback();
+        (void)bench_update_approach_speed(&approach_crawl_speed_selected);
         if (bench_s5_stop_requested(&result)) break;
         if (feedback.faults != MOTION_FAULT_NONE || feedback.state == MOTION_FAULT) {
             tm_printf((UB *)"[BENCH] motion fault: 0x%x\n", (UINT)feedback.faults);
@@ -810,6 +1716,95 @@ stopped:
                 tm_printf((UB *)"[BENCH] already stopped; Buddy 5 may measure sides\n");
             } else {
                 tm_printf((UB *)"[BENCH] late stop acknowledgement failed: %d\n", (INT)er);
+            }
+        }
+        if (result == BENCH_OBSTACLE_STOPPED &&
+            s5_obstacle_acknowledged && !obstacle_turn_handled) {
+            T_RFLG direction_flags = {0};
+            UINT direction_bits;
+
+            er = tk_ref_flg(s5_stop_events, &direction_flags);
+            if (er != E_OK) {
+                tm_printf((UB *)"[BENCH] cannot read Buddy 5 direction result: "
+                    "%d; turn prohibited\n", (INT)er);
+                obstacle_turn_handled = true;
+            } else {
+                direction_bits = (UINT)direction_flags.flgptn;
+                if ((direction_bits & S5_STOP_REQUEST_SENSOR_FAULT) != 0U) {
+                    tm_printf((UB *)"[BENCH] sensor fault; turn prohibited\n");
+                    obstacle_turn_handled = true;
+                } else if ((direction_bits &
+                        S5_DIRECTION_RESULT_READY) != 0U) {
+                    s5_positioning_plan_t plan;
+                    s5_obstacle_direction_t turn_direction;
+                    uint16_t turn_angle_deg_x10;
+                    UINT preference_bits;
+                    ER plan_error;
+                    ER positioning_error;
+                    motion_status_t turn_status;
+
+                    obstacle_turn_handled = true;
+                    preference_bits = direction_bits &
+                        (S5_DIRECTION_PREFERRED_LEFT |
+                         S5_DIRECTION_PREFERRED_RIGHT);
+                    plan_error = s5_get_turn_candidate(
+                        &turn_direction, &turn_angle_deg_x10);
+                    positioning_error =
+                        s5_get_positioning_plan(&plan);
+                    if (preference_bits == 0U &&
+                        (direction_bits &
+                         S5_DIRECTION_DEFAULTED_RIGHT) == 0U) {
+                        tm_printf((UB *)"[BENCH] no valid direction result; "
+                            "car remains stopped\n");
+                    } else if (plan_error != E_OK ||
+                        (turn_direction != S5_DIRECTION_LEFT &&
+                         turn_direction != S5_DIRECTION_RIGHT)) {
+                        tm_printf((UB *)"[BENCH] no bounded turn candidate "
+                            "(error=%d); car remains stopped\n",
+                            (INT)plan_error);
+                    } else if (positioning_error != E_OK ||
+                        plan.valid == 0U ||
+                        plan.direction != turn_direction ||
+                        plan.turn_angle_deg_x10 != turn_angle_deg_x10 ||
+                        plan.straighten_angle_deg_x10 !=
+                            turn_angle_deg_x10 ||
+                        plan.advance_distance_cm_x10 == 0U ||
+                        plan.advance_distance_cm_x10 >
+                            BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+                        tm_printf((UB *)"[BENCH] no valid bounded offset plan "
+                            "(error=%d); car remains stopped\n",
+                            (INT)positioning_error);
+                    } else {
+                        /* Keep bypass motion slower from the initial offset
+                         * through clearance verification and return-to-path. */
+                        motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
+                        tm_printf((UB *)"[BENCH] bypass sequence speed=%u mm/s "
+                            "(same as approach cruise)\n",
+                            (UINT)(BENCH_BYPASS_SPEED_CMS * 10.0f + 0.5f));
+                        if (preference_bits == 0U) {
+                            tm_printf((UB *)"[BENCH] no clear preference; "
+                                "using default RIGHT direction\n");
+                        }
+                        turn_status = bench_execute_offset_stage(
+                            turn_direction,
+                            turn_angle_deg_x10,
+                            &plan);
+                        if (turn_status != MOTION_OK) {
+                            tm_printf((UB *)"[BENCH] offset stage stopped "
+                                "with status=%u; no further movement\n",
+                                (UINT)turn_status);
+                        }
+                        motion_set_base_speed(
+                            approach_crawl_speed_selected
+                                ? BENCH_APPROACH_CRAWL_SPEED_CMS
+                                : BENCH_APPROACH_SPEED_CMS);
+                        tm_printf((UB *)"[BENCH] bypass sequence ended; "
+                            "approach speed restored to %u mm/s\n",
+                            (UINT)((approach_crawl_speed_selected
+                                ? BENCH_APPROACH_CRAWL_SPEED_CMS
+                                : BENCH_APPROACH_SPEED_CMS) * 10.0f + 0.5f));
+                    }
+                }
             }
         }
         (void)tk_dly_tsk(BENCH_UPDATE_DELAY_MS);

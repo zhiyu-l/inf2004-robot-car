@@ -6,6 +6,7 @@
 
 /* A return below 20.0 cm at any scanned bearing triggers a stop request. */
 #define S5_DETECT_DISTANCE_X10 (200U)
+#define S5_SCAN_ANGLE_UNCALIBRATED (1023)
 
 typedef enum
 {
@@ -24,13 +25,11 @@ enum
 
 typedef struct
 {
-    /* -600..600 tenths of a degree; signed 11-bit range is sufficient. */
+    /* -600..600 tenths of a degree, or S5_SCAN_ANGLE_UNCALIBRATED. */
     int16_t angle_deg_x10 : 11;
     /* 20..4000 tenths of a cm; requires 12 bits. */
     uint16_t distance_cm_x10 : 12;
     uint16_t valid : 1;
-    uint16_t min_distance_cm_x10;
-    uint16_t max_distance_cm_x10;
 } s5_scan_sample_t;
 
 typedef struct
@@ -69,6 +68,66 @@ typedef struct
     s5_obstacle_direction_t preferred_direction;
 } s5_scan_direction_diagnostic_t;
 
+/*
+ * Returns the measured servo bearing in tenths of a degree for the
+ * increasing-pulse sweep; out-of-range pulses return the uncalibrated marker.
+ */
+int16_t s5_profile_angle_for_servo_pulse(uint16_t pulse_us);
+
+typedef struct
+{
+    uint16_t retreat_distance_cm_x10;
+    uint16_t advance_distance_cm_x10;
+    uint16_t turn_angle_deg_x10;
+    uint16_t straighten_angle_deg_x10;
+    uint16_t lateral_offset_cm_x10;
+    s5_obstacle_direction_t direction;
+    uint8_t valid;
+    uint8_t rejection_reason; /* s5_plan_rejection_reason_t */
+    uint8_t clearance_rejection_reason; /* s5_clearance_rejection_reason_t */
+} s5_positioning_plan_t;
+
+typedef enum
+{
+    S5_CLEARANCE_REJECTION_NONE = 0,
+    S5_CLEARANCE_REJECTION_INVALID_INPUT,
+    S5_CLEARANCE_REJECTION_INCOMPLETE_SCAN,
+    S5_CLEARANCE_REJECTION_INVALID_NEAR_SAMPLE,
+    S5_CLEARANCE_REJECTION_UNCALIBRATED_NEAR_ANGLE,
+    S5_CLEARANCE_REJECTION_TOO_FEW_CALIBRATED_NEAR_SAMPLES,
+    S5_CLEARANCE_REJECTION_NEAR_POINT_WITHIN_SWEEP_RADIUS,
+    S5_CLEARANCE_REJECTION_NO_TURN_CLEARANCE
+} s5_clearance_rejection_reason_t;
+
+typedef struct
+{
+    uint16_t evaluated_angle_deg_x10;
+    uint16_t minimum_cross_track_cm_x10;
+    uint16_t required_clearance_cm_x10;
+    uint16_t nearest_point_distance_cm_x10;
+    uint16_t sweep_radius_cm_x10;
+    uint8_t limiting_sample_index;
+    uint8_t nearest_sample_index;
+    uint8_t geometry_valid;
+    uint8_t valid;
+} s5_turn_clearance_diagnostic_t;
+
+typedef enum
+{
+    S5_PLAN_REJECTION_NONE = 0,
+    S5_PLAN_REJECTION_INVALID_INPUT,
+    S5_PLAN_REJECTION_CLEARANCE,
+    S5_PLAN_REJECTION_INCOMPLETE_SCAN,
+    S5_PLAN_REJECTION_INVALID_SCAN_SAMPLE,
+    S5_PLAN_REJECTION_UNCALIBRATED_NEAR_ANGLE,
+    S5_PLAN_REJECTION_CENTRE_SAMPLE_MISSING,
+    S5_PLAN_REJECTION_TOO_FEW_NEAR_SAMPLES,
+    S5_PLAN_REJECTION_LATERAL_OFFSET_EXCEEDED,
+    S5_PLAN_REJECTION_TARGET_DIRECTION_INVALID,
+    S5_PLAN_REJECTION_TURN_ANGLE_EXCEEDED,
+    S5_PLAN_REJECTION_ADVANCE_DISTANCE_EXCEEDED
+} s5_plan_rejection_reason_t;
+
 s5_profile_status_t s5_profile_from_readings(
     uint16_t left_distance_cm_x10,
     uint16_t centre_distance_cm_x10,
@@ -91,12 +150,77 @@ s5_profile_status_t s5_profile_find_relative_edges(
     s5_scan_edge_diagnostic_t *diagnostic
 );
 
-/* Diagnostic only: compares longest continuous FAR runs on either side. */
+/*
+ * Diagnostic only: compares longest continuous FAR runs on either side.
+ * The scan is low-to-high pulse; on this assembly, low pulse is physical
+ * right and high pulse is physical left.
+ */
 s5_profile_status_t s5_profile_prefer_scan_direction(
     const uint8_t *near_counts,
     const uint8_t *valid_counts,
     uint8_t sample_count,
     s5_scan_direction_diagnostic_t *diagnostic
+);
+
+/*
+ * Coarse fallback for incomplete dense scans. A side is preferred only when
+ * it is FAR (>=35 cm) and leads the opposite side by at least 20 cm.
+ */
+s5_profile_status_t s5_profile_prefer_coarse_direction(
+    uint16_t left_distance_cm_x10,
+    uint16_t right_distance_cm_x10,
+    s5_obstacle_direction_t *preferred_direction
+);
+
+/*
+ * Selects the scan preference when available, otherwise defaults to RIGHT.
+ * used_default is nonzero only when there was no direction preference.
+ */
+s5_profile_status_t s5_profile_select_turn_direction(
+    s5_obstacle_direction_t preferred_direction,
+    s5_obstacle_direction_t *turn_direction,
+    uint8_t *used_default
+);
+
+/*
+ * Finds the smallest turn angle that clears the measured obstacle returns
+ * using the robot footprint and the selected turn direction.  No object-size
+ * assumption is used; the scan returns are treated as the obstacle boundary.
+ * A zero angle means the scan cannot establish clearance within the bound.
+ * When provided, rejection_reason identifies why no angle was returned and
+ * diagnostic reports the limiting sample and clearance at the last angle.
+ */
+s5_profile_status_t s5_profile_turn_angle_for_clearance(
+    const s5_scan_sample_t *samples,
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t sample_count,
+    s5_obstacle_direction_t direction,
+    uint16_t robot_width_cm_x10,
+    uint16_t robot_length_cm_x10,
+    uint16_t clearance_margin_cm_x10,
+    uint16_t sensor_forward_offset_cm_x10,
+    uint16_t max_turn_angle_deg_x10,
+    uint16_t *turn_angle_deg_x10,
+    s5_clearance_rejection_reason_t *rejection_reason,
+    s5_turn_clearance_diagnostic_t *diagnostic
+);
+
+/* Calculates a bounded staging candidate from measured obstacle edges; it does not certify clearance. */
+s5_profile_status_t s5_profile_plan_positioning(
+    const s5_scan_sample_t *samples,
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t sample_count,
+    s5_obstacle_direction_t direction,
+    uint16_t robot_width_cm_x10,
+    uint16_t robot_length_cm_x10,
+    uint16_t clearance_margin_cm_x10,
+    uint16_t sensor_forward_offset_cm_x10,
+    uint16_t max_turn_angle_deg_x10,
+    uint16_t desired_front_gap_cm_x10,
+    uint16_t staging_front_gap_cm_x10,
+    s5_positioning_plan_t *plan
 );
 
 #endif

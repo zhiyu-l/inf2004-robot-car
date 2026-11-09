@@ -37,6 +37,7 @@
  */
 #define TURN_KP_NUMERATOR            (12)
 #define TURN_KP_DENOMINATOR          (1000)
+#define STRAIGHT_CORRECTION_SCALE_UM (10000)
 
 #define PI_SCALED                    (314159U)
 #define PI_SCALE                     (100000U)
@@ -384,10 +385,52 @@ void motion_update(void)
     {
     case MOTION_FORWARD:
     case MOTION_BACKWARD:
-        (void)motion_apply_duties(
-            (INT)g_motion.left_duty,
-            (INT)g_motion.right_duty
-        );
+        /*
+         * Keep both straight-line segments aligned with the chassis
+         * heading.  The fixed duty trims remove the average motor mismatch,
+         * while this encoder correction removes the residual drift that was
+         * previously accumulated during the return-forward segment.
+         */
+        error_um =
+            (int32_t)motion_ticks_to_um(
+                counts.left,
+                LEFT_COUNTS_PER_REV
+            ) -
+            (int32_t)motion_ticks_to_um(
+                counts.right,
+                RIGHT_COUNTS_PER_REV
+            );
+
+        /*
+         * Use one duty-count of correction per 10 mm of wheel-travel
+         * imbalance.  The turn gain is intentionally not reused here:
+         * its integer result was zero for the small drift observed during
+         * the return-forward segment.
+         */
+        correction = (INT)(error_um / STRAIGHT_CORRECTION_SCALE_UM);
+
+        if (g_motion.state == MOTION_FORWARD)
+        {
+            (void)motion_apply_duties(
+                motion_clamp_duty(
+                    (INT)g_motion.left_duty - correction
+                ),
+                motion_clamp_duty(
+                    (INT)g_motion.right_duty + correction
+                )
+            );
+        }
+        else
+        {
+            (void)motion_apply_duties(
+                motion_clamp_duty(
+                    (INT)g_motion.left_duty + correction
+                ),
+                motion_clamp_duty(
+                    (INT)g_motion.right_duty - correction
+                )
+            );
+        }
         break;
 
     case MOTION_TURN_LEFT:
