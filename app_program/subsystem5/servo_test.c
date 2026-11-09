@@ -5,15 +5,16 @@
 #include <tm/tmonitor.h>
 #include <bsp/libbsp.h>
 
+#include "drv_servo.h"
 #include "servo_test.h"
 
 #define S5_SERVO_PIN                 (15U)
 #define S5_SERVO_PWM_SLICE           (7U)
 #define S5_SERVO_PWM_DIV             (640U)
 #define S5_SERVO_PWM_TOP             (62499U)
-#define S5_SERVO_RIGHT_US            (1300U)
-#define S5_SERVO_LEFT_US             (1700U)
-#define S5_SERVO_CENTRE_US           (1500U)
+#define S5_SERVO_RIGHT_US            (S5_SERVO_FORWARD_PULSE_US - 200U)
+#define S5_SERVO_LEFT_US             (S5_SERVO_FORWARD_PULSE_US + 200U)
+#define S5_SERVO_CENTRE_US           (S5_SERVO_FORWARD_PULSE_US)
 #define S5_SERVO_RESET_WAIT_LIMIT    (100U)
 
 #define S5_SERVO_PWM_CSR             (PWM_BASE + PWM_CHx_CSR + (S5_SERVO_PWM_SLICE * 0x14U))
@@ -29,7 +30,7 @@ static void s5_servo_set_pulse(uint16_t pulse_us)
     pwm_set_cc(S5_SERVO_PIN, compare);
 }
 
-static ER s5_servo_init(void)
+static ER s5_servo_test_init(void)
 {
     uint8_t attempt;
     ER error;
@@ -61,7 +62,7 @@ EXPORT void s5_servo_test_task(INT start_code, void *p_context)
     (void)start_code;
     (void)p_context;
 
-    error = s5_servo_init();
+    error = s5_servo_test_init();
     if (error != E_OK) {
         tm_printf((UB *)"Buddy 5 servo init failed: %d\n", error);
         tk_ext_tsk();

@@ -17,11 +17,15 @@
 EXPORT void subsystem5_test(void)
 {
 	static const uint16_t calibration_pulses[] = {
-		950U, 1000U, 1050U, 1150U, 1250U, 1350U, 1450U,
-		1550U, 1650U, 1750U, 1850U, 1950U, 2000U, 2050U
+		900U, 950U, 1000U, 1050U, 1100U, 1150U, 1200U, 1250U,
+		1300U, 1350U, 1400U, 1450U, 1500U, 1550U, 1600U, 1650U,
+		1700U, 1750U, 1800U, 1850U, 1900U, 1950U, 2000U, 2050U,
+		2100U, 2150U, 2200U
 	};
 	static const int16_t calibration_angles[] = {
-		-350, -300, -250, -150, -100, 0, 0, 0, 150, 300, 350, 350, 350, 350
+		-600, -580, -550, -530, -430, -380, -370, -310, -220,
+		-180, -140, -130, -80, -50, 0, 50, 100, 120, 150,
+		200, 250, 290, 330, 380, 420, 460, 500
 	};
 	s5_obstacle_profile_t profile;
 	s5_profile_status_t status;
@@ -51,7 +55,7 @@ EXPORT void subsystem5_test(void)
 	bool turn_angle_can_exceed_50_degrees;
 	bool measured_servo_angle_mapping;
 	bool interpolated_servo_angle_mapping;
-	bool servo_angle_mapping_rejects_out_of_range;
+	bool servo_angle_mapping_bounds_and_endpoints;
 	bool coarse_fallback_finds_open_left;
 	bool coarse_fallback_rejects_ambiguous_ranges;
 	bool no_preference_defaults_right;
@@ -257,7 +261,7 @@ EXPORT void subsystem5_test(void)
 		   direction_diagnostic.right_far_run_length == 5U,
 		   "equal FAR runs separated by multiple NEAR regions produce no hint");
 
-	direction_valid_counts[0] = 2U;
+	direction_valid_counts[0] = 1U;
 	status = s5_profile_prefer_scan_direction(
 		direction_near_counts,
 		direction_valid_counts,
@@ -266,7 +270,21 @@ EXPORT void subsystem5_test(void)
 	TEST_CHECK("S5-U17", status == S5_PROFILE_OK &&
 		   direction_diagnostic.complete == 0U &&
 		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
-		   "incomplete scan data suppresses direction preference");
+		   "a position with fewer than two valid pings keeps the scan incomplete");
+
+	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
+		direction_near_counts[i] = 0U;
+		direction_valid_counts[i] = 2U;
+	}
+	status = s5_profile_prefer_scan_direction(
+		direction_near_counts,
+		direction_valid_counts,
+		S5_TEST_DENSE_SCAN_COUNT,
+		&direction_diagnostic);
+	TEST_CHECK("S5-U31", status == S5_PROFILE_OK &&
+		   direction_diagnostic.complete != 0U &&
+		   direction_diagnostic.preferred_direction == S5_DIRECTION_NONE,
+		   "two valid adaptive coarse pings per position form a complete scan");
 
 	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
 		direction_near_counts[i] = (i >= 3U && i <= 44U) ? 5U : 0U;
@@ -342,6 +360,34 @@ EXPORT void subsystem5_test(void)
 		   "turn is not issued when the bounded angle cannot clear the footprint");
 
 	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
+		direction_near_counts[i] = 0U;
+		direction_valid_counts[i] = 2U;
+	}
+	for (i = 24U; i <= 36U; i++) {
+		direction_near_counts[i] = 2U;
+	}
+	status = s5_profile_turn_angle_for_clearance(
+		positioning_scan,
+		direction_near_counts,
+		direction_valid_counts,
+		S5_TEST_DENSE_SCAN_COUNT,
+		S5_DIRECTION_RIGHT,
+		125U,
+		175U,
+		50U,
+		100U,
+		500U,
+		&turn_angle_candidate,
+		&clearance_rejection,
+		&clearance_diagnostic);
+	TEST_CHECK("S5-U32", status == S5_PROFILE_OK &&
+		   clearance_rejection == S5_CLEARANCE_REJECTION_NONE &&
+		   turn_angle_candidate >= 300U &&
+		   turn_angle_candidate <= 400U &&
+		   clearance_diagnostic.valid != 0U,
+		   "two valid adaptive pings preserve turn-clearance planning");
+
+	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
 		positioning_scan[i].angle_deg_x10 = 0;
 		positioning_scan[i].distance_cm_x10 = 184U;
 		positioning_scan[i].valid = 1U;
@@ -385,20 +431,23 @@ EXPORT void subsystem5_test(void)
 		}
 	}
 	TEST_CHECK("S5-U24", measured_servo_angle_mapping,
-		   "all measured servo bearing calibration points are preserved");
+		   "all 25 visually estimated servo bearing measurements are preserved");
 
 	interpolated_servo_angle_mapping =
-		s5_profile_angle_for_servo_pulse(1600U) == 75;
+		s5_profile_angle_for_servo_pulse(1600U) == 0;
 	TEST_CHECK("S5-U25", interpolated_servo_angle_mapping,
-		   "intermediate servo pulse bearings use linear interpolation");
+		   "measured forward reference maps to zero bearing");
 
-	servo_angle_mapping_rejects_out_of_range =
-		s5_profile_angle_for_servo_pulse(999U) ==
+	servo_angle_mapping_bounds_and_endpoints =
+		s5_profile_angle_for_servo_pulse(899U) ==
 			S5_SCAN_ANGLE_UNCALIBRATED &&
-		s5_profile_angle_for_servo_pulse(2051U) ==
-			S5_SCAN_ANGLE_UNCALIBRATED;
-	TEST_CHECK("S5-U26", servo_angle_mapping_rejects_out_of_range,
-		   "pulses beyond the calibrated 950-2050 us map remain uncalibrated");
+		s5_profile_angle_for_servo_pulse(2201U) ==
+			S5_SCAN_ANGLE_UNCALIBRATED &&
+		s5_profile_angle_for_servo_pulse(900U) == -600 &&
+		s5_profile_angle_for_servo_pulse(2100U) == 420 &&
+		s5_profile_angle_for_servo_pulse(2200U) == 500;
+	TEST_CHECK("S5-U26", servo_angle_mapping_bounds_and_endpoints,
+		   "900-2100 us visual knots and extrapolated 2150-2200 us remain bounded");
 
 	status = s5_profile_prefer_coarse_direction(
 		1993U, 190U, &coarse_direction);
@@ -448,6 +497,7 @@ EXPORT void subsystem5_test(void)
 		direction_near_counts[i] =
 			(i >= 25U && i <= 27U) ? 5U : 0U;
 	}
+	positioning_scan[26].angle_deg_x10 = 5;
 
 	status = s5_profile_plan_positioning(
 		positioning_scan,
@@ -477,7 +527,7 @@ EXPORT void subsystem5_test(void)
 		positioning_plan.advance_distance_cm_x10 > 200U &&
 		positioning_plan.advance_distance_cm_x10 < 230U;
 	TEST_CHECK("S5-U21", bounded_positioning_plan,
-		   "turn angle and staging distance use measured obstacle edges and robot footprint");
+		   "near-zero dense-sweep sample is accepted as forward for scan geometry");
 
 	positioning_scan[4].valid = 0U;
 	status = s5_profile_plan_positioning(

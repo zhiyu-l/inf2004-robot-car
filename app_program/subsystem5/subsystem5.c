@@ -12,7 +12,8 @@
 #define S5_ULTRASONIC_RETRIGGER_GAP_MS (60U)
 #define S5_SIDE_SAMPLE_COUNT  (3U)
 #define S5_SIDE_MIN_VALID_SAMPLES (2U)
-#define S5_SIDE_SETTLE_DELAY_MS (200U)
+#define S5_SIDE_SETTLE_DELAY_MS (150U)
+#define S5_SIDE_ADAPTIVE_AGREEMENT_CM_X10 (20U)
 #define S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT (5U)
 #define S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES (3U)
 #define S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS (200U)
@@ -20,19 +21,26 @@
 #define S5_FORWARD_MIN_VALID_SAMPLES (2U)
 #define S5_FORWARD_SAMPLE_GAP_MS (S5_ULTRASONIC_RETRIGGER_GAP_MS)
 #define S5_FORWARD_SETTLE_DELAY_MS (200U)
+#define S5_APPROACH_SIDE_TRIGGER_DISTANCE_CM_X10 (350U)
+#define S5_APPROACH_SIDE_MIN_NEAR_SAMPLES (2U)
+#define S5_APPROACH_SIDE_PROBE_COUNT (6U)
 #define S5_PROFILE_SWEEP_COUNT (53U)
 #define S5_PROFILE_COARSE_SAMPLE_COUNT (3U)
 #define S5_PROFILE_COARSE_MIN_VALID_SAMPLES (2U)
 #define S5_PROFILE_COARSE_SAMPLE_GAP_MS (S5_ULTRASONIC_RETRIGGER_GAP_MS)
 #define S5_PROFILE_COARSE_SETTLE_DELAY_MS (105U)
-#define S5_RANGE_CLASS_CUTOFF_CM_X10 (350U)
+#define S5_PROFILE_COARSE_ADAPTIVE_AGREEMENT_CM_X10 (20U)
+#define S5_RANGE_CLASS_CUTOFF_CM_X10 \
+	(S5_APPROACH_SIDE_TRIGGER_DISTANCE_CM_X10)
 #define S5_CONSOLE_DRAIN_DELAY_MS (10U)
 #define S5_SERVO_MOVE_STEP_US (25U)
 #define S5_SERVO_MOVE_DELAY_MS (20U)
 #define S5_PROFILE_SETTLE_DELAY_MS (225U)
 #define S5_SCAN_PAUSE_MS       (50U)
-#define S5_SERVO_SCAN_MIN_PULSE_US (950U)
-#define S5_SERVO_SCAN_MAX_PULSE_US (2050U)
+#define S5_SERVO_SCAN_MIN_PULSE_US (900U)
+#define S5_SERVO_SCAN_MAX_PULSE_US (2200U)
+#define S5_SERVO_CALIBRATION_MIN_PULSE_US (900U)
+#define S5_SERVO_CALIBRATION_MAX_PULSE_US (2200U)
 #define S5_SERVO_CALIBRATION_DWELL_MS (3000U)
 #define S5_SERVO_CALIBRATION_COUNTDOWN_MS (5000U)
 #define S5_POSITIONING_ROBOT_WIDTH_CM_X10 (125U)
@@ -50,7 +58,7 @@
 #define S5_FORWARD_SCAN_RETRIES (2U)
 #define S5_SIDE_SCAN_RETRIES (2U)
 #define S5_SIDE_MAX_FAILED_PULSES (2U)
-#define S5_SIDE_MIN_VALID_PULSES (8U)
+#define S5_SIDE_MIN_VALID_PULSES (6U)
 /* Accumulate Buddy 5 fault causes in one five-bit mask for scan reporting. */
 #define S5_FAULT_NO_ECHO       (1U << 0)
 #define S5_FAULT_INVALID_RANGE (1U << 1)
@@ -99,7 +107,7 @@ static struct
 {
     /* 2050 us does not fit in the old 11-bit field (maximum 2047). */
     uint16_t current_pulse_us;
-} g_s5_servo_state = {1500U};
+} g_s5_servo_state = {S5_SERVO_FORWARD_PULSE_US};
 
 EXPORT ER s5_get_positioning_plan(s5_positioning_plan_t *plan)
 {
@@ -251,7 +259,7 @@ static ER s5_latch_stop_request(UINT request)
 	return tk_set_flg(s5_stop_events, request);
 }
 
-static ER s5_request_obstacle_stop_and_wait(void)
+static ER s5_request_obstacle_stop_and_wait(const char *detection_source)
 {
 	UINT acknowledged = 0U;
 	ER error;
@@ -259,8 +267,9 @@ static ER s5_request_obstacle_stop_and_wait(void)
 	error = s5_latch_stop_request(S5_STOP_REQUEST_OBSTACLE);
 	if (error != E_OK) return error;
 
-	tm_printf((UB *)"[S5] close-range obstacle; stop request latched; "
-		  "waiting for motor stop\n");
+	tm_printf((UB *)"[S5] %s obstacle; stop request latched; "
+		"waiting for motor stop\n",
+		(UB *)detection_source);
 	error = tk_wai_flg(s5_stop_events,
 			   S5_STOP_ACKNOWLEDGED,
 			   TWF_ORW | TWF_BITCLR,
@@ -274,8 +283,8 @@ static ER s5_servo_move_smooth(uint16_t target_pulse_us)
 	uint16_t next_pulse_us;
 	ER error;
 
-	if (target_pulse_us < S5_SERVO_SCAN_MIN_PULSE_US ||
-		target_pulse_us > S5_SERVO_SCAN_MAX_PULSE_US) {
+	if (target_pulse_us < S5_SERVO_CALIBRATION_MIN_PULSE_US ||
+		target_pulse_us > S5_SERVO_CALIBRATION_MAX_PULSE_US) {
 		return E_PAR;
 	}
 
@@ -310,8 +319,10 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	uint8_t min_valid_samples,
 	uint16_t sample_gap_ms,
 	uint16_t settle_delay_ms,
+	uint16_t adaptive_agreement_cm_x10,
 	uint8_t *valid_sample_count,
-	uint8_t *near_sample_count
+	uint8_t *near_sample_count,
+	uint8_t *sample_saved
 )
 {
 	s5_sample_value_t samples[S5_SAMPLE_COUNT];
@@ -330,10 +341,13 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	reading->valid = 0U;
 	if (valid_sample_count != 0) *valid_sample_count = 0U;
 	if (near_sample_count != 0) *near_sample_count = 0U;
+	if (sample_saved != 0) *sample_saved = 0U;
 	if (required_samples == 0U ||
 		required_samples > S5_SAMPLE_COUNT ||
 		min_valid_samples == 0U ||
-		min_valid_samples > required_samples) {
+		min_valid_samples > required_samples ||
+		(adaptive_agreement_cm_x10 != 0U &&
+		 required_samples < 3U)) {
 		return S5_ULTRASONIC_INVALID;
 	}
 	servo_error = s5_servo_move_smooth(pulse_us);
@@ -353,6 +367,27 @@ static s5_ultrasonic_status_t scan_position_filtered(
 				near_count++;
 			}
 			sample_count++;
+		}
+		if (adaptive_agreement_cm_x10 != 0U && i == 1U &&
+			sample_count == 2U) {
+			uint16_t first = samples[0].distance_cm_x10;
+			uint16_t second = samples[1].distance_cm_x10;
+			uint16_t difference = first > second
+				? (uint16_t)(first - second)
+				: (uint16_t)(second - first);
+			uint8_t same_stop_class = (uint8_t)(
+				(first < S5_DETECT_DISTANCE_X10) ==
+				(second < S5_DETECT_DISTANCE_X10));
+			uint8_t same_profile_class = (uint8_t)(
+				(first < S5_RANGE_CLASS_CUTOFF_CM_X10) ==
+				(second < S5_RANGE_CLASS_CUTOFF_CM_X10));
+
+			if (same_stop_class != 0U &&
+				same_profile_class != 0U &&
+				difference <= adaptive_agreement_cm_x10) {
+				if (sample_saved != 0) *sample_saved = 1U;
+				break;
+			}
 		}
 		if ((uint8_t)(i + 1U) < required_samples) {
 			tk_dly_tsk(sample_gap_ms);
@@ -392,12 +427,12 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 )
 {
 	static const uint16_t right_side_pulses[] = {
-		950U, 1000U, 1050U, 1100U, 1150U, 1200U, 1250U, 1300U, 1350U,
-		1400U, 1450U, 1500U
+		900U, 950U, 1050U, 1200U, 1300U, 1400U, 1500U,
+		S5_SERVO_FORWARD_PULSE_US
 	};
 	static const uint16_t left_side_pulses[] = {
-		1500U, 1550U, 1600U, 1650U, 1700U, 1750U, 1800U,
-		1850U, 1900U, 1950U, 2000U, 2050U
+		2200U, 2150U, 2100U, 2050U, 2000U, 1950U, 1900U,
+		1800U, 1700U, S5_SERVO_FORWARD_PULSE_US
 	};
 	const uint16_t *side_pulses;
 	s5_ultrasonic_reading_t reading;
@@ -413,9 +448,17 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	uint8_t side_failed_count;
 	uint8_t side_valid_count;
 	uint8_t previous_near;
+	uint8_t side_endpoint_near;
+	uint8_t side_inner_near;
+	uint8_t endpoint_confirmed;
 	uint8_t edge_found;
 	uint16_t edge_pulse_us;
 	uint16_t edge_near_pulse_us;
+	uint8_t endpoint_edge_sample_valid;
+	uint16_t endpoint_edge_sample_distance_cm_x10;
+	uint8_t side_endpoint_index;
+	uint8_t side_inner_index;
+	uint8_t confirm_index;
 	uint8_t edge_confirmed;
 	uint8_t timeout_retry;
 	uint8_t timing_valid;
@@ -425,6 +468,8 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	uint8_t side_retry_count;
 	uint8_t forward_valid_samples;
 	uint8_t forward_near_samples;
+	uint8_t side_saved_samples;
+	uint8_t side_samples_saved;
 	uint32_t clearance_start_ms;
 	uint32_t forward_start_ms;
 	uint32_t forward_end_ms;
@@ -447,6 +492,7 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	g_s5_clearance_edge_observation.side_near_count = 0U;
 	g_s5_clearance_edge_observation.side_max_near_run = 0U;
 	g_s5_clearance_edge_observation.side_pulse_count = 0U;
+	g_s5_clearance_edge_observation.obstacle_detected = 0U;
 	g_s5_clearance_edge_observation.edge_found = 0U;
 	g_s5_clearance_edge_observation.edge_pulse_us = 0U;
 	g_s5_clearance_edge_observation.edge_confidence = 0U;
@@ -456,14 +502,16 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		timeout_retry <= S5_FORWARD_SCAN_RETRIES;
 		timeout_retry++) {
 		status = scan_position_filtered(
-			1500U,
+			S5_SERVO_FORWARD_PULSE_US,
 			&reading,
 			S5_FORWARD_SAMPLE_COUNT,
 			S5_FORWARD_MIN_VALID_SAMPLES,
 			S5_FORWARD_SAMPLE_GAP_MS,
 			S5_FORWARD_SETTLE_DELAY_MS,
+			0U,
 			&forward_valid_samples,
-			&forward_near_samples);
+			&forward_near_samples,
+			0);
 		if (status == S5_ULTRASONIC_OK) break;
 		if ((status != S5_ULTRASONIC_TIMEOUT &&
 			status != S5_ULTRASONIC_INVALID) ||
@@ -471,8 +519,9 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 			break;
 		}
 		forward_retry_count++;
-		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=1500 status=%s; "
+		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=%u status=%s; "
 			"retry=%u/%u\n",
+			(UINT)S5_SERVO_FORWARD_PULSE_US,
 			(UB *)status_name(status),
 			(UINT)(timeout_retry + 1U),
 			(UINT)S5_FORWARD_SCAN_RETRIES);
@@ -485,8 +534,9 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		timing_valid = (uint8_t)(
 			timing_valid != 0U &&
 			s5_capture_uptime_ms(&clearance_end_ms));
-		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=1500 failed: status=%s "
+		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=%u failed: status=%s "
 			"valid=%u/%u attempts=%u retries=%u\n",
+			(UINT)S5_SERVO_FORWARD_PULSE_US,
 			(UB *)status_name(status),
 			(UINT)forward_valid_samples,
 			(UINT)S5_FORWARD_SAMPLE_COUNT,
@@ -506,7 +556,8 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		forward_timing_valid != 0U &&
 		s5_capture_uptime_ms(&forward_end_ms));
 	nearest_distance_cm_x10 = reading.distance_cm_x10;
-	tm_printf((UB *)"[S5 CLEAR SCAN] pulse=1500 distance=");
+	tm_printf((UB *)"[S5 CLEAR SCAN] pulse=%u distance=",
+		(UINT)S5_SERVO_FORWARD_PULSE_US);
 	print_distance(reading.distance_cm_x10);
 	tm_printf((UB *)" cm path=forward\n");
 	if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
@@ -553,30 +604,43 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		side_pulses = right_side_pulses;
 		pulse_count = (uint8_t)(sizeof(right_side_pulses) /
 			sizeof(right_side_pulses[0]));
+		side_endpoint_index = 0U;
+		side_inner_index = 1U;
 	} else {
 		side_pulses = left_side_pulses;
 		pulse_count = (uint8_t)(sizeof(left_side_pulses) /
 			sizeof(left_side_pulses[0]));
+		side_endpoint_index = 0U;
+		side_inner_index = 1U;
 	}
 	side_near_run = 0U;
 	side_failed_count = 0U;
 	side_valid_count = 0U;
+	side_samples_saved = 0U;
 	previous_near = 0U;
+	side_endpoint_near = 0U;
+	side_inner_near = 0U;
+	endpoint_confirmed = 0U;
 	edge_found = 0U;
 	edge_pulse_us = 0U;
 	edge_near_pulse_us = 0U;
+	endpoint_edge_sample_valid = 0U;
+	endpoint_edge_sample_distance_cm_x10 = 0U;
 	edge_confirmed = 0U;
 	side_timing_valid = s5_capture_uptime_ms(&side_start_ms);
-	tm_printf((UB *)"[S5 CLEAR SCAN] obstacle-side sweep: %s "
+	tm_printf((UB *)"[S5 CLEAR SCAN] obstacle-side sweep endpoint-first: %s "
 		"pulse=%u..%u us positions=%u samples=%u (min-valid=%u, "
-		"near-threshold<",
+		"adaptive if first two agree within ",
 		bypass_direction == S5_DIRECTION_LEFT
 			? (UB *)"RIGHT" : (UB *)"LEFT",
 		(UINT)side_pulses[0],
 		(UINT)side_pulses[pulse_count - 1U],
 		(UINT)pulse_count,
 		(UINT)S5_SIDE_SAMPLE_COUNT,
-		(UINT)S5_SIDE_MIN_VALID_SAMPLES);
+		(UINT)S5_SIDE_MIN_VALID_SAMPLES,
+		(UINT)S5_SIDE_ADAPTIVE_AGREEMENT_CM_X10);
+	print_distance(S5_SIDE_ADAPTIVE_AGREEMENT_CM_X10);
+	tm_printf((UB *)" cm near-threshold<");
 	print_distance(S5_DETECT_DISTANCE_X10);
 	tm_printf((UB *)" cm; forward center measured separately)\n");
 	for (i = 0U; i < pulse_count; i++) {
@@ -591,8 +655,10 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 				S5_SIDE_MIN_VALID_SAMPLES,
 				S5_SAMPLE_GAP_MS,
 				S5_SIDE_SETTLE_DELAY_MS,
+				S5_SIDE_ADAPTIVE_AGREEMENT_CM_X10,
 				0,
-				0);
+				0,
+				&side_saved_samples);
 			if (status == S5_ULTRASONIC_OK) break;
 			if ((status != S5_ULTRASONIC_TIMEOUT &&
 				status != S5_ULTRASONIC_INVALID) ||
@@ -647,6 +713,7 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 			continue;
 		}
 		side_valid_count++;
+		if (side_saved_samples != 0U) side_samples_saved++;
 		tm_printf((UB *)"[S5 CLEAR SCAN] pulse=%u distance=",
 			(UINT)side_pulses[i]);
 		print_distance(reading.distance_cm_x10);
@@ -658,6 +725,8 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 			side_near_count++;
 			side_near_run++;
 			previous_near = 1U;
+			if (i == side_endpoint_index) side_endpoint_near = 1U;
+			if (i == side_inner_index) side_inner_near = 1U;
 			edge_near_pulse_us = side_pulses[i];
 			if (side_near_run > side_max_near_run) {
 				side_max_near_run = side_near_run;
@@ -697,17 +766,88 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		}
 		return S5_ULTRASONIC_INVALID;
 	}
+	if (side_endpoint_near != 0U &&
+		side_max_near_run < S5_CLEARANCE_MIN_SIDE_NEAR_RUN) {
+		uint8_t confirm_near_count = 0U;
+		uint16_t confirm_pulse_us;
+
+		for (confirm_index = 0U; confirm_index < 2U; confirm_index++) {
+			uint8_t pulse_index = confirm_index == 0U
+				? side_endpoint_index : side_inner_index;
+
+			confirm_pulse_us = side_pulses[pulse_index];
+			status = scan_position_filtered(
+				confirm_pulse_us,
+				&reading,
+				S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
+				S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
+				S5_SAMPLE_GAP_MS,
+				S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
+				0U,
+				0,
+				0,
+				0);
+			if (status != S5_ULTRASONIC_OK) {
+				tm_printf((UB *)"[S5 CLEAR SCAN] endpoint "
+					"confirmation failed at pulse=%u status=%s\n",
+					(UINT)confirm_pulse_us,
+					(UB *)status_name(status));
+				return status;
+			}
+			if (reading.distance_cm_x10 < nearest_distance_cm_x10) {
+				nearest_distance_cm_x10 =
+					reading.distance_cm_x10;
+			}
+			if (confirm_pulse_us == edge_near_pulse_us) {
+				endpoint_edge_sample_distance_cm_x10 =
+					reading.distance_cm_x10;
+				endpoint_edge_sample_valid = 1U;
+			}
+			if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
+				confirm_near_count++;
+			}
+			tm_printf((UB *)"[S5 CLEAR SCAN] endpoint confirmation "
+				"pulse=%u distance=",
+				(UINT)confirm_pulse_us);
+			print_distance(reading.distance_cm_x10);
+			tm_printf((UB *)" cm\n");
+		}
+		if (confirm_near_count == 2U) {
+			endpoint_confirmed = 1U;
+			if (side_inner_near == 0U) side_near_count++;
+			side_max_near_run =
+				S5_CLEARANCE_MIN_SIDE_NEAR_RUN;
+			tm_printf((UB *)"[S5 CLEAR SCAN] obstacle confirmed at "
+				"endpoint and adjacent inward position\n");
+		} else {
+			tm_printf((UB *)"[S5 CLEAR SCAN] endpoint confirmation "
+				"rejected: near=%u/2\n",
+				(UINT)confirm_near_count);
+		}
+	}
 	/* Confirm the last near return before trusting a detected side edge. */
 	if (edge_found != 0U && edge_near_pulse_us != 0U) {
-		status = scan_position_filtered(
-			edge_near_pulse_us,
-			&reading,
-			S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
-			S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
-			S5_SAMPLE_GAP_MS,
-			S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
-			0,
-			0);
+		uint8_t reused_endpoint_sample = 0U;
+
+		if (endpoint_edge_sample_valid != 0U) {
+			reading.distance_cm_x10 =
+				endpoint_edge_sample_distance_cm_x10;
+			reading.valid = 1U;
+			status = S5_ULTRASONIC_OK;
+			reused_endpoint_sample = 1U;
+		} else {
+			status = scan_position_filtered(
+				edge_near_pulse_us,
+				&reading,
+				S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
+				S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
+				S5_SAMPLE_GAP_MS,
+				S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
+				0U,
+				0,
+				0,
+				0);
+		}
 		if (status != S5_ULTRASONIC_OK) {
 			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation failed "
 				"at pulse=%u status=%s\n",
@@ -733,14 +873,18 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		}
 		if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
 			edge_confirmed = 1U;
-			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation pulse=%u "
-				"distance=",
+			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation%s "
+				"pulse=%u distance=",
+				reused_endpoint_sample != 0U
+					? (UB *)" reused endpoint sample" : (UB *)"",
 				(UINT)edge_near_pulse_us);
 			print_distance(reading.distance_cm_x10);
 			tm_printf((UB *)" cm\n");
 		} else {
-			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation rejected "
-				"at pulse=%u distance=",
+			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation%s "
+				"rejected at pulse=%u distance=",
+				reused_endpoint_sample != 0U
+					? (UB *)" reused endpoint sample" : (UB *)"",
 				(UINT)edge_near_pulse_us);
 			print_distance(reading.distance_cm_x10);
 			tm_printf((UB *)" cm\n");
@@ -749,11 +893,14 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	g_s5_clearance_edge_observation.side_near_count = side_near_count;
 	g_s5_clearance_edge_observation.side_max_near_run = side_max_near_run;
 	g_s5_clearance_edge_observation.side_pulse_count = pulse_count;
+	g_s5_clearance_edge_observation.obstacle_detected =
+		(uint8_t)(side_max_near_run >=
+			S5_CLEARANCE_MIN_SIDE_NEAR_RUN);
 	g_s5_clearance_edge_observation.edge_found = edge_found;
 	g_s5_clearance_edge_observation.edge_pulse_us = edge_pulse_us;
 	if (side_near_count == 0U) {
 		g_s5_clearance_edge_observation.edge_confidence = 0U;
-	} else if (edge_confirmed != 0U) {
+	} else if (edge_confirmed != 0U || endpoint_confirmed != 0U) {
 		g_s5_clearance_edge_observation.edge_confidence = 2U;
 	} else if (edge_found != 0U ||
 		 side_max_near_run <= S5_CLEARANCE_MIN_SIDE_NEAR_RUN) {
@@ -761,24 +908,25 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	} else {
 		g_s5_clearance_edge_observation.edge_confidence = 2U;
 	}
-	side_obstacle_detected = side_max_near_run >=
-		S5_CLEARANCE_MIN_SIDE_NEAR_RUN;
+	side_obstacle_detected =
+		g_s5_clearance_edge_observation.obstacle_detected;
 	tm_printf((UB *)"[S5 CLEAR SCAN] side near-points=%u/%u "
-		"max-run=%u/%u edge-found=%u edge-pulse=%u us confidence=%u "
-		"threshold<",
+		"max-run=%u/%u edge-found=%u edge-pulse=%u us "
+		"evidence-confidence=%u obstacle=%s threshold<",
 		(UINT)side_near_count,
 		(UINT)pulse_count,
 		(UINT)side_max_near_run,
 		(UINT)pulse_count,
 		(UINT)edge_found,
 		(UINT)edge_pulse_us,
-		(UINT)g_s5_clearance_edge_observation.edge_confidence);
+		(UINT)g_s5_clearance_edge_observation.edge_confidence,
+		side_obstacle_detected != 0U
+			? (UB *)"PRESENT" : (UB *)"CLEAR");
 	print_distance(S5_DETECT_DISTANCE_X10);
-	tm_printf((UB *)" cm classified=%s (requires %u adjacent)\n",
-		side_obstacle_detected != 0U ? (UB *)"PRESENT" : (UB *)"CLEAR",
+	tm_printf((UB *)" cm (requires %u adjacent)\n",
 		(UINT)S5_CLEARANCE_MIN_SIDE_NEAR_RUN);
 
-	servo_error = s5_servo_move_smooth(1500U);
+	servo_error = s5_servo_move_smooth(S5_SERVO_FORWARD_PULSE_US);
 	if (servo_error != E_OK) return S5_ULTRASONIC_SERVO_ERROR;
 	side_timing_valid = (uint8_t)(
 		side_timing_valid != 0U &&
@@ -801,12 +949,14 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	if (timing_valid != 0U && forward_timing_valid != 0U &&
 		side_timing_valid != 0U) {
 		tm_printf((UB *)"[S5 TIMING] clearance forward=%u ms side=%u ms "
-			"total=%u ms; side-points=%u valid=%u retries=%u failed=%u\n",
+			"total=%u ms; side-points=%u valid=%u adaptive=%u "
+			"retries=%u failed=%u\n",
 			(UINT)s5_elapsed_ms(forward_start_ms, forward_end_ms),
 			(UINT)s5_elapsed_ms(side_start_ms, side_end_ms),
 			(UINT)s5_elapsed_ms(clearance_start_ms, clearance_end_ms),
 			(UINT)pulse_count,
 			(UINT)side_valid_count,
+			(UINT)side_samples_saved,
 			(UINT)side_retry_count,
 			(UINT)side_failed_count);
 	}
@@ -901,13 +1051,14 @@ static void print_profile(
 		action = "BYPASS_RIGHT";
 	}
 
-	tm_printf((UB *)"[S5 %u] pre-stop forward p1500 (held at same pulse)=",
-		scan_number);
+	tm_printf((UB *)"[S5 %u] pre-stop forward p%u (held at same pulse)=",
+		scan_number, (UINT)S5_SERVO_FORWARD_PULSE_US);
 	print_distance(centre->distance_cm_x10);
-	tm_printf((UB *)" cm; post-stop coarse p1300=");
+	tm_printf((UB *)" cm; post-stop coarse p%u=",
+		(UINT)(S5_SERVO_FORWARD_PULSE_US - 200U));
 	print_distance(right->distance_cm_x10);
-	tm_printf((UB *)" (physical right; approach from higher pulse) "
-		"p1700=");
+	tm_printf((UB *)" (physical right; approach from higher pulse) p%u=",
+		(UINT)(S5_SERVO_FORWARD_PULSE_US + 200U));
 	print_distance(left->distance_cm_x10);
 	tm_printf((UB *)" (physical left; approach from lower pulse) cm; "
 		"obstacle=%s; bypass_safe=%s; action=%s",
@@ -929,6 +1080,7 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 	uint8_t scheduled_refinements = 0U;
 	uint8_t coarse_timing_valid;
 	uint8_t refinement_timing_valid;
+	uint8_t coarse_adaptive_positions = 0U;
 	uint32_t dense_start_ms = 0U;
 	uint32_t coarse_end_ms = 0U;
 	uint32_t refinement_start_ms = 0U;
@@ -937,6 +1089,7 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 	uint8_t nearest_index = 0U;
 	uint8_t nearest_found = 0U;
 	uint16_t pulse_us;
+	uint8_t coarse_sample_saved;
 	s5_ultrasonic_reading_t reading;
 	s5_ultrasonic_status_t status;
 
@@ -946,12 +1099,17 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 
 	incomplete_positions = 0U;
 	tm_printf((UB *)"[S5 SCAN] dense sweep: RIGHT-to-LEFT pulse=%u..%u us "
-		"positions=%u; coarse=%u samples (min-valid=%u, class-cutoff=",
+		"positions=%u; coarse=%u max samples (min-valid=%u, adaptive "
+		"after 2 agree within ",
 		(UINT)S5_SERVO_SCAN_MIN_PULSE_US,
 		(UINT)S5_SERVO_SCAN_MAX_PULSE_US,
 		(UINT)S5_PROFILE_SWEEP_COUNT,
 		(UINT)S5_PROFILE_COARSE_SAMPLE_COUNT,
 		(UINT)S5_PROFILE_COARSE_MIN_VALID_SAMPLES);
+	print_distance(S5_PROFILE_COARSE_ADAPTIVE_AGREEMENT_CM_X10);
+	tm_printf((UB *)" cm across <");
+	print_distance(S5_DETECT_DISTANCE_X10);
+	tm_printf((UB *)" and <");
 	print_distance(S5_RANGE_CLASS_CUTOFF_CM_X10);
 	tm_printf((UB *)" cm)\n");
 	coarse_timing_valid = s5_capture_uptime_ms(&dense_start_ms);
@@ -961,6 +1119,7 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 			 (S5_SERVO_SCAN_MAX_PULSE_US -
 			  S5_SERVO_SCAN_MIN_PULSE_US)) /
 			 (S5_PROFILE_SWEEP_COUNT - 1U));
+		coarse_sample_saved = 0U;
 		status = scan_position_filtered(
 			pulse_us,
 			&reading,
@@ -968,8 +1127,10 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 			S5_PROFILE_COARSE_MIN_VALID_SAMPLES,
 			S5_PROFILE_COARSE_SAMPLE_GAP_MS,
 			S5_PROFILE_COARSE_SETTLE_DELAY_MS,
+			S5_PROFILE_COARSE_ADAPTIVE_AGREEMENT_CM_X10,
 			&valid_counts[i],
-			&near_counts[i]);
+			&near_counts[i],
+			&coarse_sample_saved);
 
 		samples[i].angle_deg_x10 = scan_angle_for_pulse(pulse_us);
 		samples[i].distance_cm_x10 = reading.distance_cm_x10;
@@ -999,6 +1160,9 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 		if (status != S5_ULTRASONIC_OK) {
 			incomplete_positions++;
 			continue;
+		}
+		if (coarse_sample_saved != 0U) {
+			coarse_adaptive_positions++;
 		}
 	}
 	coarse_timing_valid = (uint8_t)(
@@ -1071,8 +1235,10 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 			S5_MIN_VALID_SAMPLES,
 			S5_SAMPLE_GAP_MS,
 			S5_PROFILE_SETTLE_DELAY_MS,
+			0U,
 			&valid_counts[i],
-			&near_counts[i]);
+			&near_counts[i],
+			0);
 		if (status == S5_ULTRASONIC_SERVO_ERROR) {
 			tm_printf((UB *)"[S5 TIMING] dense sweep aborted during "
 				"refinement at position=%u/%u\n",
@@ -1097,11 +1263,13 @@ static s5_ultrasonic_status_t scan_profile_sweep(
 		s5_capture_uptime_ms(&refinement_end_ms));
 	if (coarse_timing_valid != 0U && refinement_timing_valid != 0U) {
 		tm_printf((UB *)"[S5 TIMING] dense sweep coarse=%u ms refine=%u ms "
-			"total=%u ms; positions=%u refined=%u incomplete=%u\n",
+			"total=%u ms; positions=%u coarse-adaptive=%u refined=%u "
+			"incomplete=%u\n",
 			(UINT)s5_elapsed_ms(dense_start_ms, coarse_end_ms),
 			(UINT)s5_elapsed_ms(refinement_start_ms, refinement_end_ms),
 			(UINT)s5_elapsed_ms(dense_start_ms, refinement_end_ms),
 			(UINT)S5_PROFILE_SWEEP_COUNT,
+			(UINT)coarse_adaptive_positions,
 			(UINT)refined_positions,
 			(UINT)incomplete_positions);
 	}
@@ -1183,8 +1351,10 @@ static s5_ultrasonic_status_t rescan_turn_limiting_samples(
 			S5_TURN_RESCAN_MIN_VALID_SAMPLES,
 			S5_SAMPLE_GAP_MS,
 			S5_TURN_RESCAN_SETTLE_DELAY_MS,
+			0U,
 			&valid_counts[index],
-			&near_counts[index]);
+			&near_counts[index],
+			0);
 		if (status == S5_ULTRASONIC_SERVO_ERROR) return status;
 		if (status != S5_ULTRASONIC_OK) continue;
 		samples[index].distance_cm_x10 = reading.distance_cm_x10;
@@ -1280,7 +1450,9 @@ static const char *range_class_name(
 )
 {
 	if (valid_count == 0U) return "NO_DATA";
-	if (valid_count < S5_MIN_VALID_SAMPLES) return "INSUFFICIENT";
+	if (valid_count < S5_PROFILE_COARSE_MIN_VALID_SAMPLES) {
+		return "INSUFFICIENT";
+	}
 	if ((uint16_t)near_count * 5U >= (uint16_t)valid_count * 4U) {
 		return "NEAR";
 	}
@@ -1308,8 +1480,9 @@ static uint8_t dense_scan_obstacle_side_seen(
 			i >= (uint8_t)(S5_PROFILE_SWEEP_COUNT / 2U)) {
 			break;
 		}
-		if (valid_counts[i] >= S5_MIN_VALID_SAMPLES &&
-			near_counts[i] >= S5_MIN_VALID_SAMPLES) {
+		if (valid_counts[i] >= S5_PROFILE_COARSE_MIN_VALID_SAMPLES &&
+			(uint16_t)near_counts[i] * 5U >=
+				(uint16_t)valid_counts[i] * 4U) {
 			return 1U;
 		}
 	}
@@ -1582,9 +1755,19 @@ static void print_positioning_plan(
 
 static void subsystem5_task(INT stacd, void *exinf)
 {
+	static const uint16_t approach_side_pulses[
+		S5_APPROACH_SIDE_PROBE_COUNT] = {
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US - 200U),
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US - 100U),
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US - 50U),
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US + 50U),
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US + 100U),
+		(uint16_t)(S5_SERVO_FORWARD_PULSE_US + 200U)
+	};
 	s5_ultrasonic_reading_t left;
 	s5_ultrasonic_reading_t centre;
 	s5_ultrasonic_reading_t right;
+	s5_ultrasonic_reading_t approach_side;
 #if S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
 	s5_scan_sample_t profile_samples[S5_PROFILE_SWEEP_COUNT];
 	uint8_t profile_near_counts[S5_PROFILE_SWEEP_COUNT];
@@ -1594,11 +1777,17 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t left_status;
 	s5_ultrasonic_status_t centre_status;
 	s5_ultrasonic_status_t right_status;
+	s5_ultrasonic_status_t approach_side_status;
 	uint16_t scan_number;
 	uint8_t fault_mask;
 	UINT clearance_request;
 	UINT clearance_response;
 	uint8_t forward_only_clearance;
+	uint8_t approach_side_near_samples;
+	uint8_t approach_side_valid_samples;
+	uint8_t off_axis_obstacle_detected;
+	uint8_t approach_side_index;
+	uint16_t approach_clearance_cm_x10;
 	s5_clearance_scan_result_t clearance_result;
 	s5_ultrasonic_status_t clearance_status;
 	ER clearance_error;
@@ -1632,12 +1821,14 @@ static void subsystem5_task(INT stacd, void *exinf)
 		fault_mask = 0U;
 		/* Check straight ahead first so an obstacle can request a stop now. */
 		centre_status = scan_position_filtered(
-			1500U,
+			S5_SERVO_FORWARD_PULSE_US,
 			&centre,
 			S5_FORWARD_SAMPLE_COUNT,
 			S5_FORWARD_MIN_VALID_SAMPLES,
 			S5_FORWARD_SAMPLE_GAP_MS,
 			0U,
+			0U,
+			0,
 			0,
 			0);
 		if (centre_status != S5_ULTRASONIC_OK) {
@@ -1646,13 +1837,73 @@ static void subsystem5_task(INT stacd, void *exinf)
 		}
 		g_s5_latest_forward_distance_cm_x10 = centre.distance_cm_x10;
 		g_s5_latest_forward_distance_valid = 1U;
+		off_axis_obstacle_detected = 0U;
+		approach_clearance_cm_x10 = centre.distance_cm_x10;
+
 		if (centre.distance_cm_x10 >= S5_DETECT_DISTANCE_X10) {
+			for (approach_side_index = 0U;
+			     approach_side_index < S5_APPROACH_SIDE_PROBE_COUNT;
+			     approach_side_index++) {
+				approach_side_status = scan_position_filtered(
+					approach_side_pulses[approach_side_index],
+					&approach_side,
+					S5_FORWARD_SAMPLE_COUNT,
+					S5_FORWARD_MIN_VALID_SAMPLES,
+					S5_FORWARD_SAMPLE_GAP_MS,
+					0U,
+					0U,
+					&approach_side_valid_samples,
+					&approach_side_near_samples,
+					0);
+				if (approach_side_status ==
+				    S5_ULTRASONIC_SERVO_ERROR) {
+					fault_mask |= fault_bit_for_status(
+						approach_side_status);
+					goto scan_fault;
+				}
+				if (approach_side_status != S5_ULTRASONIC_OK) {
+					tm_printf((UB *)"[S5 APPROACH] flank probe p%u "
+						"unavailable: %s; retaining forward monitor\n",
+						(UINT)approach_side_pulses[
+							approach_side_index],
+						(UB *)status_name(
+							approach_side_status));
+					continue;
+				}
+				if (approach_side.distance_cm_x10 <
+				    approach_clearance_cm_x10) {
+					approach_clearance_cm_x10 =
+						approach_side.distance_cm_x10;
+				}
+				if (approach_side_near_samples >=
+				    S5_APPROACH_SIDE_MIN_NEAR_SAMPLES) {
+					off_axis_obstacle_detected = 1U;
+					tm_printf((UB *)"[S5 APPROACH] off-axis "
+						"proximity p%u distance=",
+						(UINT)approach_side_pulses[
+							approach_side_index]);
+					print_distance(
+						approach_side.distance_cm_x10);
+					tm_printf((UB *)" cm near=%u/%u; requesting stop\n",
+						(UINT)approach_side_near_samples,
+						(UINT)approach_side_valid_samples);
+					break;
+				}
+			}
+		}
+		g_s5_latest_forward_distance_cm_x10 =
+			approach_clearance_cm_x10;
+
+		if (centre.distance_cm_x10 >= S5_DETECT_DISTANCE_X10 &&
+		    off_axis_obstacle_detected == 0U) {
 			tk_dly_tsk(S5_SCAN_PAUSE_MS);
 			continue;
 		}
 
 		{
-			ER stop_error = s5_request_obstacle_stop_and_wait();
+			ER stop_error = s5_request_obstacle_stop_and_wait(
+				off_axis_obstacle_detected != 0U
+					? "off-axis" : "forward");
 			if (stop_error != E_OK) {
 				tm_printf((UB *)"[S5] CRITICAL: obstacle stop handshake failed: %d\n",
 					  (INT)stop_error);
@@ -1662,12 +1913,14 @@ static void subsystem5_task(INT stacd, void *exinf)
 
 		/* Plan with side readings only after the motor owner confirms stop. */
 		right_status = scan_position_filtered(
-			1300U,
+			(uint16_t)(S5_SERVO_FORWARD_PULSE_US - 200U),
 			&right,
 			S5_SAMPLE_COUNT,
 			S5_MIN_VALID_SAMPLES,
 			S5_SAMPLE_GAP_MS,
 			300U,
+			0U,
+			0,
 			0,
 			0);
 		if (right_status != S5_ULTRASONIC_OK) {
@@ -1675,12 +1928,14 @@ static void subsystem5_task(INT stacd, void *exinf)
 			goto scan_fault;
 		}
 		left_status = scan_position_filtered(
-			1700U,
+			(uint16_t)(S5_SERVO_FORWARD_PULSE_US + 200U),
 			&left,
 			S5_SAMPLE_COUNT,
 			S5_MIN_VALID_SAMPLES,
 			S5_SAMPLE_GAP_MS,
 			300U,
+			0U,
+			0,
 			0,
 			0);
 		if (left_status != S5_ULTRASONIC_OK) {
@@ -1695,6 +1950,14 @@ static void subsystem5_task(INT stacd, void *exinf)
 				&profile) != S5_PROFILE_OK) {
 			fault_mask |= S5_FAULT_INVALID_RANGE;
 			goto scan_fault;
+		}
+		if (off_axis_obstacle_detected != 0U &&
+		    profile.obstacle_detected == 0U) {
+			/* The flank confirmation is a scan request even when the
+			 * original coarse left/centre/right points missed the object. */
+			profile.obstacle_detected = 1U;
+			tm_printf((UB *)"[S5 APPROACH] confirmed flank proximity "
+				"was not in coarse profile; running dense sweep\n");
 		}
 		if (profile.obstacle_detected != 0U) {
 #if S5_OBSTACLE_DENSE_SWEEP_ENABLE > 0U
@@ -1795,7 +2058,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 		tm_printf((UB *)"\n");
 
 		{
-			ER centre_error = s5_servo_move_smooth(1500U);
+			ER centre_error = s5_servo_move_smooth(
+				S5_SERVO_FORWARD_PULSE_US);
 			if (centre_error != E_OK) {
 				tm_printf((UB *)"[S5] CRITICAL: cannot centre servo: "
 					"%d; turn prohibited\n", (INT)centre_error);
@@ -1926,13 +2190,16 @@ scan_fault:
 					  (INT)stop_error);
 			}
 		}
-		s5_servo_move_smooth(1500U);
-		tm_printf((UB *)"[S5 %u] FAULT mask=0x%02x; p1300=%s "
-			  "p1500=%s p1700=%s; scanning stopped\n",
+		s5_servo_move_smooth(S5_SERVO_FORWARD_PULSE_US);
+		tm_printf((UB *)"[S5 %u] FAULT mask=0x%02x; p%u=%s "
+			  "p%u=%s p%u=%s; scanning stopped\n",
 			  scan_number,
 			  (UINT)fault_mask,
+			  (UINT)(S5_SERVO_FORWARD_PULSE_US - 200U),
 			  (UB *)status_name(right_status),
+			  (UINT)S5_SERVO_FORWARD_PULSE_US,
 			  (UB *)status_name(centre_status),
+			  (UINT)(S5_SERVO_FORWARD_PULSE_US + 200U),
 			  (UB *)status_name(left_status));
 		while (1) {
 			tk_dly_tsk(1000);
@@ -1974,10 +2241,12 @@ EXPORT ER subsystem5_calibrate_servo_bearing(void)
 
 	tm_printf((UB *)"\n[SERVO CAL] motors remain stopped; no drive commands "
 		"will be issued\n"
-		"[SERVO CAL] Set chassis forward to 0 degrees; measure the "
+		"[SERVO CAL] Test endpoints with motors disabled; stop on any "
+		"binding or strain. Set chassis forward to 0 degrees; measure "
+		"the "
 		"ultrasonic transducer axis relative to that line.\n"
-		"[SERVO CAL] Sweep begins in %u seconds; record each pulse and "
-		"bearing from the serial output.\n",
+		"[SERVO CAL] One increasing sweep begins in %u seconds; record "
+		"one bearing at each pulse from 900 to 2200 us.\n",
 		(UINT)(S5_SERVO_CALIBRATION_COUNTDOWN_MS / 1000U));
 	for (elapsed_ms = 0U;
 	     elapsed_ms < S5_SERVO_CALIBRATION_COUNTDOWN_MS;
@@ -1993,30 +2262,24 @@ EXPORT ER subsystem5_calibrate_servo_bearing(void)
 				elapsed_ms - 1000U) / 1000U));
 	}
 
-	for (pulse_us = S5_SERVO_SCAN_MIN_PULSE_US;
-	     pulse_us <= S5_SERVO_SCAN_MAX_PULSE_US;
-	     pulse_us = (uint16_t)(pulse_us + 100U)) {
+	for (pulse_us = S5_SERVO_CALIBRATION_MIN_PULSE_US;
+	     pulse_us <= S5_SERVO_CALIBRATION_MAX_PULSE_US;
+	     pulse_us = (uint16_t)(pulse_us + 50U)) {
 		error = s5_servo_calibration_visit(
 			pulse_us,
-			pulse_us == S5_SERVO_SCAN_MIN_PULSE_US
+			pulse_us == S5_SERVO_CALIBRATION_MIN_PULSE_US
 				? "decreasing" : "increasing");
 		if (error != E_OK) return error;
 	}
-	for (pulse_us = (uint16_t)(S5_SERVO_SCAN_MAX_PULSE_US - 100U);
-	     pulse_us >= S5_SERVO_SCAN_MIN_PULSE_US;
-	     pulse_us = (uint16_t)(pulse_us - 100U)) {
-		error = s5_servo_calibration_visit(pulse_us, "decreasing");
-		if (error != E_OK) return error;
-		if (pulse_us == S5_SERVO_SCAN_MIN_PULSE_US) break;
-	}
-
-	error = s5_servo_move_smooth(1500U);
+	error = s5_servo_move_smooth(S5_SERVO_FORWARD_PULSE_US);
 	if (error != E_OK) {
 		tm_printf((UB *)"[SERVO CAL] failed to return to centre: %d\n",
 			(INT)error);
 		return error;
 	}
-	tm_printf((UB *)"[SERVO CAL] sweep complete; servo returned to 1500 us\n");
+	tm_printf((UB *)"[SERVO CAL] sweep complete; servo returned to "
+		"forward reference %u us\n",
+		(UINT)S5_SERVO_FORWARD_PULSE_US);
 	return E_OK;
 }
 #endif
@@ -2036,7 +2299,9 @@ EXPORT ER subsystem5_init(void)
 	if (error != E_OK) return error;
 
 	error = s5_servo_init();
-	if (error == E_OK) g_s5_servo_state.current_pulse_us = 1500U;
+	if (error == E_OK) {
+		g_s5_servo_state.current_pulse_us = S5_SERVO_FORWARD_PULSE_US;
+	}
 	return error;
 }
 

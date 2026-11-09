@@ -636,21 +636,6 @@ static uint16_t bench_sin_q1000_for_angle(uint16_t angle_deg_x10)
     return sin_q1000[index];
 }
 
-static uint16_t bench_cos_q1000_for_angle(uint16_t angle_deg_x10)
-{
-    static const uint16_t cos_q1000[BENCH_TRIG_Q1000_AT_5DEG_COUNT] = {
-        1000U, 996U, 985U, 966U, 940U, 906U, 866U,
-        819U, 766U, 707U, 643U, 574U, 500U,
-        423U, 342U, 259U, 174U, 87U, 0U
-    };
-    uint16_t index = (uint16_t)((angle_deg_x10 + 25U) / 50U);
-
-    if (index >= BENCH_TRIG_Q1000_AT_5DEG_COUNT) {
-        index = BENCH_TRIG_Q1000_AT_5DEG_COUNT - 1U;
-    }
-    return cos_q1000[index];
-}
-
 static void bench_adjust_forward_for_measured_turn(
     const s5_positioning_plan_t *planned,
     uint16_t measured_turn_angle_deg_x10,
@@ -658,57 +643,40 @@ static void bench_adjust_forward_for_measured_turn(
     const char *segment_name
 )
 {
-    uint16_t planned_sin;
     uint16_t measured_sin;
-    uint16_t planned_cos;
-    uint16_t measured_cos;
-    uint32_t lateral_projection;
-    uint32_t longitudinal_projection;
-    uint32_t lateral_distance;
-    uint32_t longitudinal_distance;
     uint32_t required_distance;
 
     if (planned == 0 || adjusted == 0 || segment_name == 0) return;
     *adjusted = *planned;
-    if (measured_turn_angle_deg_x10 == 0U) return;
-    planned_sin = bench_sin_q1000_for_angle(planned->turn_angle_deg_x10);
-    measured_sin = bench_sin_q1000_for_angle(measured_turn_angle_deg_x10);
-    planned_cos = bench_cos_q1000_for_angle(planned->turn_angle_deg_x10);
-    measured_cos = bench_cos_q1000_for_angle(measured_turn_angle_deg_x10);
-    if (planned_sin == 0U || measured_sin == 0U || measured_cos == 0U) {
+    if (measured_turn_angle_deg_x10 == 0U ||
+        measured_turn_angle_deg_x10 >= 900U ||
+        planned->lateral_offset_cm_x10 == 0U) {
         return;
     }
+    measured_sin = bench_sin_q1000_for_angle(measured_turn_angle_deg_x10);
+    if (measured_sin == 0U) return;
 
-    /* Preserve the scan-derived lateral and longitudinal progress already
-     * represented by the original plan. Never shorten the planned motion. */
-    lateral_projection = (uint32_t)planned->advance_distance_cm_x10 *
-        planned_sin;
-    longitudinal_projection = (uint32_t)planned->advance_distance_cm_x10 *
-        planned_cos;
-    lateral_distance = (lateral_projection + measured_sin - 1U) /
-        measured_sin;
-    longitudinal_distance = (longitudinal_projection + measured_cos - 1U) /
-        measured_cos;
-    required_distance = lateral_distance > longitudinal_distance
-        ? lateral_distance : longitudinal_distance;
-    if (required_distance > adjusted->advance_distance_cm_x10) {
-        adjusted->advance_distance_cm_x10 = (uint16_t)required_distance;
-        tm_printf((UB *)"[BENCH] measured turn=%u.%u deg; %s forward "
-            "increased to %u.%u cm\n",
-            (UINT)(measured_turn_angle_deg_x10 / 10U),
-            (UINT)(measured_turn_angle_deg_x10 % 10U),
-            (UB *)segment_name,
-            (UINT)(adjusted->advance_distance_cm_x10 / 10U),
-            (UINT)(adjusted->advance_distance_cm_x10 % 10U));
-    } else {
-        tm_printf((UB *)"[BENCH] measured turn=%u.%u deg; planned %s "
-            "forward retained at %u.%u cm\n",
-            (UINT)(measured_turn_angle_deg_x10 / 10U),
-            (UINT)(measured_turn_angle_deg_x10 % 10U),
-            (UB *)segment_name,
-            (UINT)(adjusted->advance_distance_cm_x10 / 10U),
-            (UINT)(adjusted->advance_distance_cm_x10 % 10U));
-    }
+    /* A diagonal segment cannot preserve both projections at a new angle.
+     * Prioritize the planned lateral offset to avoid overshooting the path. */
+    required_distance =
+        ((uint32_t)planned->lateral_offset_cm_x10 * 1000U +
+            measured_sin - 1U) / measured_sin;
+    if (required_distance > UINT16_MAX) return;
+    adjusted->advance_distance_cm_x10 = (uint16_t)required_distance;
+    tm_printf((UB *)"[BENCH] turn estimate: planned=%u.%u deg "
+        "encoder=%u.%u deg; %s diagonal=%u.%u->%u.%u cm for "
+        "lateral-offset=%u.%u cm\n",
+        (UINT)(planned->turn_angle_deg_x10 / 10U),
+        (UINT)(planned->turn_angle_deg_x10 % 10U),
+        (UINT)(measured_turn_angle_deg_x10 / 10U),
+        (UINT)(measured_turn_angle_deg_x10 % 10U),
+        (UB *)segment_name,
+        (UINT)(planned->advance_distance_cm_x10 / 10U),
+        (UINT)(planned->advance_distance_cm_x10 % 10U),
+        (UINT)(adjusted->advance_distance_cm_x10 / 10U),
+        (UINT)(adjusted->advance_distance_cm_x10 % 10U),
+        (UINT)(planned->lateral_offset_cm_x10 / 10U),
+        (UINT)(planned->lateral_offset_cm_x10 % 10U));
 }
 
 static motion_status_t bench_correct_offset_heading(
@@ -730,7 +698,7 @@ static motion_status_t bench_correct_offset_heading(
         direction == S5_DIRECTION_LEFT ? S5_DIRECTION_RIGHT :
             S5_DIRECTION_LEFT);
 
-    tm_printf((UB *)"[BENCH] measured turns: initial=%u.%u deg "
+    tm_printf((UB *)"[BENCH] encoder-estimated turns: initial=%u.%u deg "
         "counterturn=%u.%u deg\n",
         (UINT)(initial_angle_deg_x10 / 10U),
         (UINT)(initial_angle_deg_x10 % 10U),
@@ -820,6 +788,16 @@ static motion_status_t bench_execute_offset_stage(
         &initial_turn_feedback, direction);
     bench_adjust_forward_for_measured_turn(
         plan, measured_initial_turn_deg_x10, &adjusted_plan, "offset");
+    if (adjusted_plan.advance_distance_cm_x10 == 0U ||
+        adjusted_plan.advance_distance_cm_x10 >
+            BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+        tm_printf((UB *)"[BENCH] measured offset turn requires diagonal "
+            "distance=%u.%u cm outside limit; remain stopped\n",
+            (UINT)(adjusted_plan.advance_distance_cm_x10 / 10U),
+            (UINT)(adjusted_plan.advance_distance_cm_x10 % 10U));
+        bench_publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
+        return MOTION_INVALID_PARAM;
+    }
 
     status = bench_execute_bounded_command(
         CMD_FORWARD,
@@ -854,7 +832,9 @@ static motion_status_t bench_execute_offset_stage(
 
     tm_printf((UB *)"[BENCH] offset stage complete; beginning clearance "
         "checks; bypass is not complete\n");
-    return bench_execute_clearance_stage(direction, &adjusted_plan);
+    /* Keep the return adjustment based on the scan plan, not the adjusted
+     * offset distance, so measured-turn compensation is not compounded. */
+    return bench_execute_clearance_stage(direction, plan);
 }
 
 static motion_status_t bench_execute_return_to_path(
@@ -1197,13 +1177,15 @@ static motion_status_t bench_execute_clearance_stage(
                 clearance_step_cm_x10 = bench_adaptive_clearance_step(
                     &edge_observation);
                 tm_printf((UB *)"[BENCH] adaptive edge tracking: near=%u "
-                    "run=%u edge-found=%u edge-pulse=%u confidence=%u "
-                    "next-step=%u.%u cm\n",
+                    "run=%u edge-found=%u edge-pulse=%u evidence-confidence=%u "
+                    "obstacle=%s next-step=%u.%u cm\n",
                     (UINT)edge_observation.side_near_count,
                     (UINT)edge_observation.side_max_near_run,
                     (UINT)edge_observation.edge_found,
                     (UINT)edge_observation.edge_pulse_us,
                     (UINT)edge_observation.edge_confidence,
+                    edge_observation.obstacle_detected != 0U
+                        ? (UB *)"PRESENT" : (UB *)"CLEAR",
                     (UINT)(clearance_step_cm_x10 / 10U),
                     (UINT)(clearance_step_cm_x10 % 10U));
             }

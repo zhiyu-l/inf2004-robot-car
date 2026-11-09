@@ -23,11 +23,11 @@
 #define BACKWARD_RIGHT_TRIM_DUTY     (16)
 
 /*
- * Existing effective turn calibration, expressed in millimetres.
- * These are calibration values, not necessarily physical track width.
+ * Measured drive-wheel center-to-center track, used for both turn targets
+ * and the obstacle-bypass encoder angle estimate.
  */
-#define TURN_TRACK_LEFT_MM           (122U)
-#define TURN_TRACK_RIGHT_MM          (120U)
+#define TURN_TRACK_LEFT_MM           (110U)
+#define TURN_TRACK_RIGHT_MM          (110U)
 #define TURN_TRIM_DUTY               (0)
 
 /*
