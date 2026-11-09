@@ -125,6 +125,24 @@ ifeq ($(WIFI_ONLY),1)
 WIFI_ONLY_SUFFIX := _wifionly
 endif
 
+# Remote-drive test without Subsystem 5.
+# Requires WIFI_ONLY=0 and REST=server.
+REMOTE_DRIVE_TEST ?= 0
+
+ifneq ($(filter $(REMOTE_DRIVE_TEST),0 1),$(REMOTE_DRIVE_TEST))
+$(error REMOTE_DRIVE_TEST must be 0 or 1)
+endif
+
+ifeq ($(REMOTE_DRIVE_TEST),1)
+ifneq ($(WIFI_ONLY),0)
+$(error REMOTE_DRIVE_TEST=1 requires WIFI_ONLY=0)
+endif
+ifneq ($(REST),server)
+$(error REMOTE_DRIVE_TEST=1 requires REST=server)
+endif
+REMOTE_DRIVE_SUFFIX := _remote_drive
+endif
+
 # TEST=1 builds the subsystem self-tests into the image (APP_TEST=1 in C).
 # The image gets a _test suffix so it cannot be mistaken for the normal one.
 TEST ?= 0
@@ -160,7 +178,7 @@ endif
 # a live hazard: an SMP=1 build was once flashed in place of an SMP=0 one and
 # only the banner in the log revealed it.
 #
-EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
+EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(REMOTE_DRIVE_SUFFIX)$(CRASH_SUFFIX)
 
 GCC := arm-none-eabi-gcc
 AS := arm-none-eabi-gcc
@@ -222,6 +240,7 @@ ASFLAGS += -DCNF_SMP=1
 endif
 CFLAGS  += -DAPP_TEST=$(TEST)
 CFLAGS  += -DAPP_WIFI_ONLY=$(WIFI_ONLY)
+CFLAGS += -DAPP_REMOTE_DRIVE_TEST=$(REMOTE_DRIVE_TEST)
 CFLAGS  += -DTM_CONSOLE_UART=$(CRASH_REPORT)
 ifeq ($(CRASH_REPORT),0)
 CFLAGS  += -DBOARD_UART0_FREE=1
@@ -254,7 +273,7 @@ endif
 # before any recipe executes.
 ################################################################################
 
-PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-netlog$(NETLOG)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)
+PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-netlog$(NETLOG)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)-remotedrive$(REMOTE_DRIVE_TEST)
 PROFILE_FILE := .build_profile
 
 ifneq ($(strip $(shell cat $(PROFILE_FILE) 2>/dev/null)),$(PROFILE_ID))

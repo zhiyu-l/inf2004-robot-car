@@ -136,13 +136,44 @@ static void data_unlock(void) { (void)tk_unl_mtx(mtx_wifi_data); }
 		}						\
 	} while (0)
 
-/* A DRIVE argument uses only its 3 bits (WIFI_DRIVE_ARG in subsystem1.h),
-   and steering 3 does not exist. */
+
+/*
+ * Validate the packed DRIVE argument.
+ *
+ * Bits 0-2: mode 0-6
+ * Bits 3-6: throttle 0-15
+ * Bit 7:    must be zero
+ *
+ * STOP must have zero throttle.
+ * Moving modes must have nonzero throttle.
+ */
 static BOOL drive_arg_ok(H arg)
 {
-	return ((arg & ~(H)0x7) == 0 &&
-		WIFI_DRIVE_STEER(arg) <= WIFI_DRIVE_STEER_RIGHT) ? TRUE : FALSE;
+    UINT mode;
+    UINT throttle;
+
+    /* Only the lower seven bits may be used. */
+    if (arg < 0 || (UH)arg > 0x7FU) {
+        return FALSE;
+    }
+
+    mode = WIFI_DRIVE_MODE(arg);
+    throttle = WIFI_DRIVE_THROTTLE(arg);
+
+    /* Mode 7 is reserved. */
+    if (mode > WIFI_DRIVE_MODE_REVERSE) {
+        return FALSE;
+    }
+
+    /* STOP must have zero throttle. */
+    if (mode == WIFI_DRIVE_MODE_STOP) {
+        return (throttle == 0U) ? TRUE : FALSE;
+    }
+
+    /* Every moving mode needs nonzero throttle. */
+    return (throttle > 0U) ? TRUE : FALSE;
 }
+
 
 /* ------------------------------------------------------------------ *
  *  Public interface (subsystem1.h)
@@ -756,15 +787,18 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
 
 	/* The controller sent GET /telemetry (TX); this is the car's reply. */
-	tm_printf((UB*)"rest: TX GET /telemetry -> car replied 200:"
-		  " seq=%u link=%s present=0x%02x state=%u"
-		  " dist=%umm hump=%umm obst=%u.%ucm barcode=%u fault=0x%04x\n",
-		  (unsigned)seq,
-		  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
-		  (unsigned)present, (unsigned)state, (unsigned)distance,
-		  (unsigned)hump, (unsigned)(obstacle / 10U),
-		  (unsigned)(obstacle % 10U), (unsigned)barcode,
-		  (unsigned)fault);
+#if 0
+
+	// tm_printf((UB*)"rest: TX GET /telemetry -> car replied 200:"
+	// 	  " seq=%u link=%s present=0x%02x state=%u"
+	// 	  " dist=%umm hump=%umm obst=%u.%ucm barcode=%u fault=0x%04x\n",
+	// 	  (unsigned)seq,
+	// 	  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
+	// 	  (unsigned)present, (unsigned)state, (unsigned)distance,
+	// 	  (unsigned)hump, (unsigned)(obstacle / 10U),
+	// 	  (unsigned)(obstacle % 10U), (unsigned)barcode,
+	// 	  (unsigned)fault);
+#endif
 }
 
 #endif /* TM_REST_CLIENT */
@@ -789,7 +823,7 @@ void rest_utk_app_telemetry(const UB *frame, int len)
    real remote-control task calls wifi_command_send().  0 = off. */
 #if TM_REST_CLIENT && !APP_TEST
 #ifndef WIFI_DEMO_CMD_MS
-#define WIFI_DEMO_CMD_MS 5000
+#define WIFI_DEMO_CMD_MS 0
 #endif
 #else
 #undef WIFI_DEMO_CMD_MS

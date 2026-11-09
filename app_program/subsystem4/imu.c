@@ -1,16 +1,53 @@
-#include "cyw43_utk.h"
+
 #include "imu.h"
 #include "drv_imu.h"
-#include "controller_http.h"
 #include "../subsystem1/subsystem1.h"
 
-#define FORWARD_THRESHOLD  0.35f
-#define STEERING_THRESHOLD 0.30f
+#define FORWARD_THRESHOLD   0.35f
+#define STEERING_THRESHOLD  0.30f
+
+#define THROTTLE_MAX_LEVEL  15U
+#define THROTTLE_MAX_TILT   1.00f
+
+#define IMU_SAMPLE_MS       200
+#define DRIVE_HEARTBEAT_CYCLES 2
+
+
+static UINT imu_calculate_throttle(float ay)
+{
+    // Use tilt magnitude regardless of forward/reverse direction.
+    float magnitude = (ay < 0.0f) ? -ay : ay;
+
+    // Neutral dead zone: no throttle.
+    if (magnitude <= FORWARD_THRESHOLD)
+    {
+        return 0U;
+    }
+
+    // Maximum tilt: maximum throttle.
+    if (magnitude >= THROTTLE_MAX_TILT)
+    {
+        return THROTTLE_MAX_LEVEL;
+    }
+
+    // Map the remaining tilt range onto levels 1 to 15.
+    float ratio =
+        (magnitude - FORWARD_THRESHOLD) /
+        (THROTTLE_MAX_TILT - FORWARD_THRESHOLD);
+
+    return 1U + (UINT)(ratio * 14.0f);
+}
+
 
 EXPORT void imu_task(INT stacd, void *exinf)
 {
     (void)stacd;
     (void)exinf;
+
+    H last_sent_command = -1;
+    H last_logged_command = -1;
+    UINT cycles_since_send = DRIVE_HEARTBEAT_CYCLES;
+    UINT was_connected = 0U;
 
     tm_printf((UB*)"[IMU] Starting initialization\n");
 
@@ -20,119 +57,173 @@ EXPORT void imu_task(INT stacd, void *exinf)
 
     for (;;)
     {
-        float a_X = 0.0f, a_Y = 0.0f, a_Z = 0.0f;
-        // float m_X = 0.0f, m_Y = 0.0f, m_Z = 0.0f;
+        float a_X = 0.0f;
+        float a_Y = 0.0f;
+        float a_Z = 0.0f;
 
-        
-        bool config_ok = imu_accl_config_ok();
         bool imu_ok = false;
 
-        if (config_ok)
+        if (imu_accl_config_ok())
         {
-            // Normal operation
             imu_ok = imu_accl_read(&a_X, &a_Y, &a_Z);
         }
         else
         {
-            // Configuration missing or sensor unavailable
-            tm_printf((UB*)"[IMU] Fault detected, attempting recovery\n");
+            tm_printf(
+                (UB*)"[IMU] Configuration fault; recovering\n"
+            );
 
-            bool recovered = imu_accl_reinit();
-
-            if (recovered)
+            if (imu_accl_reinit())
             {
-                tm_printf((UB*)"[IMU] Configuration restored\n");
+                tm_printf(
+                    (UB*)"[IMU] Configuration restored\n"
+                );
             }
-            else
-            {
-                tm_printf((UB*)"[IMU] Recovery unsuccessful\n");
-            }
-
-            // Deliberately DO NOT set imu_ok = true here.
-            // This iteration must still generate STOP.
         }
+        // Default to STOP.
+        UB mode = WIFI_DRIVE_MODE_STOP;
+        UINT throttle = 0U;
 
-        // tm_printf(
-        //     (UB*)"[DEBUG] config_ok=%d imu_ok=%d\n",
-        //     (int)config_ok,
-        //     (int)imu_ok
-        // );
-        
-        // Default: STOP and STRAIGHT
-        uint8_t movement = MOVE_STOP;
-        uint8_t steering = STEER_STRAIGHT;
         if (imu_ok)
         {
-                // Forward tilt
-            if (a_Y > FORWARD_THRESHOLD)
-            {
-                movement = MOVE_FORWARD;
-            }
+            throttle = imu_calculate_throttle(a_Y);
 
-            // Sideways tilt
-            if (a_X > STEERING_THRESHOLD)
+            if (a_Y < -FORWARD_THRESHOLD)
             {
-                steering = STEER_LEFT;
+                // Reverse must always be straight.
+                mode = WIFI_DRIVE_MODE_REVERSE;
+            }
+            else if (a_Y > FORWARD_THRESHOLD)
+            {
+                // Forward driving can also steer.
+                if (a_X > STEERING_THRESHOLD)
+                {
+                    mode = WIFI_DRIVE_MODE_FORWARD_LEFT;
+                }
+                else if (a_X < -STEERING_THRESHOLD)
+                {
+                    mode = WIFI_DRIVE_MODE_FORWARD_RIGHT;
+                }
+                else
+                {
+                    mode = WIFI_DRIVE_MODE_FORWARD;
+                }
+            }
+            else if (a_X > STEERING_THRESHOLD)
+            {
+                // Rotate on the spot.
+                mode = WIFI_DRIVE_MODE_SPIN_LEFT;
+                throttle = 8U;
             }
             else if (a_X < -STEERING_THRESHOLD)
             {
-                steering = STEER_RIGHT;
+                mode = WIFI_DRIVE_MODE_SPIN_RIGHT;
+                throttle = 8U;
+            }
+            else
+            {
+                mode = WIFI_DRIVE_MODE_STOP;
+                throttle = 0U;
             }
         }
         else
         {
-            // Failed read: STOP remains selected
-            tm_printf((UB*)"[IMU] ERROR: Accelerometer read failed\n");
-        }
-
-        // combining movement and steering into 1 byte
-        CONTROLLER_COMMAND command = pack_command(movement, steering);
-
-        ER send_result = wifi_command_send(WIFI_CMD_DRIVE, (H)command);
-
-        // tm_printf(
-        //     (UB*)"[REST] command=%d result=%d\n",
-        //     (int)command,
-        //     (int)send_result
-        // );
-
-        if (send_result != E_OK)
-        {
             tm_printf(
-                (UB*)"[REST] Command queue failed: %d\n",
-                (int)send_result
+                (UB*)"[IMU] Read failed; requesting STOP\n"
             );
         }
 
-        // accelerometer readings in milli-g
-        
-        // tm_printf(
-        //     (UB*)"[IMU] X:%d Y:%d Z:%d\n",
-        //     (int)(a_X * 1000),
-        //     (int)(a_Y * 1000),
-        //     (int)(a_Z * 1000)
-        // );
-
-        // verify command before and after packing
         tm_printf(
-            (UB*)"[CONTROL] Move:%d Steer:%d Packed:%d\n",
-            (int)unpack_movement(command),
-            (int)unpack_steering(command),
-            (int)command
+            (UB*)"[THROTTLE] Y=%d mg Level=%u/15\n",
+            (int)(a_Y * 1000.0f),
+            (unsigned int)throttle
         );
 
-        // Existing Wi-Fi status monitoring
-        T_CYW43_UTK_STATUS wifi_status;
-        cyw43_utk_get_status(&wifi_status);
+        // Use Subsystem 1's shared command format.
+        // Pack the mode (3 bits) and throttle (4 bits).
+        H command = WIFI_DRIVE_ARG(mode, throttle);
+        if (command != last_logged_command)
+        {
+            tm_printf(
+                (UB*)"[PROTO TEST] Mode=%u Throttle=%u Packed=%d\n",
+                (unsigned)mode,
+                (unsigned)throttle,
+                (int)command
+            );
 
-        tm_printf(
-            (UB*)"[WIFI] ready=%d link=%d\n",
-            (int)wifi_status.ready,
-            (int)wifi_status.link_status
-        );
+            last_logged_command = command;
+        }
+        // This state indicates REST peer communication,
+        // not merely association with the hotspot.
 
-        // Sample approximately every 500 ms
-        tk_dly_tsk(200);
-            
+
+        WIFI_LINK_STATE link = wifi_get_state();
+
+        if (link != WIFI_LINK_CONNECTED)
+        {
+            if (was_connected)
+            {
+                tm_printf(
+                    (UB*)"[IMU] Connection lost; DRIVE paused\n"
+                );
+            }
+
+            was_connected = 0U;
+            last_sent_command = -1;
+            cycles_since_send = DRIVE_HEARTBEAT_CYCLES;
+
+            // Do not fill the outgoing queue while disconnected.
+            tk_dly_tsk(IMU_SAMPLE_MS);
+            continue;
+        }
+
+        if (!was_connected)
+        {
+            tm_printf(
+                (UB*)"[IMU] Car connection established\n"
+            );
+
+            was_connected = 1U;
+        }
+
+        // Transmit on a change or at the heartbeat interval.
+        if (command != last_sent_command ||
+            cycles_since_send >= DRIVE_HEARTBEAT_CYCLES)
+        {
+            ER er = wifi_command_send(
+                WIFI_CMD_DRIVE,
+                command
+            );
+
+            if (er == E_OK)
+            {
+                if (command != last_sent_command)
+                {
+                    tm_printf(
+                        (UB*)"[CONTROL] Mode:%u Throttle:%u Packed:%d\n",
+                        (unsigned)mode,
+                        (unsigned)throttle,
+                        (int)command
+                    );
+                }
+
+                last_sent_command = command;
+                cycles_since_send = 0U;
+            }
+            else if (er != E_TMOUT)
+            {
+                tm_printf(
+                    (UB*)"[IMU] DRIVE queue error=%d\n",
+                    (int)er
+                );
+            }
+        }
+
+        if (cycles_since_send < DRIVE_HEARTBEAT_CYCLES)
+        {
+            cycles_since_send++;
+        }
+
+        tk_dly_tsk(IMU_SAMPLE_MS);
     }
 }

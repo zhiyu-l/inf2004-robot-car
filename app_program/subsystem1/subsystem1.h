@@ -108,26 +108,55 @@ enum {
    WIFI_CMD_COUNT		/* ids 6 and 7 are still free */
 };
 
-/* WIFI_CMD_DRIVE argument: the remote's whole movement + steering state
-   in 3 bits, so one command can never be half applied.
-     bit  0     movement  0 = stop, 1 = forward
-     bits 1-2   steering  0 = straight, 1 = left, 2 = right (3 invalid)
-   The values equal subsystem4's MOVE_CMD and STEER_CMD enums
-   (subsystem4/controller_http.h), so the remote can send its
-   CONTROLLER_COMMAND as
-     wifi_command_send(WIFI_CMD_DRIVE,
-                       WIFI_DRIVE_ARG(cmd.movement, cmd.steering));
-   and the car reads it back with WIFI_DRIVE_MOVE() / WIFI_DRIVE_STEER(). */
-#define WIFI_DRIVE_MOVE_STOP       0
-#define WIFI_DRIVE_MOVE_FORWARD    1
-#define WIFI_DRIVE_STEER_STRAIGHT  0
-#define WIFI_DRIVE_STEER_LEFT      1
-#define WIFI_DRIVE_STEER_RIGHT     2
-#define WIFI_DRIVE_STEER_SHIFT     1
-#define WIFI_DRIVE_ARG(move, steer) \
-	((H)(((move) & 0x1) | (((steer) & 0x3) << WIFI_DRIVE_STEER_SHIFT)))
-#define WIFI_DRIVE_MOVE(arg)       ((UB)((arg) & 0x1))
-#define WIFI_DRIVE_STEER(arg)      ((UB)(((arg) >> WIFI_DRIVE_STEER_SHIFT) & 0x3))
+
+/*
+ * WIFI_CMD_DRIVE argument:
+ *
+ * Bits 0-2: movement mode (0-6)
+ * Bits 3-6: throttle level (0-15)
+ * Bit 7:    reserved, must be zero
+ *
+ * Reverse is straight only.
+ */
+
+/* Existing movement values */
+#define WIFI_DRIVE_MOVE_STOP        0U
+#define WIFI_DRIVE_MOVE_FORWARD     1U
+#define WIFI_DRIVE_MOVE_REVERSE     2U
+
+/* Existing steering values */
+#define WIFI_DRIVE_STEER_STRAIGHT   0U
+#define WIFI_DRIVE_STEER_LEFT       1U
+#define WIFI_DRIVE_STEER_RIGHT      2U
+
+/* Complete movement modes */
+#define WIFI_DRIVE_MODE_STOP          0U
+#define WIFI_DRIVE_MODE_FORWARD       1U
+#define WIFI_DRIVE_MODE_SPIN_LEFT     2U
+#define WIFI_DRIVE_MODE_FORWARD_LEFT  3U
+#define WIFI_DRIVE_MODE_SPIN_RIGHT    4U
+#define WIFI_DRIVE_MODE_FORWARD_RIGHT 5U
+#define WIFI_DRIVE_MODE_REVERSE       6U
+
+/* Bit positions and masks */
+#define WIFI_DRIVE_MODE_MASK          0x07U
+#define WIFI_DRIVE_THROTTLE_MASK      0x0FU
+#define WIFI_DRIVE_THROTTLE_SHIFT     3U
+
+/* Pack movement mode and throttle */
+#define WIFI_DRIVE_ARG(mode, throttle) \
+    ((H)(((mode) & WIFI_DRIVE_MODE_MASK) | \
+    (((throttle) & WIFI_DRIVE_THROTTLE_MASK) << \
+    WIFI_DRIVE_THROTTLE_SHIFT)))
+
+/* Extract movement mode */
+#define WIFI_DRIVE_MODE(arg) \
+    ((UB)((arg) & WIFI_DRIVE_MODE_MASK))
+
+/* Extract throttle level */
+#define WIFI_DRIVE_THROTTLE(arg) \
+    ((UB)(((arg) >> WIFI_DRIVE_THROTTLE_SHIFT) & \
+    WIFI_DRIVE_THROTTLE_MASK))
 
 typedef struct {
    UB id  : 3;		/* WIFI_CMD_ID                          */

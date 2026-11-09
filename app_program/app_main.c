@@ -65,12 +65,41 @@ EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
 }
 
 
-#if TM_REST_SERVER && APP_WIFI_ONLY
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
 #define ROBOT_DRIVE_DUTY       25
 #define ROBOT_TURN_DUTY        15
 #define ROBOT_SPIN_DUTY        25
 #define ROBOT_CMD_TIMEOUT_MS   1500U
+#define ROBOT_MOTOR_OUTPUT_ENABLED 1
+#define ROBOT_RAMP_STEP 2
+
+static INT robot_ramp_duty(INT current, INT target)
+{
+    // If the direction changes, return to zero first.
+    if ((current > 0 && target < 0) ||
+        (current < 0 && target > 0))
+    {
+        target = 0;
+    }
+
+    if (current < target)
+    {
+        current += ROBOT_RAMP_STEP;
+
+        if (current > target)
+            current = target;
+    }
+    else if (current > target)
+    {
+        current -= ROBOT_RAMP_STEP;
+
+        if (current < target)
+            current = target;
+    }
+
+    return current;
+}
 
 static void robot_cmd_test_task(INT stacd, void *exinf)
 {
@@ -86,10 +115,20 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     UINT have_command = 0U;
     UINT estop_latched = 0U;
     UINT motor_fault = 0U;
+    UINT armed = 0U; // cannot move at all 
+    UINT debug_cycles = 0U;
 
     // Packed movement modes: 0 through 5.
-    INT desired_mode = 0;
-    INT applied_mode = 0;
+    INT desired_mode = WIFI_DRIVE_MODE_STOP;
+    UINT desired_throttle = 0U;
+
+    // Simulated motor outputs, updated gradually.
+    INT applied_left_duty = 0;
+    INT applied_right_duty = 0;
+
+    // Remember what was last printed.
+    INT logged_mode = -1;
+    UINT logged_throttle = 16U;
 
     er = motor_init();
 
@@ -113,6 +152,25 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     {
         UINT stop_requested = 0U;
 
+        if (++debug_cycles >= 100U)
+        {
+            debug_cycles = 0U;
+
+            tm_printf(
+                (UB*)"[ROBOT DEBUG] Armed=%u Mode=%d Throttle=%u\n",
+                (unsigned)armed,
+                desired_mode,
+                (unsigned)desired_throttle
+            );
+        }
+
+        if (wifi_get_state() != WIFI_LINK_CONNECTED)
+        {
+            armed = 0U;
+            desired_mode = 0;
+            have_command = 0U;
+        }
+
         // Drain queued commands, keeping the latest valid DRIVE.
         for (INT i = 0; i < 8; i++)
         {
@@ -128,7 +186,22 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 break;
             }
 
-            if (cmd.id == WIFI_CMD_ESTOP)
+            if (cmd.id == WIFI_CMD_START)
+            {
+                if (wifi_get_state() == WIFI_LINK_CONNECTED &&
+                    !estop_latched && !motor_fault)
+                {
+                    armed = 1U;
+                    desired_mode = 0;
+                    have_command = 0U;
+
+                    tm_printf((UB*)"[ROBOT] START received - armed\n");
+                }
+
+                // Do not execute any queued DRIVE in this iteration.
+                break;
+            }
+            else if (cmd.id == WIFI_CMD_ESTOP)
             {
                 estop_latched = 1U;
                 stop_requested = 1U;
@@ -141,17 +214,27 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             }
             else if (cmd.id == WIFI_CMD_DRIVE)
             {
-                UINT move = WIFI_DRIVE_MOVE(cmd.arg);
-                UINT steer = WIFI_DRIVE_STEER(cmd.arg);
-
-                if (move <= 1U && steer <= 2U)
+                if (!armed || wifi_get_state() != WIFI_LINK_CONNECTED)
                 {
-                    desired_mode = (INT)(move | (steer << 1));
+                    desired_mode = 0;
+                    continue;
+                }
+                UINT mode = WIFI_DRIVE_MODE(cmd.arg);
+                UINT throttle = WIFI_DRIVE_THROTTLE(cmd.arg);
+
+                if (mode <= WIFI_DRIVE_MODE_REVERSE &&
+                    ((mode == WIFI_DRIVE_MODE_STOP && throttle == 0U) ||
+                    (mode != WIFI_DRIVE_MODE_STOP && throttle > 0U)))
+                {
+                    desired_mode = (INT)mode;
+                    desired_throttle = throttle;
                 }
                 else
                 {
+                    // Invalid command: request STOP.
                     stop_requested = 1U;
                     desired_mode = 0;
+                    desired_throttle = 0U;
                 }
             }
             else
@@ -170,7 +253,10 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         }
 
         // Explicit STOP or a latched fault overrides DRIVE.
-        if (stop_requested || estop_latched || motor_fault)
+        if (!armed || wifi_get_state() != WIFI_LINK_CONNECTED ||
+            stop_requested ||
+            estop_latched ||
+            motor_fault)
         {
             desired_mode = 0;
         }
@@ -186,97 +272,147 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         {
             desired_mode = 0;
         }
+        
+        if (desired_mode == WIFI_DRIVE_MODE_STOP)
+        {
+            desired_throttle = 0U;
+        }
 
         // Retry stopping if the motor driver reports a fault.
         if (motor_fault)
         {
+            applied_left_duty = 0;
+            applied_right_duty = 0;
             (void)motor_stop_all();
             tk_dly_tsk(20);
             continue;
         }
+        INT target_left_duty = 0;
+        INT target_right_duty = 0;
 
-        // Only update PWM when the desired mode changes.
-        if (desired_mode != applied_mode)
+        switch (desired_mode)
         {
-            INT left_duty = 0;
-            INT right_duty = 0;
+            case WIFI_DRIVE_MODE_STOP:
+                break;
 
-            switch (desired_mode)
-            {
-                case 0: // STOP
-                    break;
+            case WIFI_DRIVE_MODE_FORWARD:
+                target_left_duty = ROBOT_DRIVE_DUTY;
+                target_right_duty = ROBOT_DRIVE_DUTY;
+                break;
 
-                case 1: // FORWARD
-                    left_duty  = ROBOT_DRIVE_DUTY;
-                    right_duty = ROBOT_DRIVE_DUTY;
-                    break;
+            case WIFI_DRIVE_MODE_SPIN_LEFT:
+                target_left_duty = -ROBOT_SPIN_DUTY;
+                target_right_duty = ROBOT_SPIN_DUTY;
+                break;
 
-                case 2: // LEFT on the spot
-                    left_duty  = -ROBOT_SPIN_DUTY;
-                    right_duty =  ROBOT_SPIN_DUTY;
-                    break;
+            case WIFI_DRIVE_MODE_FORWARD_LEFT:
+                target_left_duty = ROBOT_TURN_DUTY;
+                target_right_duty = ROBOT_DRIVE_DUTY;
+                break;
 
-                case 3: // FORWARD + LEFT
-                    left_duty  = ROBOT_TURN_DUTY;
-                    right_duty = ROBOT_DRIVE_DUTY;
-                    break;
+            case WIFI_DRIVE_MODE_SPIN_RIGHT:
+                target_left_duty = ROBOT_SPIN_DUTY;
+                target_right_duty = -ROBOT_SPIN_DUTY;
+                break;
 
-                case 4: // RIGHT on the spot
-                    left_duty  =  ROBOT_SPIN_DUTY;
-                    right_duty = -ROBOT_SPIN_DUTY;
-                    break;
+            case WIFI_DRIVE_MODE_FORWARD_RIGHT:
+                target_left_duty = ROBOT_DRIVE_DUTY;
+                target_right_duty = ROBOT_TURN_DUTY;
+                break;
 
-                case 5: // FORWARD + RIGHT
-                    left_duty  = ROBOT_DRIVE_DUTY;
-                    right_duty = ROBOT_TURN_DUTY;
-                    break;
+            case WIFI_DRIVE_MODE_REVERSE:
+                // Reverse straight only.
+                target_left_duty = -ROBOT_DRIVE_DUTY;
+                target_right_duty = -ROBOT_DRIVE_DUTY;
+                break;
 
-                default:
-                    desired_mode = 0;
-                    break;
-            }
-
-            if (desired_mode == 0)
-            {
-                er = motor_stop_all();
-            }
-            else
-            {
-                er = motor_set_duty(MOTOR_1, left_duty);
-
-                if (er == E_OK)
-                {
-                    er = motor_set_duty(MOTOR_2, right_duty);
-                }
-            }
-
-            if (er != E_OK)
-            {
-                motor_fault = 1U;
-                desired_mode = 0;
-
-                ER stop_er = motor_stop_all();
-
-                tm_printf(
-                    (UB*)"[ROBOT] MOTOR FAULT: %d, stop=%d\n",
-                    (int)er,
-                    (int)stop_er
-                );
-            }
-            else
-            {
-                applied_mode = desired_mode;
-
-                tm_printf(
-                    (UB*)"[ROBOT] Mode=%d L=%d R=%d\n",
-                    applied_mode,
-                    left_duty,
-                    right_duty
-                );
-            }
+            default:
+                desired_mode = WIFI_DRIVE_MODE_STOP;
+                desired_throttle = 0U;
+                break;
         }
 
-        tk_dly_tsk(20);
+        // Scale target duties using throttle 0-15.
+        target_left_duty =
+            (target_left_duty * (INT)desired_throttle) / 15;
+
+        target_right_duty =
+            (target_right_duty * (INT)desired_throttle) / 15;
+
+        if (desired_mode == WIFI_DRIVE_MODE_STOP)
+        {
+            // STOP and safety conditions bypass the ramp.
+            applied_left_duty = 0;
+            applied_right_duty = 0;
+        }
+        else
+        {
+            // Gradually approach the requested motor duties.
+            applied_left_duty =
+                robot_ramp_duty(applied_left_duty,
+                                target_left_duty);
+
+            applied_right_duty =
+                robot_ramp_duty(applied_right_duty,
+                                target_right_duty);
+        }
+
+#if ROBOT_MOTOR_OUTPUT_ENABLED
+        if (desired_mode == WIFI_DRIVE_MODE_STOP)
+        {
+            er = motor_stop_all();
+        }
+        else
+        {
+            er = motor_set_duty(MOTOR_1, applied_left_duty);
+
+            if (er == E_OK)
+            {
+                er = motor_set_duty(MOTOR_2,
+                                    applied_right_duty);
+            }
+        }
+#else
+        // LOG-ONLY TEST: keep the physical motors stopped.
+        er = motor_stop_all();
+#endif
+
+        if (er != E_OK)
+        {
+            motor_fault = 1U;
+            desired_mode = WIFI_DRIVE_MODE_STOP;
+            desired_throttle = 0U;
+            applied_left_duty = 0;
+            applied_right_duty = 0;
+
+            (void)motor_stop_all();
+
+            tm_printf(
+                (UB*)"[ROBOT] MOTOR FAULT=%d\n",
+                (int)er
+            );
+        }
+        else if (desired_mode != logged_mode ||
+                 desired_throttle != logged_throttle ||
+                 applied_left_duty != target_left_duty ||
+                 applied_right_duty != target_right_duty)
+        {
+            tm_printf(
+                (UB*)"[ROBOT] Mode=%d Throttle=%u "
+                     "Target L=%d R=%d Applied L=%d R=%d\n",
+                desired_mode,
+                (unsigned)desired_throttle,
+                target_left_duty,
+                target_right_duty,
+                applied_left_duty,
+                applied_right_duty
+            );
+
+            logged_mode = desired_mode;
+            logged_throttle = desired_throttle;
+        }
+
+        tk_dly_tsk(20);   
     }
 }
 
@@ -284,7 +420,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
 #endif
 
-#if !APP_WIFI_ONLY
+#if !APP_WIFI_ONLY && !APP_REMOTE_DRIVE_TEST
 
 typedef struct { W left; W right; } bench_legacy_encoder_t;
 typedef struct {
@@ -703,7 +839,7 @@ EXPORT INT usermain(void)
     if (er != E_OK) goto wifi_stopped;
 
 
-    #if TM_REST_SERVER
+    #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
     ID robot_tid = app_start_task(
         robot_cmd_test_task,
@@ -723,16 +859,6 @@ EXPORT INT usermain(void)
 
     tm_printf((UB *)"WIFI_ONLY build: application tasks started\n\n");
     
-    #if TM_REST_CLIENT
-
-    ID imu_tid = app_start_task(imu_task, 19, 0, "imu_task");
-
-    if (imu_tid < E_OK)
-    {
-        tm_printf((UB*)"[IMU] Failed to start task\n");
-    }
-
-    #endif
 
 #if TM_REST_CLIENT && !APP_TEST
     /* START GATE, remote side: on the client, CONNECTED means the car has
@@ -746,6 +872,24 @@ EXPORT INT usermain(void)
     }
     tm_printf((UB *)"[GATE] START queued for car: %d\n", (INT)er);
 #endif
+
+#if TM_REST_CLIENT
+
+    if (er == E_OK)
+    {
+        ID imu_tid = app_start_task(
+            imu_task, 19, 0, "imu_task"
+        );
+
+        if (imu_tid < E_OK)
+        {
+            tm_printf(
+                (UB*)"[IMU] Failed to start task\n"
+            );
+        }
+    }
+#endif
+
 #if APP_TEST
     tk_dly_tsk(2000);
     tm_printf((UB *)"[TEST] === test run start ===\n");

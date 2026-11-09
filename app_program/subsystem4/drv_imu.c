@@ -135,7 +135,7 @@ bool imu_accl_config_ok(void)
         return false;
     }
 
-    tm_printf((UB*)"[IMU CONFIG] register=0x%02x\n",(unsigned int)reg_value);
+   // tm_printf((UB*)"[IMU CONFIG] register=0x%02x\n",(unsigned int)reg_value);
 
     return reg_value == 0x47;   
 }
