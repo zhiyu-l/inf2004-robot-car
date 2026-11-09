@@ -37,6 +37,8 @@
  */
 #define TURN_KP_NUMERATOR            (12)
 #define TURN_KP_DENOMINATOR          (1000)
+#define TURN_SLOWDOWN_REMAINING_MM   (25U)
+#define TURN_MIN_APPROACH_DUTY       (16U)
 #define STRAIGHT_CORRECTION_SCALE_UM (10000)
 
 #define PI_SCALED                    (314159U)
@@ -273,6 +275,22 @@ static uint32_t motion_turn_target_mm(
     );
 }
 
+static INT motion_turn_approach_duty(INT duty, uint32_t remaining_mm)
+{
+    uint32_t magnitude = (uint32_t)(duty < 0 ? -duty : duty);
+    uint32_t ramped_magnitude;
+
+    if (remaining_mm >= TURN_SLOWDOWN_REMAINING_MM ||
+        magnitude <= TURN_MIN_APPROACH_DUTY) {
+        return duty;
+    }
+
+    ramped_magnitude = TURN_MIN_APPROACH_DUTY +
+        ((magnitude - TURN_MIN_APPROACH_DUTY) * remaining_mm) /
+            TURN_SLOWDOWN_REMAINING_MM;
+    return duty < 0 ? -(INT)ramped_magnitude : (INT)ramped_magnitude;
+}
+
 static motion_status_t motion_begin(
     motion_state_t state,
     uint32_t target_mm,
@@ -357,6 +375,9 @@ void motion_init(void)
 void motion_update(void)
 {
     ENCODER_COUNTS counts;
+    uint32_t remaining_mm;
+    INT turn_left_duty;
+    INT turn_right_duty;
     int32_t error_um;
     INT correction;
 
@@ -435,6 +456,12 @@ void motion_update(void)
 
     case MOTION_TURN_LEFT:
     case MOTION_TURN_RIGHT:
+        remaining_mm = (UINT)g_motion.target_mm -
+            (UINT)g_motion.distance_mm;
+        turn_left_duty = motion_turn_approach_duty(
+            (INT)g_motion.left_duty, remaining_mm);
+        turn_right_duty = motion_turn_approach_duty(
+            (INT)g_motion.right_duty, remaining_mm);
         error_um =
             (int32_t)motion_ticks_to_um(
                 counts.left,
@@ -458,10 +485,10 @@ void motion_update(void)
 
         (void)motion_apply_duties(
             motion_clamp_duty(
-                (INT)g_motion.left_duty - correction
+                turn_left_duty - correction
             ),
             motion_clamp_duty(
-                (INT)g_motion.right_duty + correction
+                turn_right_duty + correction
             )
         );
         break;

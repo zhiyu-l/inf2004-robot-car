@@ -507,7 +507,7 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_LEFT,
 		125U,
 		175U,
-		50U,
+		70U,
 		100U,
 		500U,
 		300U,
@@ -520,14 +520,14 @@ EXPORT void subsystem5_test(void)
 		positioning_plan.retreat_distance_cm_x10 == 0U &&
 		positioning_plan.straighten_angle_deg_x10 ==
 			positioning_plan.turn_angle_deg_x10 &&
-		positioning_plan.lateral_offset_cm_x10 >= 140U &&
-		positioning_plan.lateral_offset_cm_x10 <= 150U &&
+		positioning_plan.lateral_offset_cm_x10 >= 160U &&
+		positioning_plan.lateral_offset_cm_x10 <= 170U &&
 		positioning_plan.turn_angle_deg_x10 >= 440U &&
 		positioning_plan.turn_angle_deg_x10 <= 460U &&
 		positioning_plan.advance_distance_cm_x10 > 200U &&
 		positioning_plan.advance_distance_cm_x10 < 230U;
 	TEST_CHECK("S5-U21", bounded_positioning_plan,
-		   "near-zero dense-sweep sample is accepted as forward for scan geometry");
+		   "positioning plan applies the 7 cm side-clearance margin");
 
 	positioning_scan[4].valid = 0U;
 	status = s5_profile_plan_positioning(

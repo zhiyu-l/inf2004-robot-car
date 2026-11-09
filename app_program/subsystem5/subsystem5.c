@@ -46,6 +46,7 @@
 #define S5_POSITIONING_ROBOT_WIDTH_CM_X10 (125U)
 #define S5_POSITIONING_ROBOT_LENGTH_CM_X10 (175U)
 #define S5_POSITIONING_CLEARANCE_MARGIN_CM_X10 (50U)
+#define S5_POSITIONING_SIDE_CLEARANCE_MARGIN_CM_X10 (70U)
 #define S5_POSITIONING_DESIRED_FRONT_GAP_CM_X10 (300U)
 #define S5_POSITIONING_STAGING_FRONT_GAP_CM_X10 (450U)
 #define S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10 (100U)
@@ -54,7 +55,7 @@
 #define S5_TURN_RESCAN_SAMPLE_COUNT (5U)
 #define S5_TURN_RESCAN_MIN_VALID_SAMPLES (3U)
 #define S5_TURN_RESCAN_SETTLE_DELAY_MS (300U)
-#define S5_CLEARANCE_MIN_SIDE_NEAR_RUN (2U)
+#define S5_CLEARANCE_MIN_SIDE_NEAR_RUN (1U)
 #define S5_FORWARD_SCAN_RETRIES (2U)
 #define S5_SIDE_SCAN_RETRIES (2U)
 #define S5_SIDE_MAX_FAILED_PULSES (2U)
@@ -448,17 +449,9 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	uint8_t side_failed_count;
 	uint8_t side_valid_count;
 	uint8_t previous_near;
-	uint8_t side_endpoint_near;
-	uint8_t side_inner_near;
-	uint8_t endpoint_confirmed;
 	uint8_t edge_found;
 	uint16_t edge_pulse_us;
 	uint16_t edge_near_pulse_us;
-	uint8_t endpoint_edge_sample_valid;
-	uint16_t endpoint_edge_sample_distance_cm_x10;
-	uint8_t side_endpoint_index;
-	uint8_t side_inner_index;
-	uint8_t confirm_index;
 	uint8_t edge_confirmed;
 	uint8_t timeout_retry;
 	uint8_t timing_valid;
@@ -604,28 +597,19 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		side_pulses = right_side_pulses;
 		pulse_count = (uint8_t)(sizeof(right_side_pulses) /
 			sizeof(right_side_pulses[0]));
-		side_endpoint_index = 0U;
-		side_inner_index = 1U;
 	} else {
 		side_pulses = left_side_pulses;
 		pulse_count = (uint8_t)(sizeof(left_side_pulses) /
 			sizeof(left_side_pulses[0]));
-		side_endpoint_index = 0U;
-		side_inner_index = 1U;
 	}
 	side_near_run = 0U;
 	side_failed_count = 0U;
 	side_valid_count = 0U;
 	side_samples_saved = 0U;
 	previous_near = 0U;
-	side_endpoint_near = 0U;
-	side_inner_near = 0U;
-	endpoint_confirmed = 0U;
 	edge_found = 0U;
 	edge_pulse_us = 0U;
 	edge_near_pulse_us = 0U;
-	endpoint_edge_sample_valid = 0U;
-	endpoint_edge_sample_distance_cm_x10 = 0U;
 	edge_confirmed = 0U;
 	side_timing_valid = s5_capture_uptime_ms(&side_start_ms);
 	tm_printf((UB *)"[S5 CLEAR SCAN] obstacle-side sweep endpoint-first: %s "
@@ -725,8 +709,6 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 			side_near_count++;
 			side_near_run++;
 			previous_near = 1U;
-			if (i == side_endpoint_index) side_endpoint_near = 1U;
-			if (i == side_inner_index) side_inner_near = 1U;
 			edge_near_pulse_us = side_pulses[i];
 			if (side_near_run > side_max_near_run) {
 				side_max_near_run = side_near_run;
@@ -766,88 +748,19 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		}
 		return S5_ULTRASONIC_INVALID;
 	}
-	if (side_endpoint_near != 0U &&
-		side_max_near_run < S5_CLEARANCE_MIN_SIDE_NEAR_RUN) {
-		uint8_t confirm_near_count = 0U;
-		uint16_t confirm_pulse_us;
-
-		for (confirm_index = 0U; confirm_index < 2U; confirm_index++) {
-			uint8_t pulse_index = confirm_index == 0U
-				? side_endpoint_index : side_inner_index;
-
-			confirm_pulse_us = side_pulses[pulse_index];
-			status = scan_position_filtered(
-				confirm_pulse_us,
-				&reading,
-				S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
-				S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
-				S5_SAMPLE_GAP_MS,
-				S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
-				0U,
-				0,
-				0,
-				0);
-			if (status != S5_ULTRASONIC_OK) {
-				tm_printf((UB *)"[S5 CLEAR SCAN] endpoint "
-					"confirmation failed at pulse=%u status=%s\n",
-					(UINT)confirm_pulse_us,
-					(UB *)status_name(status));
-				return status;
-			}
-			if (reading.distance_cm_x10 < nearest_distance_cm_x10) {
-				nearest_distance_cm_x10 =
-					reading.distance_cm_x10;
-			}
-			if (confirm_pulse_us == edge_near_pulse_us) {
-				endpoint_edge_sample_distance_cm_x10 =
-					reading.distance_cm_x10;
-				endpoint_edge_sample_valid = 1U;
-			}
-			if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
-				confirm_near_count++;
-			}
-			tm_printf((UB *)"[S5 CLEAR SCAN] endpoint confirmation "
-				"pulse=%u distance=",
-				(UINT)confirm_pulse_us);
-			print_distance(reading.distance_cm_x10);
-			tm_printf((UB *)" cm\n");
-		}
-		if (confirm_near_count == 2U) {
-			endpoint_confirmed = 1U;
-			if (side_inner_near == 0U) side_near_count++;
-			side_max_near_run =
-				S5_CLEARANCE_MIN_SIDE_NEAR_RUN;
-			tm_printf((UB *)"[S5 CLEAR SCAN] obstacle confirmed at "
-				"endpoint and adjacent inward position\n");
-		} else {
-			tm_printf((UB *)"[S5 CLEAR SCAN] endpoint confirmation "
-				"rejected: near=%u/2\n",
-				(UINT)confirm_near_count);
-		}
-	}
-	/* Confirm the last near return before trusting a detected side edge. */
+	/* Re-sample a near-to-far transition for stronger edge evidence. */
 	if (edge_found != 0U && edge_near_pulse_us != 0U) {
-		uint8_t reused_endpoint_sample = 0U;
-
-		if (endpoint_edge_sample_valid != 0U) {
-			reading.distance_cm_x10 =
-				endpoint_edge_sample_distance_cm_x10;
-			reading.valid = 1U;
-			status = S5_ULTRASONIC_OK;
-			reused_endpoint_sample = 1U;
-		} else {
-			status = scan_position_filtered(
-				edge_near_pulse_us,
-				&reading,
-				S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
-				S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
-				S5_SAMPLE_GAP_MS,
-				S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
-				0U,
-				0,
-				0,
-				0);
-		}
+		status = scan_position_filtered(
+			edge_near_pulse_us,
+			&reading,
+			S5_SIDE_EDGE_CONFIRM_SAMPLE_COUNT,
+			S5_SIDE_EDGE_CONFIRM_MIN_VALID_SAMPLES,
+			S5_SAMPLE_GAP_MS,
+			S5_SIDE_EDGE_CONFIRM_SETTLE_DELAY_MS,
+			0U,
+			0,
+			0,
+			0);
 		if (status != S5_ULTRASONIC_OK) {
 			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation failed "
 				"at pulse=%u status=%s\n",
@@ -873,18 +786,14 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		}
 		if (reading.distance_cm_x10 < S5_DETECT_DISTANCE_X10) {
 			edge_confirmed = 1U;
-			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation%s "
+			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation "
 				"pulse=%u distance=",
-				reused_endpoint_sample != 0U
-					? (UB *)" reused endpoint sample" : (UB *)"",
 				(UINT)edge_near_pulse_us);
 			print_distance(reading.distance_cm_x10);
 			tm_printf((UB *)" cm\n");
 		} else {
-			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation%s "
+			tm_printf((UB *)"[S5 CLEAR SCAN] edge confirmation "
 				"rejected at pulse=%u distance=",
-				reused_endpoint_sample != 0U
-					? (UB *)" reused endpoint sample" : (UB *)"",
 				(UINT)edge_near_pulse_us);
 			print_distance(reading.distance_cm_x10);
 			tm_printf((UB *)" cm\n");
@@ -900,7 +809,7 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 	g_s5_clearance_edge_observation.edge_pulse_us = edge_pulse_us;
 	if (side_near_count == 0U) {
 		g_s5_clearance_edge_observation.edge_confidence = 0U;
-	} else if (edge_confirmed != 0U || endpoint_confirmed != 0U) {
+	} else if (edge_confirmed != 0U) {
 		g_s5_clearance_edge_observation.edge_confidence = 2U;
 	} else if (edge_found != 0U ||
 		 side_max_near_run <= S5_CLEARANCE_MIN_SIDE_NEAR_RUN) {
@@ -923,7 +832,7 @@ static s5_ultrasonic_status_t scan_obstacle_clearance(
 		side_obstacle_detected != 0U
 			? (UB *)"PRESENT" : (UB *)"CLEAR");
 	print_distance(S5_DETECT_DISTANCE_X10);
-	tm_printf((UB *)" cm (requires %u adjacent)\n",
+	tm_printf((UB *)" cm (minimum near positions=%u)\n",
 		(UINT)S5_CLEARANCE_MIN_SIDE_NEAR_RUN);
 
 	servo_error = s5_servo_move_smooth(S5_SERVO_FORWARD_PULSE_US);
@@ -1315,7 +1224,7 @@ static s5_ultrasonic_status_t rescan_turn_limiting_samples(
 		direction,
 		S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 		S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-		S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
+		S5_POSITIONING_SIDE_CLEARANCE_MARGIN_CM_X10,
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_RESCAN_LIMIT_DEG_X10,
 		&unused_angle,
@@ -1616,7 +1525,7 @@ static void print_positioning_plan(
 		direction,
 		S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 		S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-		S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
+		S5_POSITIONING_SIDE_CLEARANCE_MARGIN_CM_X10,
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_MAX_ANGLE_DEG_X10,
 		&turn_angle_deg_x10,
@@ -1676,7 +1585,7 @@ static void print_positioning_plan(
 				direction,
 				S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 				S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-				S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
+				S5_POSITIONING_SIDE_CLEARANCE_MARGIN_CM_X10,
 				S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 				600U,
 				&limit_turn_angle_deg_x10,
@@ -1711,7 +1620,7 @@ static void print_positioning_plan(
 		direction,
 		S5_POSITIONING_ROBOT_WIDTH_CM_X10,
 		S5_POSITIONING_ROBOT_LENGTH_CM_X10,
-		S5_POSITIONING_CLEARANCE_MARGIN_CM_X10,
+		S5_POSITIONING_SIDE_CLEARANCE_MARGIN_CM_X10,
 		S5_TURN_SENSOR_FORWARD_OFFSET_CM_X10,
 		S5_TURN_MAX_ANGLE_DEG_X10,
 		S5_POSITIONING_DESIRED_FRONT_GAP_CM_X10,
