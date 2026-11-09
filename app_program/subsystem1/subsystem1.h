@@ -35,7 +35,6 @@ enum {
    WIFI_TOPIC_HUMP_PEAK_MM,	/* highest hump peak, whole mm         */
    WIFI_TOPIC_OBSTACLE_CM_X10,	/* nearest obstacle, tenths of a cm    */
    WIFI_TOPIC_OBSTACLE_STATUS,	/* Buddy 5 bypass phase/status         */
-   WIFI_TOPIC_BARCODE,		/* last decoded barcode symbol         */
    WIFI_TOPIC_FAULT,		/* system fault bitmask                */
    WIFI_TOPIC_COUNT
 };
@@ -52,8 +51,6 @@ enum {
 #define WIFI_MAX_OBSTACLE_CM_X10   4000
 #define WIFI_BITS_OBSTACLE_STATUS  3	/* Buddy 5 status: 0..7              */
 #define WIFI_MAX_OBSTACLE_STATUS   7
-#define WIFI_BITS_BARCODE          6	/* PROVISIONAL (Buddy 3): 64 symbols */
-#define WIFI_MAX_BARCODE           63
 #define WIFI_BITS_FAULT           16	/* PROVISIONAL (team): fault word    */
 #define WIFI_MAX_FAULT             0xFFFF
 
@@ -75,14 +72,13 @@ enum {
  *  bit n of the frame is bit (n % 8) of byte (n / 8).
  *    bits  0- 7  seq              frame counter, wraps at 255
  *    bits  8-10  link             WIFI_LINK_STATE
- *    bits 11-17  present          1 bit per WIFI_TOPIC: value received
- *    bits 18-20  state
- *    bits 21-34  distance_mm
- *    bits 35-41  hump_peak_mm
- *    bits 42-53  obstacle_cm_x10
- *    bits 54-56  obstacle_status (Buddy 5 phase)
- *    bits 57-62  barcode
- *    bits 63-78  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
+ *    bits 11-16  present          1 bit per WIFI_TOPIC: value received
+ *    bits 17-19  state
+ *    bits 20-33  distance_mm
+ *    bits 34-40  hump_peak_mm
+ *    bits 41-52  obstacle_cm_x10
+ *    bits 53-55  obstacle_status (Buddy 5 phase)
+ *    bits 56-71  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
  *  tools/wifi_mqtt_tool.py decodes it.  Change both together.
  * ------------------------------------------------------------------ */
 #define WIFI_BITS_SEQ    8
@@ -90,9 +86,8 @@ enum {
 #define WIFI_FRAME_BITS  (WIFI_BITS_SEQ + WIFI_BITS_LINK + WIFI_TOPIC_COUNT + \
 			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_MM +        \
 			  WIFI_BITS_HUMP_PEAK_MM + WIFI_BITS_OBSTACLE_CM_X10 + \
-			  WIFI_BITS_OBSTACLE_STATUS + \
-			  WIFI_BITS_BARCODE + WIFI_BITS_FAULT)
-#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 79 bits -> 10 */
+			  WIFI_BITS_OBSTACLE_STATUS + WIFI_BITS_FAULT)
+#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 72 bits -> 9 */
 
 /* ------------------------------------------------------------------ *
  *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)
@@ -117,12 +112,11 @@ enum {
    in 3 bits, so one command can never be half applied.
      bit  0     movement  0 = stop, 1 = forward
      bits 1-2   steering  0 = straight, 1 = left, 2 = right (3 invalid)
-   The values equal subsystem4's MOVE_CMD and STEER_CMD enums
-   (subsystem4/controller_http.h), so the remote can send its
-   CONTROLLER_COMMAND as
-     wifi_command_send(WIFI_CMD_DRIVE,
-                       WIFI_DRIVE_ARG(cmd.movement, cmd.steering));
-   and the car reads it back with WIFI_DRIVE_MOVE() / WIFI_DRIVE_STEER(). */
+   This is the only definition of the DRIVE format: the remote (subsystem4
+   imu_task) sends
+     wifi_command_send(WIFI_CMD_DRIVE, WIFI_DRIVE_ARG(movement, steering));
+   with the WIFI_DRIVE_MOVE_* / WIFI_DRIVE_STEER_* values below, and the
+   car reads it back with WIFI_DRIVE_MOVE() / WIFI_DRIVE_STEER(). */
 #define WIFI_DRIVE_MOVE_STOP       0
 #define WIFI_DRIVE_MOVE_FORWARD    1
 #define WIFI_DRIVE_STEER_STRAIGHT  0

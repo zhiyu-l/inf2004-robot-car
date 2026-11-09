@@ -48,25 +48,24 @@ CMD_TOPIC = "car22/cmd"
 HB_TOPIC = "mtk3smp-pico/heartbeat"   # MQTT_TOPIC in config/wifi_secrets.h
 
 # ---- Telemetry frame: (name, bits), in wire order, LSB first -------------
-# Mirrors the table in subsystem1.h.  7 "present" bits = WIFI_TOPIC_COUNT.
+# Mirrors the table in subsystem1.h.  6 "present" bits = WIFI_TOPIC_COUNT.
 FRAME_FIELDS = [
     ("seq", 8),
     ("link", 3),
-    ("present", 7),
+    ("present", 6),
     ("state", 3),
     ("distance_mm", 14),
     ("hump_peak_mm", 7),
     ("obstacle_cm_x10", 12),
     ("obstacle_status", 3),
-    ("barcode", 6),
     ("fault", 16),
 ]
-FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 79
-FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 10
+FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 72
+FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 9
 
 # Order of the "present" bits = WIFI_TOPIC enum order.
 TOPIC_NAMES = ["state", "distance_mm", "hump_peak_mm",
-               "obstacle_cm_x10", "obstacle_status", "barcode", "fault"]
+               "obstacle_cm_x10", "obstacle_status", "fault"]
 
 OBSTACLE_STATUS_NAMES = [
     "IDLE", "STOPPED", "OFFSET", "SIDE_PRESENT",
@@ -280,13 +279,13 @@ def cmd_rest_status(a):
 
 
 def cmd_selftest(_a):
-    assert FRAME_BITS == 79 and FRAME_BYTES == 10
+    assert FRAME_BITS == 72 and FRAME_BYTES == 9
     cases = [
         {n: (1 << b) - 1 for n, b in FRAME_FIELDS},          # all max
         {n: 0 for n, _ in FRAME_FIELDS},                     # all zero
-        {"seq": 200, "link": 4, "present": 0x7F, "state": 5,
+        {"seq": 200, "link": 4, "present": 0x3F, "state": 5,
          "distance_mm": 682, "hump_peak_mm": 85, "obstacle_cm_x10": 2730,
-         "obstacle_status": 5, "barcode": 21, "fault": 0x2AAA},
+         "obstacle_status": 5, "fault": 0x2AAA},
     ]
     for c in cases:
         assert unpack_bits(pack_bits(c, FRAME_FIELDS), FRAME_FIELDS) == c, c
@@ -300,7 +299,7 @@ def cmd_selftest(_a):
     assert pack_command("start", 31, -1) == bytes([0xFA, 0xFF, 0xFF])
     assert pack_command("estop") == bytes([0x04])
     assert pack_command("drive", 12, drive_arg("forward", "left")) == bytes([0x65, 3, 0])
-    print("selftest: OK (frame 79 bits = 10 bytes; commands match the C tests)")
+    print("selftest: OK (frame 72 bits = 9 bytes; commands match the C tests)")
 
 
 def main():

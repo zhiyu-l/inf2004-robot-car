@@ -3,8 +3,12 @@
  *	REST (HTTP/1.1) client for micro T-Kernel (RP2040, NO_SYS=1): the
  *	controller.
  *
- *	Built only with make NET=lwip REST=client.  Talks to the car at
- *	REST_SERVER_IP:REST_PORT (config/wifi_secrets.h).  Every 100 ms tick:
+ *	Built only with make NET=lwip REST=client.  Talks to the car on
+ *	REST_PORT.  The car's address comes from its discovery beacon
+ *	(REST_DISC in rest_utk.h): the first beacon sets it, and a beacon from
+ *	a new address moves the client there.  REST_SERVER_IP in
+ *	config/wifi_secrets.h is optional, a starting guess until the first
+ *	beacon (and the only address if REST_DISC is 0).  Every 100 ms tick:
  *	  - a command queued by wifi_command_send() goes first, as POST /cmd
  *	    (3 tries, then dropped)
  *	  - otherwise, every REST_TELEMETRY_MS, GET /telemetry
@@ -31,9 +35,12 @@
  */
 
 #include "rest_utk_internal.h"
+#if REST_DISC
+#include "lwip/udp.h"
+#endif
 
-#ifndef REST_SERVER_IP
-#error "REST=client needs REST_SERVER_IP in config/wifi_secrets.h (the IP the server Pico prints)"
+#if !REST_DISC && !defined(REST_SERVER_IP)
+#error "REST=client with REST_DISC 0 needs REST_SERVER_IP in config/wifi_secrets.h (the IP the server Pico prints)"
 #endif
 
 /* How often to GET /telemetry.  Override in config/wifi_secrets.h. */
@@ -65,6 +72,7 @@ static struct {
 	struct tcp_pcb	*pcb;		/* non-NULL while a request is open */
 	ip_addr_t	server;
 	u8_t		started;
+	u8_t		known;		/* 1 once server holds a car address */
 	u8_t		busy;
 	u8_t		kind;		/* REQ_CMD / REQ_TEL                 */
 	u8_t		tries;		/* failed attempts of the held cmd   */
@@ -77,6 +85,11 @@ static struct {
 	u16_t		resp_len;
 	char		resp[CLI_RESP_MAX + 1];
 } cli;
+
+/* The car's address as text, for log lines and the Host header.
+ * ipaddr_ntoa() reuses one static buffer: fine, as only this task calls
+ * it, but use the result before calling it again. */
+#define CAR_IP() ipaddr_ntoa(&cli.server)
 
 static int link_ok(void)
 {
@@ -96,13 +109,13 @@ static void cli_finish(int status, const UB *body, int blen)
 		cli.fails = 0;
 		if (!cli.connected) {
 			cli.connected = 1;
-			tm_printf((UB*)"rest: server " REST_SERVER_IP " reachable\n");
+			tm_printf((UB*)"rest: server %s reachable\n", CAR_IP());
 		}
 	} else if (cli.fails < 255) {
 		cli.fails++;
 		if (cli.connected && cli.fails >= CLI_DOWN_AFTER) {
 			cli.connected = 0;
-			tm_printf((UB*)"rest: server " REST_SERVER_IP " unreachable\n");
+			tm_printf((UB*)"rest: server %s unreachable\n", CAR_IP());
 		}
 	}
 
@@ -238,8 +251,8 @@ static void cli_err(void *arg, err_t err)
 {
 	(void)arg;
 	if (cli.fails == 0 || REST_VERBOSE) {
-		tm_printf((UB*)"rest: TX request to " REST_SERVER_IP " failed, err=%d\n",
-			  (int)err);
+		tm_printf((UB*)"rest: TX request to %s failed, err=%d\n",
+			  CAR_IP(), (int)err);
 	}
 	cli.pcb = NULL;
 	cli_finish(-1, NULL, 0);
@@ -258,14 +271,18 @@ static err_t cli_connected(void *arg, struct tcp_pcb *pcb, err_t err)
 
 	if (cli.kind == REQ_CMD) {
 		n = str_append(req, n, sizeof(req), "POST /cmd HTTP/1.1\r\n"
-			       "Host: " REST_SERVER_IP "\r\n"
+			       "Host: ");
+		n = str_append(req, n, sizeof(req), CAR_IP());
+		n = str_append(req, n, sizeof(req), "\r\n"
 			       "Content-Type: application/octet-stream\r\n"
 			       "Content-Length: ");
 		n = uint_append(req, n, sizeof(req), cli.cmd_len);
 		n = str_append(req, n, sizeof(req), "\r\nConnection: close\r\n\r\n");
 	} else {
 		n = str_append(req, n, sizeof(req), "GET /telemetry HTTP/1.1\r\n"
-			       "Host: " REST_SERVER_IP "\r\n"
+			       "Host: ");
+		n = str_append(req, n, sizeof(req), CAR_IP());
+		n = str_append(req, n, sizeof(req), "\r\n"
 			       "Connection: close\r\n\r\n");
 	}
 
@@ -316,15 +333,88 @@ static void cli_start_request(u8_t kind)
 	}
 }
 
+#if REST_DISC
+static struct udp_pcb *disc_pcb;
+static u8_t            disc_warned;
+
+/* lwIP calls this from cyw43_poll() on cyw43_utk_task (same task as
+ * everything else here, so no lock) for every packet to REST_DISC_PORT. */
+static void cli_beacon(void *arg, struct udp_pcb *pcb, struct pbuf *p,
+		       const ip_addr_t *addr, u16_t port)
+{
+	u8_t id = 0;
+
+	(void)arg;
+	(void)pcb;
+	(void)port;
+	if (p == NULL) {
+		return;
+	}
+	/* Ours = exactly 1 byte, equal to REST_DISC_ID.  Anything else on
+	 * this port is someone else's traffic: ignore it. */
+	if (p->tot_len == 1U) {
+		(void)pbuf_copy_partial(p, &id, 1, 0);
+	}
+	pbuf_free(p);
+	if (id != (u8_t)REST_DISC_ID || addr == NULL || !IP_IS_V4(addr)) {
+		return;
+	}
+	if (cli.known && ip_addr_cmp(addr, &cli.server)) {
+		return;			/* same car, same address: nothing to do */
+	}
+
+	ip_addr_copy(cli.server, *addr);
+	cli.known = 1;
+	tm_printf((UB*)"rest: found car at %s (beacon)\n", CAR_IP());
+
+	/* A request still open to the old address would only time out
+	 * after 3 s.  Drop it without counting a failed try: a held command
+	 * is kept and goes to the new address on the next tick. */
+	if (cli.busy) {
+		cli_abort();
+		cli.busy = 0;
+	}
+	cli.connected = 0;	/* "reachable" is printed again for the new IP */
+	cli.fails = 0;
+}
+
+/* Open the beacon listener.  Retried from cli_tick until it works. */
+static void cli_disc_listen(void)
+{
+	struct udp_pcb *pcb = udp_new();
+
+	if (pcb != NULL && udp_bind(pcb, IP_ADDR_ANY, REST_DISC_PORT) == ERR_OK) {
+		udp_recv(pcb, cli_beacon, NULL);
+		disc_pcb = pcb;
+		tm_printf((UB*)"rest: listening for car beacon on UDP %d\n",
+			  REST_DISC_PORT);
+		return;
+	}
+	if (pcb != NULL) {
+		udp_remove(pcb);
+	}
+	if (!disc_warned) {
+		disc_warned = 1;
+		tm_printf((UB*)"rest: beacon listener failed, retrying\n");
+	}
+}
+#endif
+
 static void cli_tick(void *arg)
 {
 	(void)arg;
 
+#if REST_DISC
+	if (disc_pcb == NULL) {
+		cli_disc_listen();
+	}
+#endif
+
 	if (cli.busy) {
 		if (++cli.ticks >= CLI_TIMEOUT_TICKS) {
 			if (cli.fails == 0 || REST_VERBOSE) {
-				tm_printf((UB*)"rest: TX request to " REST_SERVER_IP
-					  " timed out, no reply\n");
+				tm_printf((UB*)"rest: TX request to %s timed out,"
+					  " no reply\n", CAR_IP());
 			}
 			cli_abort();
 			cli_finish(-1, NULL, 0);
@@ -335,7 +425,7 @@ static void cli_tick(void *arg)
 		cli.tel_elapsed = (u16_t)(cli.tel_elapsed + CLI_TICK_MS);
 	}
 
-	if (!cli.busy && link_ok()) {
+	if (!cli.busy && cli.known && link_ok()) {
 		/* Commands first: a STOP must not wait behind telemetry. */
 		if (cli.cmd_len == 0 && rest_utk_app_cmd_take != NULL) {
 			int n = rest_utk_app_cmd_take(cli.cmd, (int)sizeof(cli.cmd));
@@ -359,13 +449,26 @@ void rest_utk_start(void)
 	}
 	cli.started = 1;
 
-	if (!ip4addr_aton(REST_SERVER_IP, ip_2_ip4(&cli.server))) {
+#ifdef REST_SERVER_IP
+	/* Optional starting guess.  With REST_DISC on, the first beacon
+	 * replaces it if the car is somewhere else. */
+	if (ip4addr_aton(REST_SERVER_IP, ip_2_ip4(&cli.server))) {
+		IP_SET_TYPE(&cli.server, IPADDR_TYPE_V4);
+		cli.known = 1;
+		tm_printf((UB*)"rest: client -> http://%s:%d\n", CAR_IP(), REST_PORT);
+	} else {
 		tm_printf((UB*)"rest: bad REST_SERVER_IP \"" REST_SERVER_IP "\"\n");
+#if !REST_DISC
 		return;			/* stays stopped until reflashed */
+#endif
 	}
-	IP_SET_TYPE(&cli.server, IPADDR_TYPE_V4);
-
-	tm_printf((UB*)"rest: client -> http://" REST_SERVER_IP ":%d\n", REST_PORT);
+#endif
+#if REST_DISC
+	if (!cli.known) {
+		tm_printf((UB*)"rest: client waiting for the car's beacon\n");
+	}
+	cli_disc_listen();
+#endif
 	sys_timeout(CLI_TICK_MS, cli_tick, NULL);
 }
 

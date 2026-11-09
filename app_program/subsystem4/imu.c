@@ -1,7 +1,6 @@
 #include "cyw43_utk.h"
 #include "imu.h"
 #include "drv_imu.h"
-#include "controller_http.h"
 #include "../subsystem1/subsystem1.h"
 
 #define FORWARD_THRESHOLD  0.35f
@@ -59,24 +58,24 @@ EXPORT void imu_task(INT stacd, void *exinf)
         // );
         
         // Default: STOP and STRAIGHT
-        uint8_t movement = MOVE_STOP;
-        uint8_t steering = STEER_STRAIGHT;
+        UB movement = WIFI_DRIVE_MOVE_STOP;
+        UB steering = WIFI_DRIVE_STEER_STRAIGHT;
         if (imu_ok)
         {
                 // Forward tilt
             if (a_Y > FORWARD_THRESHOLD)
             {
-                movement = MOVE_FORWARD;
+                movement = WIFI_DRIVE_MOVE_FORWARD;
             }
 
             // Sideways tilt
             if (a_X > STEERING_THRESHOLD)
             {
-                steering = STEER_LEFT;
+                steering = WIFI_DRIVE_STEER_LEFT;
             }
             else if (a_X < -STEERING_THRESHOLD)
             {
-                steering = STEER_RIGHT;
+                steering = WIFI_DRIVE_STEER_RIGHT;
             }
         }
         else
@@ -85,14 +84,15 @@ EXPORT void imu_task(INT stacd, void *exinf)
             tm_printf((UB*)"[IMU] ERROR: Accelerometer read failed\n");
         }
 
-        // combining movement and steering into 1 byte
-        CONTROLLER_COMMAND command = pack_command(movement, steering);
+        // movement + steering packed into the 3-bit DRIVE argument
+        // (format owned by subsystem1, see WIFI_DRIVE_ARG in subsystem1.h)
+        H arg = WIFI_DRIVE_ARG(movement, steering);
 
-        ER send_result = wifi_command_send(WIFI_CMD_DRIVE, (H)command);
+        ER send_result = wifi_command_send(WIFI_CMD_DRIVE, arg);
 
         // tm_printf(
         //     (UB*)"[REST] command=%d result=%d\n",
-        //     (int)command,
+        //     (int)arg,
         //     (int)send_result
         // );
 
@@ -113,12 +113,11 @@ EXPORT void imu_task(INT stacd, void *exinf)
         //     (int)(a_Z * 1000)
         // );
 
-        // verify command before and after packing
         tm_printf(
             (UB*)"[CONTROL] Move:%d Steer:%d Packed:%d\n",
-            (int)unpack_movement(command),
-            (int)unpack_steering(command),
-            (int)command
+            (int)movement,
+            (int)steering,
+            (int)arg
         );
 
         // Existing Wi-Fi status monitoring
