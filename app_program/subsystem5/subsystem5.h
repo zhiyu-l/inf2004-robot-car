@@ -59,6 +59,7 @@ typedef struct
 	uint8_t side_near_count;
 	uint8_t side_max_near_run;
 	uint8_t side_pulse_count;
+	uint8_t obstacle_detected;
 	uint8_t edge_found;
 	uint16_t edge_pulse_us;
 	/* 0=no side evidence, 1=weak/edge evidence, 2=strong evidence. */

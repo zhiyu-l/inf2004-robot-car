@@ -9,8 +9,8 @@
 #define S5_SERVO_PWM_DIV          (640U)
 #define S5_SERVO_PWM_TOP          (62499U)
 #define S5_SERVO_RESET_WAIT_LIMIT (100U)
-#define S5_SERVO_MIN_PULSE_US     (950U)
-#define S5_SERVO_MAX_PULSE_US     (2050U)
+#define S5_SERVO_MIN_PULSE_US     (900U)
+#define S5_SERVO_MAX_PULSE_US     (2200U)
 
 #define S5_SERVO_PWM_CSR     (PWM_BASE + PWM_CHx_CSR + (S5_SERVO_PWM_SLICE * 0x14U))
 #define S5_SERVO_PWM_DIV_REG (PWM_BASE + PWM_CHx_DIV + (S5_SERVO_PWM_SLICE * 0x14U))
@@ -38,7 +38,7 @@ ER s5_servo_init(void)
     out_w(S5_SERVO_PWM_CC, 0U);
     out_w(S5_SERVO_PWM_CSR, PWM_CH_CSR_EN);
 
-    return s5_servo_set_pulse_us(1500U);
+    return s5_servo_set_pulse_us(S5_SERVO_FORWARD_PULSE_US);
 }
 
 ER s5_servo_set_pulse_us(uint16_t pulse_us)

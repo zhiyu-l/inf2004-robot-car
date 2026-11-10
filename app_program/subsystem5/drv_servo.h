@@ -6,6 +6,8 @@
 #include <tk/tkernel.h>
 
 #define S5_SERVO_PIN (15U)
+/* Provisional chassis-forward reference; confirm with the physical sweep. */
+#define S5_SERVO_FORWARD_PULSE_US (1600U)
 
 /* Dense sweep runs only after Buddy 5 has received confirmation that the car stopped. */
 #define S5_OBSTACLE_DENSE_SWEEP_ENABLE (1U)

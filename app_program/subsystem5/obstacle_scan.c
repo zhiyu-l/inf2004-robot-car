@@ -13,11 +13,14 @@
 #define S5_SCAN_DIRECTION_MIN_ADVANTAGE (3U)
 #define S5_COARSE_DIRECTION_MIN_FAR_RANGE_CM_X10 (350U)
 #define S5_COARSE_DIRECTION_MIN_ADVANTAGE_CM_X10 (200U)
-#define S5_MIN_VALID_SCAN_PINGS         (3U)
+/* Two-ping coarse positions are admitted only after the scanner's agreement
+ * checks; otherwise it takes a third ping or marks the position incomplete. */
+#define S5_MIN_VALID_SCAN_PINGS         (2U)
 #define S5_POSITIONING_MAX_LATERAL_CM_X10 (300U)
 #define S5_POSITIONING_MAX_ADVANCE_CM_X10 (400U)
 #define S5_POSITIONING_MAX_NEAR_ANGLE_DEG_X10 (250)
 #define S5_POSITIONING_MAX_TURN_ANGLE_DEG_X10 (650U)
+#define S5_POSITIONING_FORWARD_ANGLE_TOLERANCE_DEG_X10 (10)
 
 typedef struct
 {
@@ -26,21 +29,34 @@ typedef struct
 } s5_servo_angle_calibration_t;
 
 static const s5_servo_angle_calibration_t s5_servo_angle_calibration[] = {
-    /* Endpoint estimates pending physical confirmation with TEST=1. */
-    { 950U, -350},
-    {1000U, -300},
-    {1050U, -250},
-    {1150U, -150},
-    {1250U, -100},
-    {1350U,    0},
-    {1450U,    0},
-    {1550U,    0},
-    {1650U,  150},
-    {1750U,  300},
-    {1850U,  350},
-    {1950U,  350},
-    {2000U,  350},
-    {2050U,  350}
+    /* Visual estimates; 2150/2200 us are extrapolated from measured sweep. */
+    { 900U, -600},
+    { 950U, -580},
+    {1000U, -550},
+    {1050U, -530},
+    {1100U, -430},
+    {1150U, -380},
+    {1200U, -370},
+    {1250U, -310},
+    {1300U, -220},
+    {1350U, -180},
+    {1400U, -140},
+    {1450U, -130},
+    {1500U,  -80},
+    {1550U,  -50},
+    {1600U,    0},
+    {1650U,   50},
+    {1700U,  100},
+    {1750U,  120},
+    {1800U,  150},
+    {1850U,  200},
+    {1900U,  250},
+    {1950U,  290},
+    {2000U,  330},
+    {2050U,  380},
+    {2100U,  420},
+    {2150U,  460},
+    {2200U,  500}
 };
 
 typedef struct
@@ -940,7 +956,11 @@ s5_profile_status_t s5_profile_plan_positioning(
                 S5_PLAN_REJECTION_INVALID_SCAN_SAMPLE;
             return S5_PROFILE_OK;
         }
-        if (samples[i].angle_deg_x10 == 0) {
+        if (samples[i].angle_deg_x10 != S5_SCAN_ANGLE_UNCALIBRATED &&
+            samples[i].angle_deg_x10 >=
+                -S5_POSITIONING_FORWARD_ANGLE_TOLERANCE_DEG_X10 &&
+            samples[i].angle_deg_x10 <=
+                S5_POSITIONING_FORWARD_ANGLE_TOLERANCE_DEG_X10) {
             centre_found = 1U;
         }
         if ((uint16_t)near_counts[i] * 5U <
