@@ -18,6 +18,7 @@
 #include "subsystem5/subsystem5.h"
 #include "subsystem5/obstacle_scan.h"
 #include "bench_config.h"
+#include "robot_mode_sm.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
 #include "subsystem4/imu.h"
@@ -99,11 +100,69 @@ EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
 
 #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
+#include "robot_auto_heading.h"
+#include "robot_auto_dryrun.h"
+#include "robot_auto_gate.h"
+
+/* Phase 5C: synchronized, log-only AUTO worker. This is NOT a motor owner.
+ * The gate is solely for diagnostic session tracking. Actual AUTO motor
+ * execution remains disconnected pending cooperative cancellation audits. */
+static ID robot_auto_gate_mutex = 0;
+static robot_auto_gate_t robot_auto_gate_state;
+
+static void robot_auto_gate_publish(int allow)
+{
+    if (robot_auto_gate_mutex <= 0) return;
+    if (tk_loc_mtx(robot_auto_gate_mutex, TMO_FEVR) == E_OK) {
+        robot_auto_gate_set(&robot_auto_gate_state, allow);
+        (void)tk_unl_mtx(robot_auto_gate_mutex);
+    }
+}
+
+static void robot_auto_worker_task(INT stacd, void *exinf)
+{
+    robot_auto_gate_t observed = {0};
+    uint16_t current_generation = 0U;
+    uint16_t ticks = 0U;
+    int was_active = 0;
+    (void)stacd;
+    (void)exinf;
+    tm_printf((UB*)"[AUTO WORKER] started; LOG ONLY; no motor commands\n");
+
+    for (;;) {
+        int snapshot_ok = 0;
+        if (robot_auto_gate_mutex > 0 &&
+            tk_loc_mtx(robot_auto_gate_mutex, TMO_POL) == E_OK) {
+            observed = robot_auto_gate_state;
+            (void)tk_unl_mtx(robot_auto_gate_mutex);
+            snapshot_ok = 1;
+        }
+        /* Failure to obtain a synchronized snapshot means no authorization. */
+        if (!snapshot_ok || !observed.enabled) {
+            if (was_active)
+                tm_printf((UB*)"[AUTO WORKER] cancelled; no motor output\n");
+            was_active = 0;
+            ticks = 0U;
+        } else if (!was_active || observed.generation != current_generation) {
+            current_generation = observed.generation;
+            ticks = 0U;
+            was_active = 1;
+            tm_printf((UB*)"[AUTO WORKER] session=%u started; LOG ONLY\n",
+                      (unsigned)current_generation);
+        } else if (++ticks >= 50U) {
+            ticks = 0U;
+            tm_printf((UB*)"[AUTO WORKER] session=%u alive; MOTORS DISABLED\n",
+                      (unsigned)current_generation);
+        }
+        (void)tk_dly_tsk(20);
+    }
+}
+
 #define ROBOT_DRIVE_DUTY       25
 #define ROBOT_TURN_DUTY        15
 #define ROBOT_SPIN_DUTY        25
 #define ROBOT_CMD_TIMEOUT_MS   1500U
-#define ROBOT_MOTOR_OUTPUT_ENABLED 1
+#define ROBOT_MOTOR_OUTPUT_ENABLED 0 /* SAFE: log-only until physical testing */
 #define ROBOT_RAMP_STEP 2
 
 static INT robot_ramp_duty(INT current, INT target)
@@ -145,9 +204,11 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     UW last_cmd_ms = 0U;
 
     UINT have_command = 0U;
-    UINT estop_latched = 0U;
     UINT motor_fault = 0U;
-    UINT armed = 0U; // cannot move at all 
+    ROBOT_MODE_SM control;
+    robot_heading_tracker_t auto_heading;
+    robot_auto_dryrun_t auto_dryrun;
+    UINT auto_log_count = 0U;
     UINT debug_cycles = 0U;
 
     // Packed movement modes: 0 through 5.
@@ -161,6 +222,12 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     // Remember what was last printed.
     INT logged_mode = -1;
     UINT logged_throttle = 16U;
+
+    robot_mode_init(&control);
+    robot_auto_heading_reset(&auto_heading);
+    robot_auto_dryrun_init(&auto_dryrun);
+    robot_auto_gate_publish(0);
+    tm_printf((UB*)"[CONTROL] Initial owner=MANUAL; DISARMED; motors disabled in this build\n");
 
     er = motor_init();
 
@@ -189,8 +256,9 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             debug_cycles = 0U;
 
             tm_printf(
-                (UB*)"[ROBOT DEBUG] Armed=%u Mode=%d Throttle=%u\n",
-                (unsigned)armed,
+                (UB*)"[ROBOT DEBUG] Owner=%u Armed=%u Mode=%d Throttle=%u\n",
+                (unsigned)control.active,
+                (unsigned)control.armed,
                 desired_mode,
                 (unsigned)desired_throttle
             );
@@ -198,8 +266,11 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
         if (wifi_get_state() != WIFI_LINK_CONNECTED)
         {
-            armed = 0U;
-            desired_mode = 0;
+            robot_auto_gate_publish(0);
+            robot_mode_disarm(&control);
+            robot_auto_heading_reset(&auto_heading);
+            robot_auto_dryrun_cancel(&auto_dryrun);
+            desired_mode = WIFI_DRIVE_MODE_STOP;
             have_command = 0U;
         }
 
@@ -221,13 +292,15 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             if (cmd.id == WIFI_CMD_START)
             {
                 if (wifi_get_state() == WIFI_LINK_CONNECTED &&
-                    !estop_latched && !motor_fault)
+                    !motor_fault && robot_mode_arm_manual(&control))
                 {
-                    armed = 1U;
-                    desired_mode = 0;
+                    desired_mode = WIFI_DRIVE_MODE_STOP;
                     have_command = 0U;
-
-                    tm_printf((UB*)"[ROBOT] START received - armed\n");
+                    tm_printf((UB*)"[CONTROL] MANUAL armed by START\n");
+                }
+                else
+                {
+                    tm_printf((UB*)"[CONTROL] START ignored (not MANUAL or fault)\n");
                 }
 
                 // Do not execute any queued DRIVE in this iteration.
@@ -235,20 +308,86 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             }
             else if (cmd.id == WIFI_CMD_ESTOP)
             {
-                estop_latched = 1U;
+                robot_mode_estop(&control);
+                robot_auto_gate_publish(0);
+                robot_auto_heading_reset(&auto_heading);
+                robot_auto_dryrun_cancel(&auto_dryrun);
                 stop_requested = 1U;
-                desired_mode = 0;
+                desired_mode = WIFI_DRIVE_MODE_STOP;
+                desired_throttle = 0U;
+                have_command = 0U;
+                tm_printf((UB*)"[CONTROL] ESTOP latched; no motor owner\n");
+                break; /* Never execute later DRIVE commands in this pass. */
             }
             else if (cmd.id == WIFI_CMD_STOP)
             {
+                robot_mode_disarm(&control);
+                robot_auto_gate_publish(0);
+                robot_auto_heading_reset(&auto_heading);
+                robot_auto_dryrun_cancel(&auto_dryrun);
                 stop_requested = 1U;
-                desired_mode = 0;
+                desired_mode = WIFI_DRIVE_MODE_STOP;
+                desired_throttle = 0U;
+                have_command = 0U;
+                tm_printf((UB*)"[CONTROL] STOP: disarmed\n");
+                break;
+            }
+            else if (cmd.id == WIFI_CMD_SET_MODE)
+            {
+                ROBOT_OWNER next = ROBOT_OWNER_NONE;
+                if (cmd.arg == WIFI_CONTROL_MODE_MANUAL)
+                    next = ROBOT_OWNER_MANUAL;
+                else if (cmd.arg == WIFI_CONTROL_MODE_AUTO)
+                    next = ROBOT_OWNER_AUTO;
+
+                if (next == ROBOT_OWNER_NONE)
+                {
+                    tm_printf((UB*)"[CONTROL] Invalid SET_MODE=%d\n", (int)cmd.arg);
+                    break;
+                }
+                if (robot_mode_request(&control, next))
+                {
+                    robot_auto_gate_publish(0);
+                    /* Drop the old reference before changing motor ownership.
+                     * Onboard compass is NOT connected in this phase. */
+                    robot_auto_heading_reset(&auto_heading);
+                    robot_auto_dryrun_cancel(&auto_dryrun);
+                    /* Deny both owners before stopping hardware. */
+                    stop_requested = 1U;
+                    desired_mode = WIFI_DRIVE_MODE_STOP;
+                    desired_throttle = 0U;
+                    applied_left_duty = 0;
+                    applied_right_duty = 0;
+                    have_command = 0U;
+                    er = motor_stop_all();
+                    if (er != E_OK)
+                    {
+                        motor_fault = 1U;
+                        robot_mode_estop(&control);
+                        tm_printf((UB*)"[CONTROL] Switch failed: motor stop error=%d\n", (int)er);
+                    }
+                    else if (robot_mode_switch_completed(&control))
+                    {
+                        tm_printf((UB*)"[CONTROL] Motors stopped; owner=%s; DISARMED\n",
+                                  control.active == ROBOT_OWNER_MANUAL ? "MANUAL" : "AUTO");
+                        if (control.active == ROBOT_OWNER_AUTO)
+                        {
+                            tm_printf((UB*)"[AUTO HEADING] Not zeroed: waiting for onboard GY-511; motors disabled\n");
+                            if (robot_auto_dryrun_begin(&auto_dryrun, &control,
+                                 1, wifi_get_state() == WIFI_LINK_CONNECTED))
+                                tm_printf((UB*)"[AUTO DRYRUN] Started (no motor commands)\n");
+                        }
+                    }
+                }
+                /* AUTO is intentionally not linked to motion_execute() yet. */
+                break; /* Do not consume more queued commands this pass. */
             }
             else if (cmd.id == WIFI_CMD_DRIVE)
             {
-                if (!armed || wifi_get_state() != WIFI_LINK_CONNECTED)
+                if (!robot_mode_manual_allowed(&control) ||
+                    wifi_get_state() != WIFI_LINK_CONNECTED)
                 {
-                    desired_mode = 0;
+                    desired_mode = WIFI_DRIVE_MODE_STOP;
                     continue;
                 }
                 UINT mode = WIFI_DRIVE_MODE(cmd.arg);
@@ -284,11 +423,36 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             have_command = 1U;
         }
 
+        /* Phase 5B: run one non-blocking, log-only AUTO step per poll cycle.
+         * The command queue is drained FIRST, so STOP/ESTOP/mode requests
+         * cancel the session before its next step. No motor commands here.
+         * This does NOT execute obstacle avoidance yet. */
+        if (robot_auto_dryrun_tick(&auto_dryrun, &control,
+                1, wifi_get_state() == WIFI_LINK_CONNECTED, motor_fault == 0U))
+        {
+            if (++auto_log_count >= 50U)
+            {
+                auto_log_count = 0U;
+                tm_printf((UB*)"[AUTO DRYRUN] tick=%u; MOTORS DISABLED; compass not attached\n",
+                          (unsigned)auto_dryrun.ticks);
+            }
+        }
+        else
+        {
+            auto_log_count = 0U;
+        }
+
+        /* No motor authorization is granted here. Publish only whether
+         * the log-only worker may simulate an AUTO session. */
+        robot_auto_gate_publish(
+            control.active == ROBOT_OWNER_AUTO && !control.switching &&
+            !control.estop_latched && !stop_requested && !motor_fault &&
+            wifi_get_state() == WIFI_LINK_CONNECTED);
+
         // Explicit STOP or a latched fault overrides DRIVE.
-        if (!armed || wifi_get_state() != WIFI_LINK_CONNECTED ||
-            stop_requested ||
-            estop_latched ||
-            motor_fault)
+        if (!robot_mode_manual_allowed(&control) ||
+            wifi_get_state() != WIFI_LINK_CONNECTED ||
+            stop_requested || motor_fault)
         {
             desired_mode = 0;
         }
@@ -313,6 +477,9 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         // Retry stopping if the motor driver reports a fault.
         if (motor_fault)
         {
+            robot_auto_gate_publish(0);
+            robot_auto_heading_reset(&auto_heading);
+            robot_auto_dryrun_cancel(&auto_dryrun);
             applied_left_duty = 0;
             applied_right_duty = 0;
             (void)motor_stop_all();
@@ -452,7 +619,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
 #endif
 
-#if !APP_WIFI_ONLY && !APP_REMOTE_DRIVE_TEST
+#if !APP_WIFI_ONLY
 
 typedef struct { W left; W right; } bench_legacy_encoder_t;
 typedef struct {
@@ -1415,6 +1582,10 @@ static void bench_publish_distance(const motion_feedback_t *feedback,
 #endif
 }
 
+#endif /* !APP_WIFI_ONLY: reusable bench motion and obstacle helpers */
+
+#if !APP_WIFI_ONLY && !APP_REMOTE_DRIVE_TEST
+
 EXPORT INT usermain(void)
 {
     ER er;
@@ -1864,6 +2035,23 @@ EXPORT INT usermain(void)
 
 
     #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+
+    /* The gate is initialized before either worker is scheduled. */
+    T_CMTX auto_gate_cmtx = {0};
+    auto_gate_cmtx.mtxatr = TA_TFIFO;
+    robot_auto_gate_init(&robot_auto_gate_state);
+    robot_auto_gate_mutex = tk_cre_mtx(&auto_gate_cmtx);
+    if (robot_auto_gate_mutex < E_OK) {
+        tm_printf((UB*)"[AUTO WORKER] mutex init failed=%d; no AUTO task\n",
+                  (int)robot_auto_gate_mutex);
+        goto wifi_stopped;
+    }
+    ID auto_worker_tid = app_start_task(robot_auto_worker_task, 21, 0,
+                                        "robot_auto_worker");
+    if (auto_worker_tid < E_OK) {
+        tm_printf((UB*)"[AUTO WORKER] start failed=%d\n", (int)auto_worker_tid);
+        goto wifi_stopped;
+    }
 
     ID robot_tid = app_start_task(
         robot_cmd_test_task,

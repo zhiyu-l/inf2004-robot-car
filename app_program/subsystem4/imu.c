@@ -12,6 +12,11 @@
 #define IMU_SAMPLE_MS       200
 #define DRIVE_HEARTBEAT_CYCLES 2
 
+// Temporary hardware verification; set to 0 after testing.
+#define IMU_MAG_DIAGNOSTIC 1
+
+
+extern float atan2f(float y, float x);
 
 static UINT imu_calculate_throttle(float ay)
 {
@@ -54,6 +59,20 @@ EXPORT void imu_task(INT stacd, void *exinf)
     drv_imu_init();
 
     tm_printf((UB*)"[IMU] Initialization completed\n");
+
+#if IMU_MAG_DIAGNOSTIC
+    uint8_t mag_ids[3] = {0U, 0U, 0U};
+    bool mag_id_ok = imu_magn_probe(mag_ids);
+    bool mag_supported = mag_id_ok &&
+                         mag_ids[0] == 0x48U &&
+                         mag_ids[1] == 0x34U &&
+                         mag_ids[2] == 0x33U;
+
+    tm_printf((UB*)"[MAG PROBE] ACK=%u ID=%02X-%02X-%02X H43=%u\n",
+              (unsigned)mag_id_ok,
+              (unsigned)mag_ids[0], (unsigned)mag_ids[1],
+              (unsigned)mag_ids[2], (unsigned)mag_supported);
+#endif
 
     for (;;)
     {
@@ -142,6 +161,66 @@ EXPORT void imu_task(INT stacd, void *exinf)
             (unsigned int)mode,
             (unsigned int)throttle
         );
+
+#if IMU_MAG_DIAGNOSTIC
+        if (mag_supported)
+        {
+            float mx = 0.0f, my = 0.0f, mz = 0.0f;
+            bool mag_ok = imu_magn_read(&mx, &my, &mz);
+            tm_printf((UB*)"[MAG RAW] OK=%u X=%d Y=%d Z=%d mG\n",
+                      (unsigned)mag_ok,
+                      (int)(mx * 1000.0f),
+                      (int)(my * 1000.0f),
+                      (int)(mz * 1000.0f));
+
+            if (mag_ok)
+            {
+                float mx_cal = mx - 0.032f;
+                float my_cal = my + 0.1115f;
+
+                float heading = atan2f(my_cal, mx_cal) * 57.2957795f;
+
+                if (heading < 0.0f)
+                {
+                    heading += 360.0f;
+                }
+
+                tm_printf(
+                    (UB*)"[MAG HEADING RAW] %u deg\n",
+                    (unsigned)heading
+                );
+
+                static bool yaw_initialized = false;
+                static float previous_heading = 0.0f;
+                static float clockwise_total = 0.0f;
+
+                if (!yaw_initialized)
+                {
+                    previous_heading = heading;
+                    yaw_initialized = true;
+                }
+
+                float change = heading - previous_heading;
+
+                /* Handle the 0/360 degree boundary. */
+                if (change > 180.0f)
+                    change -= 360.0f;
+
+                if (change < -180.0f)
+                    change += 360.0f;
+
+                clockwise_total += change;
+                previous_heading = heading;
+
+                tm_printf(
+                    (UB*)"[CAR YAW] CW=%d deg\n",
+                    (int)clockwise_total
+                );
+                
+            }
+        }
+        
+#endif
 
         // Use Subsystem 1's shared command format.
         // Pack the mode (3 bits) and throttle (4 bits).
