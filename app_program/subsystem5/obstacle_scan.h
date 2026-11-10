@@ -151,7 +151,8 @@ s5_profile_status_t s5_profile_find_relative_edges(
 );
 
 /*
- * Diagnostic only: compares longest continuous FAR runs on either side.
+ * Compares longest continuous FAR runs on either side. A clear lead is used
+ * as an open-side preference, subject to the positioning-plan safety checks.
  * The scan is low-to-high pulse; on this assembly, low pulse is physical
  * right and high pulse is physical left.
  */
@@ -173,13 +174,26 @@ s5_profile_status_t s5_profile_prefer_coarse_direction(
 );
 
 /*
- * Selects the scan preference when available, otherwise defaults to RIGHT.
- * used_default is nonzero only when there was no direction preference.
+ * Provides deterministic RIGHT-first candidate evaluation order; it does not
+ * select the final route.
+ * used_default is nonzero only when no scan preference was available.
  */
 s5_profile_status_t s5_profile_select_turn_direction(
     s5_obstacle_direction_t preferred_direction,
     s5_obstacle_direction_t *turn_direction,
     uint8_t *used_default
+);
+
+/*
+ * Selects between bounded plans using the measured open-side scan preference.
+ * The preferred side wins only if its edge-derived plan is valid; otherwise
+ * the other valid plan is used. With no clear preference, ties resolve RIGHT.
+ */
+s5_profile_status_t s5_profile_select_positioning_direction(
+    const s5_positioning_plan_t *left_plan,
+    const s5_positioning_plan_t *right_plan,
+    s5_obstacle_direction_t preferred_direction,
+    s5_obstacle_direction_t *selected_direction
 );
 
 /*

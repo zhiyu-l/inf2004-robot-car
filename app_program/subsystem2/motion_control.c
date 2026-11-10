@@ -679,19 +679,58 @@ void motion_stop(void)
         MOTION_FAULT : MOTION_STOPPED;
 }
 
-void motion_set_base_speed(float speed_cms)
+motion_status_t motion_set_base_speed(float speed_cms)
 {
     uint32_t speed_mm_s;
+    INT duty;
+    INT left_duty;
+    INT right_duty;
 
-    if (motion_quantise(
+    if (!motion_quantise(
             speed_cms,
             (float)MOTION_BASE_SPEED_MIN_MM_S / 10.0f,
             (float)MOTION_BASE_SPEED_MAX_MM_S / 10.0f,
             10.0f,
-            &speed_mm_s))
-    {
-        g_motion.speed_mm_s = speed_mm_s;
+            &speed_mm_s)) {
+        return MOTION_INVALID_PARAM;
     }
+
+    if (g_motion.faults != MOTION_FAULT_NONE) return MOTION_FAULTED;
+    g_motion.speed_mm_s = speed_mm_s;
+
+    if (g_motion.busy == 0U) return MOTION_OK;
+
+    duty = motion_speed_to_duty();
+    switch ((motion_state_t)g_motion.state) {
+    case MOTION_FORWARD:
+        left_duty = duty + FORWARD_LEFT_TRIM_DUTY;
+        right_duty = duty + FORWARD_RIGHT_TRIM_DUTY;
+        break;
+    case MOTION_BACKWARD:
+        left_duty = -(duty + BACKWARD_LEFT_TRIM_DUTY);
+        right_duty = -(duty + BACKWARD_RIGHT_TRIM_DUTY);
+        break;
+    case MOTION_TURN_LEFT:
+        left_duty = -(duty + TURN_TRIM_DUTY);
+        right_duty = duty;
+        break;
+    case MOTION_TURN_RIGHT:
+        left_duty = duty + TURN_TRIM_DUTY;
+        right_duty = -duty;
+        break;
+    default:
+        motion_stop();
+        return MOTION_FAULTED;
+    }
+
+    g_motion.left_duty = (int8_t)motion_clamp_duty(left_duty);
+    g_motion.right_duty = (int8_t)motion_clamp_duty(right_duty);
+    if (!motion_apply_duties(
+            (INT)g_motion.left_duty,
+            (INT)g_motion.right_duty)) {
+        return MOTION_FAULTED;
+    }
+    return MOTION_OK;
 }
 
 float motion_get_base_speed(void)

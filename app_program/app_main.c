@@ -36,9 +36,10 @@
 #define BENCH_UPDATE_DELAY_MS     (10U)
 #define BENCH_TELEMETRY_PERIOD_MS (100U)
 #define BENCH_WIFI_START_GATE_ENABLE (0U)
-#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (17000U)
+#define BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS (20000U)
 #define BENCH_OBSTACLE_TURN_MAX_DEG_X10 (3600U)
-#define BENCH_OBSTACLE_OFFSET_MAX_CM_X10 (400U)
+/* Allows bounded encoder-based diagonal correction beyond the 45 cm plan. */
+#define BENCH_OBSTACLE_OFFSET_MAX_CM_X10 (500U)
 #define BENCH_TURN_TRACK_LEFT_MM (110U)
 #define BENCH_TURN_TRACK_RIGHT_MM (110U)
 #define BENCH_TURN_PI_SCALED (314159U)
@@ -410,23 +411,48 @@ static bool bench_s5_stop_requested(bench_result_t *result)
     return false;
 }
 
-static bool bench_update_approach_speed(bool *crawl_speed_selected)
+static motion_status_t bench_update_approach_speed(
+    bool *crawl_speed_selected)
 {
     uint16_t forward_distance_cm_x10;
+    motion_status_t status;
 
-    if (crawl_speed_selected == 0 || *crawl_speed_selected) return false;
+    if (crawl_speed_selected == 0) return MOTION_INVALID_PARAM;
+    if (*crawl_speed_selected) return MOTION_OK;
     if (s5_get_latest_forward_distance(&forward_distance_cm_x10) != E_OK)
-        return false;
+        return MOTION_OK;
     if (forward_distance_cm_x10 > BENCH_APPROACH_BRAKE_DISTANCE_CM_X10)
-        return false;
+        return MOTION_OK;
 
-    motion_set_base_speed(BENCH_APPROACH_CRAWL_SPEED_CMS);
+    status = motion_set_base_speed(BENCH_APPROACH_CRAWL_SPEED_CMS);
+    if (status != MOTION_OK) {
+        tm_printf((UB *)"[BENCH] failed to apply approach crawl setting: "
+            "status=%u\n", (UINT)status);
+        return status;
+    }
     *crawl_speed_selected = true;
     tm_printf((UB *)"[BENCH] approach braking band: forward=%u.%u cm; "
-        "speed reduced to %u mm/s\n",
+        "speed setting changed to %u mm/s (PWM duty clamp applies)\n",
         (UINT)(forward_distance_cm_x10 / 10U),
         (UINT)(forward_distance_cm_x10 % 10U),
         (UINT)(BENCH_APPROACH_CRAWL_SPEED_CMS * 10.0f + 0.5f));
+    return MOTION_OK;
+}
+
+static bool bench_capture_uptime_ms(uint32_t *uptime_ms)
+{
+    SYSTIM now;
+    ER error;
+
+    if (uptime_ms == 0) return false;
+    error = tk_get_otm(&now);
+    if (error != E_OK) {
+        tm_printf((UB *)"[BENCH TIMING] monotonic clock read failed: %d\n",
+            (INT)error);
+        return false;
+    }
+
+    *uptime_ms = (uint32_t)now.lo;
     return true;
 }
 
@@ -443,9 +469,10 @@ static motion_status_t bench_execute_bounded_command(
     int16_t previous_right;
     int16_t start_left;
     int16_t start_right;
-    uint32_t elapsed_ms = 0U;
-    uint32_t left_inactive_ms = 0U;
-    uint32_t right_inactive_ms = 0U;
+    uint32_t start_ms;
+    uint32_t now_ms;
+    uint32_t left_last_progress_ms;
+    uint32_t right_last_progress_ms;
     const char *command_name;
     const char *unit_name;
     uint16_t command_limit_x10;
@@ -490,8 +517,18 @@ static motion_status_t bench_execute_bounded_command(
     start_left = 0;
     start_right = 0;
 
+    feedback = motion_get_feedback();
     previous_left = feedback.left_ticks;
     previous_right = feedback.right_ticks;
+    if (!bench_capture_uptime_ms(&start_ms)) {
+        motion_stop();
+        stop_error = motor_stop_all();
+        tm_printf((UB *)"[BENCH] %s aborted: monotonic clock unavailable; "
+            "stop=%d\n", (UB *)segment_name, (INT)stop_error);
+        return MOTION_FAULTED;
+    }
+    left_last_progress_ms = start_ms;
+    right_last_progress_ms = start_ms;
     tm_printf((UB *)"[BENCH] %s started: %s %u.%u %s\n",
         (UB *)segment_name,
         (UB *)command_name,
@@ -499,7 +536,7 @@ static motion_status_t bench_execute_bounded_command(
         (UINT)(amount_x10 % 10U),
         (UB *)unit_name);
 
-    while (elapsed_ms < BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS) {
+    while (1) {
         motion_update();
         feedback = motion_get_feedback();
 
@@ -531,20 +568,31 @@ static motion_status_t bench_execute_bounded_command(
             return MOTION_OK;
         }
 
+        if (!bench_capture_uptime_ms(&now_ms)) {
+            motion_stop();
+            stop_error = motor_stop_all();
+            tm_printf((UB *)"[BENCH] %s aborted: monotonic clock "
+                "unavailable; stop=%d\n",
+                (UB *)segment_name, (INT)stop_error);
+            return MOTION_FAULTED;
+        }
+        if ((uint32_t)(now_ms - start_ms) >=
+            BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS) {
+            break;
+        }
+
         if (feedback.left_ticks != previous_left) {
             previous_left = feedback.left_ticks;
-            left_inactive_ms = 0U;
-        } else {
-            left_inactive_ms += BENCH_UPDATE_DELAY_MS;
+            left_last_progress_ms = now_ms;
         }
         if (feedback.right_ticks != previous_right) {
             previous_right = feedback.right_ticks;
-            right_inactive_ms = 0U;
-        } else {
-            right_inactive_ms += BENCH_UPDATE_DELAY_MS;
+            right_last_progress_ms = now_ms;
         }
-        if (left_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS ||
-            right_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS) {
+        if ((uint32_t)(now_ms - left_last_progress_ms) >=
+                BENCH_ENCODER_TIMEOUT_MS ||
+            (uint32_t)(now_ms - right_last_progress_ms) >=
+                BENCH_ENCODER_TIMEOUT_MS) {
             motion_stop();
             stop_error = motor_stop_all();
             tm_printf((UB *)"[BENCH] %s aborted: encoder inactivity; "
@@ -558,7 +606,6 @@ static motion_status_t bench_execute_bounded_command(
                 (UB *)segment_name, (INT)stop_error);
             return MOTION_FAULTED;
         }
-        elapsed_ms += BENCH_UPDATE_DELAY_MS;
     }
 
     motion_stop();
@@ -1272,9 +1319,10 @@ EXPORT INT usermain(void)
     UH publish_errors = 0U;
     int16_t previous_left = 0;
     int16_t previous_right = 0;
-    uint32_t elapsed_ms = 0U;
-    uint32_t left_inactive_ms = 0U;
-    uint32_t right_inactive_ms = 0U;
+    uint32_t approach_start_ms = 0U;
+    uint32_t now_ms = 0U;
+    uint32_t left_last_progress_ms = 0U;
+    uint32_t right_last_progress_ms = 0U;
     uint32_t print_elapsed_ms = 0U;
     uint32_t telemetry_elapsed_ms = 0U;
     uint32_t start_wait_ms;
@@ -1302,7 +1350,13 @@ EXPORT INT usermain(void)
     motion_init();
     motion_ready = true;
     motion_reset_encoders();
-    motion_set_base_speed(BENCH_APPROACH_SPEED_CMS);
+    status = motion_set_base_speed(BENCH_APPROACH_SPEED_CMS);
+    if (status != MOTION_OK) {
+        tm_printf((UB *)"[BENCH] initial speed setting failed: status=%u\n",
+            (UINT)status);
+        result = BENCH_COMMAND_REJECTED;
+        goto stopped;
+    }
 
 #if APP_TEST
     result = bench_run_servo_bearing_calibration();
@@ -1445,13 +1499,24 @@ EXPORT INT usermain(void)
     feedback = motion_get_feedback();
     previous_left = feedback.left_ticks;
     previous_right = feedback.right_ticks;
+    if (!bench_capture_uptime_ms(&approach_start_ms)) {
+        motion_stop();
+        result = BENCH_KERNEL_ERROR;
+        goto stopped;
+    }
+    left_last_progress_ms = approach_start_ms;
+    right_last_progress_ms = approach_start_ms;
     bench_publish_distance(&feedback, &publish_errors);
     tm_printf((UB *)"[BENCH] command accepted\n");
 
     for (;;) {
         motion_update();
         feedback = motion_get_feedback();
-        (void)bench_update_approach_speed(&approach_crawl_speed_selected);
+        status = bench_update_approach_speed(&approach_crawl_speed_selected);
+        if (status != MOTION_OK) {
+            result = BENCH_MOTION_FAULT;
+            break;
+        }
         if (bench_s5_stop_requested(&result)) break;
         if (feedback.faults != MOTION_FAULT_NONE || feedback.state == MOTION_FAULT) {
             tm_printf((UB *)"[BENCH] motion fault: 0x%x\n", (UINT)feedback.faults);
@@ -1462,7 +1527,11 @@ EXPORT INT usermain(void)
             result = BENCH_COMPLETED;
             break;
         }
-        if (elapsed_ms >= BENCH_TIMEOUT_MS) {
+        if (!bench_capture_uptime_ms(&now_ms)) {
+            result = BENCH_KERNEL_ERROR;
+            break;
+        }
+        if ((uint32_t)(now_ms - approach_start_ms) >= BENCH_TIMEOUT_MS) {
             result = BENCH_OVERALL_TIMEOUT;
             break;
         }
@@ -1472,13 +1541,16 @@ EXPORT INT usermain(void)
             result = BENCH_KERNEL_ERROR;
             break;
         }
-        /* Nominal delay-based budgets; not wall-clock deadlines. */
-        elapsed_ms += BENCH_UPDATE_DELAY_MS;
+        /* Periodic diagnostics retain nominal update-loop intervals. */
         print_elapsed_ms += BENCH_UPDATE_DELAY_MS;
         telemetry_elapsed_ms += BENCH_UPDATE_DELAY_MS;
         motion_update();
         feedback = motion_get_feedback();
-        (void)bench_update_approach_speed(&approach_crawl_speed_selected);
+        status = bench_update_approach_speed(&approach_crawl_speed_selected);
+        if (status != MOTION_OK) {
+            result = BENCH_MOTION_FAULT;
+            break;
+        }
         if (bench_s5_stop_requested(&result)) break;
         if (feedback.faults != MOTION_FAULT_NONE || feedback.state == MOTION_FAULT) {
             tm_printf((UB *)"[BENCH] motion fault: 0x%x\n", (UINT)feedback.faults);
@@ -1489,22 +1561,25 @@ EXPORT INT usermain(void)
             result = BENCH_COMPLETED;
             break;
         }
+        if (!bench_capture_uptime_ms(&now_ms)) {
+            result = BENCH_KERNEL_ERROR;
+            break;
+        }
         if (feedback.left_ticks != previous_left) {
             previous_left = feedback.left_ticks;
-            left_inactive_ms = 0U;
-        } else {
-            left_inactive_ms += BENCH_UPDATE_DELAY_MS;
+            left_last_progress_ms = now_ms;
         }
         if (feedback.right_ticks != previous_right) {
             previous_right = feedback.right_ticks;
-            right_inactive_ms = 0U;
-        } else {
-            right_inactive_ms += BENCH_UPDATE_DELAY_MS;
+            right_last_progress_ms = now_ms;
         }
-        if (left_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS ||
-            right_inactive_ms >= BENCH_ENCODER_TIMEOUT_MS) {
+        if ((uint32_t)(now_ms - left_last_progress_ms) >=
+                BENCH_ENCODER_TIMEOUT_MS ||
+            (uint32_t)(now_ms - right_last_progress_ms) >=
+                BENCH_ENCODER_TIMEOUT_MS) {
             tm_printf((UB *)"[BENCH] encoder inactivity: left=%u ms right=%u ms\n",
-                      (UINT)left_inactive_ms, (UINT)right_inactive_ms);
+                      (UINT)(now_ms - left_last_progress_ms),
+                      (UINT)(now_ms - right_last_progress_ms));
             result = BENCH_ENCODER_INACTIVE;
             break;
         }
@@ -1599,7 +1674,7 @@ stopped:
                         s5_get_positioning_plan(&plan);
                     if (preference_bits == 0U &&
                         (direction_bits &
-                         S5_DIRECTION_DEFAULTED_RIGHT) == 0U) {
+                         S5_DIRECTION_NO_SCAN_PREFERENCE) == 0U) {
                         tm_printf((UB *)"[BENCH] no valid direction result; "
                             "car remains stopped\n");
                     } else if (plan_error != E_OK ||
@@ -1623,14 +1698,26 @@ stopped:
                     } else {
                         /* Keep bypass motion slower from the initial offset
                          * through clearance verification and return-to-path. */
-                        motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
-                        tm_printf((UB *)"[BENCH] bypass sequence speed=%u mm/s "
-                            "(same as approach cruise)\n",
-                            (UINT)(BENCH_BYPASS_SPEED_CMS * 10.0f + 0.5f));
-                        if (preference_bits == 0U) {
-                            tm_printf((UB *)"[BENCH] no clear preference; "
-                                "using default RIGHT direction\n");
+                        turn_status =
+                            motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
+                        if (turn_status != MOTION_OK) {
+                            tm_printf((UB *)"[BENCH] bypass speed setting "
+                                "failed: status=%u; remain stopped\n",
+                                (UINT)turn_status);
+                            result = BENCH_MOTION_FAULT;
+                            goto stopped;
                         }
+                        tm_printf((UB *)"[BENCH] bypass speed setting=%u mm/s "
+                            "(same as approach cruise; PWM duty clamp applies)\n",
+                            (UINT)(BENCH_BYPASS_SPEED_CMS * 10.0f + 0.5f));
+                        tm_printf((UB *)"[BENCH] selected %s using open-side "
+                            "scan preference=%s\n",
+                            turn_direction == S5_DIRECTION_LEFT
+                                ? (UB *)"LEFT" : (UB *)"RIGHT",
+                            (direction_bits & S5_DIRECTION_PREFERRED_LEFT) !=
+                                0U ? (UB *)"LEFT" :
+                            (direction_bits & S5_DIRECTION_PREFERRED_RIGHT) !=
+                                0U ? (UB *)"RIGHT" : (UB *)"NONE");
                         turn_status = bench_execute_offset_stage(
                             turn_direction,
                             turn_angle_deg_x10,
@@ -1640,10 +1727,16 @@ stopped:
                                 "with status=%u; no further movement\n",
                                 (UINT)turn_status);
                         }
-                        motion_set_base_speed(
+                        status = motion_set_base_speed(
                             approach_crawl_speed_selected
                                 ? BENCH_APPROACH_CRAWL_SPEED_CMS
                                 : BENCH_APPROACH_SPEED_CMS);
+                        if (status != MOTION_OK) {
+                            tm_printf((UB *)"[BENCH] approach speed restore "
+                                "failed: status=%u\n", (UINT)status);
+                            result = BENCH_MOTION_FAULT;
+                            goto stopped;
+                        }
                         tm_printf((UB *)"[BENCH] bypass sequence ended; "
                             "approach speed restored to %u mm/s\n",
                             (UINT)((approach_crawl_speed_selected

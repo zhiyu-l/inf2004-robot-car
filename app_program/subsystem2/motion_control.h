@@ -176,12 +176,14 @@ motion_status_t turn_right(float angle_deg);
  *     supported range 0.1 through 50.0 cm/s.
  *     stored internally in mm/s.
  *
- * Invalid/non-finite inputs leave the previous setting unchanged.
+ * Invalid/non-finite inputs leave the previous setting unchanged and return
+ * MOTION_INVALID_PARAM. When a command is active, its motor duties are
+ * updated immediately; a motor I/O failure returns MOTION_FAULTED.
  *
  * This remains a duty-mapped setting unless measured-speed
  * closed-loop control is implemented.
  */
-void motion_set_base_speed(float speed_cms);
+motion_status_t motion_set_base_speed(float speed_cms);
 float motion_get_base_speed(void);
 
 /*

@@ -16,9 +16,9 @@
 /* Two-ping coarse positions are admitted only after the scanner's agreement
  * checks; otherwise it takes a third ping or marks the position incomplete. */
 #define S5_MIN_VALID_SCAN_PINGS         (2U)
-#define S5_POSITIONING_MAX_LATERAL_CM_X10 (300U)
-#define S5_POSITIONING_MAX_ADVANCE_CM_X10 (400U)
-#define S5_POSITIONING_MAX_NEAR_ANGLE_DEG_X10 (250)
+#define S5_POSITIONING_MAX_LATERAL_CM_X10 (350U)
+#define S5_POSITIONING_MAX_ADVANCE_CM_X10 (450U)
+#define S5_POSITIONING_MAX_NEAR_ANGLE_DEG_X10 (600)
 #define S5_POSITIONING_MAX_TURN_ANGLE_DEG_X10 (650U)
 #define S5_POSITIONING_FORWARD_ANGLE_TOLERANCE_DEG_X10 (10)
 
@@ -597,17 +597,66 @@ s5_profile_status_t s5_profile_select_turn_direction(
 
     *turn_direction = S5_DIRECTION_NONE;
     *used_default = 0U;
-    if (preferred_direction == S5_DIRECTION_NONE) {
-        *turn_direction = S5_DIRECTION_RIGHT;
-        *used_default = 1U;
-        return S5_PROFILE_OK;
-    }
-    if (preferred_direction != S5_DIRECTION_LEFT &&
+    if (preferred_direction != S5_DIRECTION_NONE &&
+        preferred_direction != S5_DIRECTION_LEFT &&
         preferred_direction != S5_DIRECTION_RIGHT) {
         return S5_PROFILE_INVALID;
     }
 
-    *turn_direction = preferred_direction;
+    *turn_direction = S5_DIRECTION_RIGHT;
+    *used_default = (uint8_t)(
+        preferred_direction == S5_DIRECTION_NONE);
+    return S5_PROFILE_OK;
+}
+
+s5_profile_status_t s5_profile_select_positioning_direction(
+    const s5_positioning_plan_t *left_plan,
+    const s5_positioning_plan_t *right_plan,
+    s5_obstacle_direction_t preferred_direction,
+    s5_obstacle_direction_t *selected_direction
+)
+{
+    uint8_t left_valid;
+    uint8_t right_valid;
+
+    if (left_plan == 0 || right_plan == 0 || selected_direction == 0 ||
+        (preferred_direction != S5_DIRECTION_NONE &&
+         preferred_direction != S5_DIRECTION_LEFT &&
+         preferred_direction != S5_DIRECTION_RIGHT)) {
+        return S5_PROFILE_INVALID;
+    }
+
+    *selected_direction = S5_DIRECTION_NONE;
+    left_valid = left_plan->valid != 0U;
+    right_valid = right_plan->valid != 0U;
+    if ((left_valid != 0U &&
+         (left_plan->direction != S5_DIRECTION_LEFT ||
+          left_plan->lateral_offset_cm_x10 == 0U ||
+          left_plan->advance_distance_cm_x10 == 0U ||
+          left_plan->turn_angle_deg_x10 == 0U)) ||
+        (right_valid != 0U &&
+         (right_plan->direction != S5_DIRECTION_RIGHT ||
+          right_plan->lateral_offset_cm_x10 == 0U ||
+          right_plan->advance_distance_cm_x10 == 0U ||
+          right_plan->turn_angle_deg_x10 == 0U))) {
+        return S5_PROFILE_INVALID;
+    }
+
+    if (left_valid == 0U && right_valid == 0U) return S5_PROFILE_OK;
+    if (left_valid == 0U) {
+        *selected_direction = S5_DIRECTION_RIGHT;
+        return S5_PROFILE_OK;
+    }
+    if (right_valid == 0U) {
+        *selected_direction = S5_DIRECTION_LEFT;
+        return S5_PROFILE_OK;
+    }
+
+    if (preferred_direction == S5_DIRECTION_LEFT) {
+        *selected_direction = S5_DIRECTION_LEFT;
+    } else {
+        *selected_direction = S5_DIRECTION_RIGHT;
+    }
     return S5_PROFILE_OK;
 }
 
