@@ -77,6 +77,17 @@ static inline int robot_mode_arm_manual(ROBOT_MODE_SM *sm)
     return 1;
 }
 
+/* AUTO must be armed explicitly AFTER ownership is selected and motors
+ * have been stopped. Never use the MANUAL START command to arm AUTO. */
+static inline int robot_mode_arm_auto(ROBOT_MODE_SM *sm)
+{
+    if (sm->estop_latched || sm->switching || sm->armed ||
+        sm->active != ROBOT_OWNER_AUTO)
+        return 0;
+    sm->armed = 1U;
+    return 1;
+}
+
 static inline int robot_mode_manual_allowed(const ROBOT_MODE_SM *sm)
 {
     return sm->active == ROBOT_OWNER_MANUAL && sm->armed &&

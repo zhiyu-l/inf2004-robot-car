@@ -3,10 +3,15 @@
 #include <stdint.h>
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
+#include "../robot_imu_pinmap.h"
 
+#if ROBOT_IMU_I2C_BUS == 0U
 #define I2C_PORT i2c0
-#define I2C_SDA 4
-#define I2C_SCL 5
+#else
+#define I2C_PORT i2c1
+#endif
+#define I2C_SDA ROBOT_IMU_SDA_PIN
+#define I2C_SCL ROBOT_IMU_SCL_PIN
 
 #define accel 0x19
 #define magn 0x1E
@@ -36,14 +41,14 @@ static void imu_accl_init(void)
     i2c_write_blocking(I2C_PORT, accel, reg4, 2, false);
 }
 
-static void imu_magn_init(void)
+static bool imu_magn_init(void)
 {
     uint8_t mreg[2] = {MR_REG_M, 0x00};
-    (void)i2c_write_timeout_us(I2C_PORT, magn, mreg, 2, false,
-                               IMU_I2C_TIMEOUT_US);
+    return i2c_write_timeout_us(I2C_PORT, magn, mreg, 2, false,
+                                IMU_I2C_TIMEOUT_US) == 2;
 }
 
-void drv_imu_init(void)
+static void imu_bus_init(void)
 {
     i2c_init(I2C_PORT, 400 * 1000);
 
@@ -52,9 +57,21 @@ void drv_imu_init(void)
 
     gpio_pull_up(I2C_SDA);
     gpio_pull_up(I2C_SCL);
+}
 
+/* Safe robot-side magnetometer-only startup: no blocking accelerometer writes.
+ * The caller still verifies the H43 ID and monitors read errors. */
+bool imu_magn_begin(void)
+{
+    imu_bus_init();
+    return imu_magn_init();
+}
+
+void drv_imu_init(void)
+{
+    imu_bus_init();
     imu_accl_init();
-    imu_magn_init();
+    (void)imu_magn_init();
 }
 
 bool imu_accl_read(float *ax, float *ay, float *az)

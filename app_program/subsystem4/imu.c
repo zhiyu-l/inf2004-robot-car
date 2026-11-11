@@ -1,10 +1,22 @@
 
 #include "imu.h"
+#include "../robot_manual_diagonal.h"
+#include "../robot_manual_imu_stable.h"
 #include "drv_imu.h"
 #include "../subsystem1/subsystem1.h"
 
+/* Keep the stabilizer aligned with Subsystem 1's existing wire modes. */
+#if WIFI_DRIVE_MODE_STOP != ROBOT_IMU_MODE_STOP || \
+    WIFI_DRIVE_MODE_FORWARD != ROBOT_IMU_MODE_FORWARD || \
+    WIFI_DRIVE_MODE_SPIN_LEFT != ROBOT_IMU_MODE_SPIN_LEFT || \
+    WIFI_DRIVE_MODE_FORWARD_LEFT != ROBOT_IMU_MODE_FORWARD_LEFT || \
+    WIFI_DRIVE_MODE_SPIN_RIGHT != ROBOT_IMU_MODE_SPIN_RIGHT || \
+    WIFI_DRIVE_MODE_FORWARD_RIGHT != ROBOT_IMU_MODE_FORWARD_RIGHT || \
+    WIFI_DRIVE_MODE_REVERSE != ROBOT_IMU_MODE_REVERSE
+#error "Phase 7E mode constants must match Subsystem 1's 3-bit protocol"
+#endif
+
 #define FORWARD_THRESHOLD   0.35f
-#define STEERING_THRESHOLD  0.30f
 
 #define THROTTLE_MAX_LEVEL  15U
 #define THROTTLE_MAX_TILT   1.00f
@@ -12,7 +24,7 @@
 #define IMU_SAMPLE_MS       200
 #define DRIVE_HEARTBEAT_CYCLES 2
 
-// Temporary hardware verification; set to 0 after testing.
+/* Handheld #1 uses the accelerometer for MANUAL. Its compass is not used. */
 #define IMU_MAG_DIAGNOSTIC 1
 
 
@@ -53,6 +65,7 @@ EXPORT void imu_task(INT stacd, void *exinf)
     H last_logged_command = -1;
     UINT cycles_since_send = DRIVE_HEARTBEAT_CYCLES;
     UINT was_connected = 0U;
+    robot_manual_imu_stable_state tilt_state = {0U, 0U};
 
     tm_printf((UB*)"[IMU] Starting initialization\n");
 
@@ -103,53 +116,40 @@ EXPORT void imu_task(INT stacd, void *exinf)
         UB mode = WIFI_DRIVE_MODE_STOP;
         UINT throttle = 0U;
 
-        if (imu_ok)
+        /* Mode stabilization is intentionally handheld-only. Invalid
+         * acceleration or a failed read immediately commands STOP. */
+        bool sample_valid = imu_ok &&
+            robot_manual_imu_sample_valid(a_X, a_Y, a_Z);
+        mode = (UB)robot_manual_imu_stable_step(
+            &tilt_state, imu_ok, a_X, a_Y, a_Z);
+
+        if (!imu_ok)
+        {
+            tm_printf((UB*)"[IMU] Read failed; requesting STOP\n");
+        }
+        else if (!sample_valid)
+        {
+            tm_printf((UB*)"[IMU] Implausible acceleration; requesting STOP\n");
+        }
+
+        if (mode == WIFI_DRIVE_MODE_FORWARD ||
+            mode == WIFI_DRIVE_MODE_FORWARD_LEFT ||
+            mode == WIFI_DRIVE_MODE_FORWARD_RIGHT ||
+            mode == WIFI_DRIVE_MODE_REVERSE)
         {
             throttle = imu_calculate_throttle(a_Y);
-
-            if (a_Y < -FORWARD_THRESHOLD)
-            {
-                // Reverse must always be straight.
-                mode = WIFI_DRIVE_MODE_REVERSE;
-            }
-            else if (a_Y > FORWARD_THRESHOLD)
-            {
-                // Forward driving can also steer.
-                if (a_X > STEERING_THRESHOLD)
-                {
-                    mode = WIFI_DRIVE_MODE_FORWARD_LEFT;
-                }
-                else if (a_X < -STEERING_THRESHOLD)
-                {
-                    mode = WIFI_DRIVE_MODE_FORWARD_RIGHT;
-                }
-                else
-                {
-                    mode = WIFI_DRIVE_MODE_FORWARD;
-                }
-            }
-            else if (a_X > STEERING_THRESHOLD)
-            {
-                // Rotate on the spot.
-                mode = WIFI_DRIVE_MODE_SPIN_LEFT;
-                throttle = 8U;
-            }
-            else if (a_X < -STEERING_THRESHOLD)
-            {
-                mode = WIFI_DRIVE_MODE_SPIN_RIGHT;
-                throttle = 8U;
-            }
-            else
-            {
-                mode = WIFI_DRIVE_MODE_STOP;
-                throttle = 0U;
-            }
         }
-        else
+        else if (mode == WIFI_DRIVE_MODE_SPIN_LEFT ||
+                 mode == WIFI_DRIVE_MODE_SPIN_RIGHT)
         {
-            tm_printf(
-                (UB*)"[IMU] Read failed; requesting STOP\n"
-            );
+            throttle = 8U;
+        }
+
+        /* Keep Phase 7B's diagonal assist and the existing 4-bit format. */
+        if (mode == WIFI_DRIVE_MODE_FORWARD_LEFT ||
+            mode == WIFI_DRIVE_MODE_FORWARD_RIGHT)
+        {
+            throttle = robot_manual_diagonal_throttle(throttle, a_X);
         }
 
         tm_printf(

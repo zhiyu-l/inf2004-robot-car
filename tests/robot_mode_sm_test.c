@@ -24,7 +24,12 @@ int main(void)
     assert(robot_mode_switch_completed(&sm));
     assert(sm.active == ROBOT_OWNER_AUTO && !sm.armed);
     assert(!robot_mode_arm_manual(&sm));
-    puts("[PASS] AUTO selected: manual DRIVE/START rejected; no AUTO motion yet");
+    assert(!robot_mode_auto_allowed(&sm));
+    assert(robot_mode_arm_auto(&sm));
+    assert(robot_mode_auto_allowed(&sm));
+    assert(!robot_mode_manual_allowed(&sm));
+    assert(!robot_mode_arm_auto(&sm)); /* cannot re-arm an active session */
+    puts("[PASS] AUTO selected: manual START rejected; explicit AUTO arm required");
 
     assert(robot_mode_request(&sm, ROBOT_OWNER_MANUAL));
     assert(!robot_mode_manual_allowed(&sm));

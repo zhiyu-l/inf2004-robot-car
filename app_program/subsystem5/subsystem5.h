@@ -7,6 +7,7 @@
 #define SUBSYSTEM5_H
 
 #include "../app.h"
+#include <stdbool.h>
 #include "obstacle_scan.h"
 
 /*
@@ -86,6 +87,11 @@ ER s5_get_latest_forward_distance(uint16_t *distance_cm_x10);
 
 #if APP_TEST
 ER subsystem5_calibrate_servo_bearing(void);
+#endif
+
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+ER s5_auto_start(bool (*continue_motion)(void));
+ER s5_auto_cancel(void);
 #endif
 
 IMPORT ID s5_stop_events;

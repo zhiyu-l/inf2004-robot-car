@@ -110,17 +110,20 @@ enum {
    WIFI_CMD_PING,		/* answered by WiFi itself: sends a frame */
    WIFI_CMD_ESTOP,
    WIFI_CMD_DRIVE,		/* tilt remote: movement + steering in arg */
-   WIFI_CMD_SET_MODE,     /* 6: select motor owner; arg 0=MANUAL, 1=AUTO */
+   WIFI_CMD_SET_MODE,     /* 6: arg 0=MANUAL, 1=AUTO, 2=arm selected AUTO */
    WIFI_CMD_COUNT         /* id 7 remains free */
 };
 
 
 /* WIFI_CMD_SET_MODE argument (one 16-bit argument in existing REST framing):
  * Request only. The car must stop and acknowledge ownership locally.
- * This does NOT start autonomous navigation.
+ * Selecting AUTO (arg 1) always leaves it disarmed. Arg 2 is a separate,
+ * explicit arm request accepted ONLY while AUTO owns the stopped car.
+ * Arm is LOG-ONLY in Phase 8C: it cannot execute autonomous motor commands.
  */
 #define WIFI_CONTROL_MODE_MANUAL 0U
 #define WIFI_CONTROL_MODE_AUTO   1U
+#define WIFI_CONTROL_AUTO_ARM    2U
 
 /*
  * WIFI_CMD_DRIVE argument:

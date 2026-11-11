@@ -33,8 +33,7 @@ static inline int robot_auto_dryrun_begin(robot_auto_dryrun_t *s,
                                           int stopped, int link_connected)
 {
     if (!stopped || !link_connected || !owner ||
-        owner->active != ROBOT_OWNER_AUTO || owner->switching ||
-        owner->estop_latched) return 0;
+        !robot_mode_auto_allowed(owner)) return 0;
     s->ticks = 0U;
     s->cancelled = 0U;
     s->active = 1U;
@@ -49,8 +48,7 @@ static inline int robot_auto_dryrun_tick(robot_auto_dryrun_t *s,
 {
     if (!s->active) return 0;
     if (!stopped || !link_connected || motor_fault || !owner ||
-        owner->active != ROBOT_OWNER_AUTO || owner->switching ||
-        owner->estop_latched) {
+        !robot_mode_auto_allowed(owner)) {
         robot_auto_dryrun_cancel(s);
         return 0;
     }

@@ -82,6 +82,18 @@ static s5_clearance_edge_observation_t g_s5_clearance_edge_observation;
 static volatile uint16_t g_s5_latest_forward_distance_cm_x10;
 static volatile uint8_t g_s5_latest_forward_distance_valid;
 
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+#define S5_AUTO_CANCEL (1U << 14)
+static ID s5_auto_tid;
+static volatile bool s5_auto_cancelled;
+static volatile uint32_t s5_auto_forward_timestamp;
+#define S5_AUTO_FORWARD_MAX_AGE_MS 3000U
+static bool (*s5_auto_continue)(void);
+#else
+#define S5_AUTO_CANCEL 0U
+#define s5_auto_cancelled false
+#endif
+
 static ER s5_publish_obstacle_range(uint16_t distance_cm_x10);
 
 static uint8_t s5_capture_uptime_ms(uint32_t *uptime_ms)
@@ -135,6 +147,13 @@ EXPORT ER s5_get_latest_forward_distance(uint16_t *distance_cm_x10)
 {
 	if (distance_cm_x10 == 0) return E_PAR;
 	if (g_s5_latest_forward_distance_valid == 0U) return E_OBJ;
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+	uint32_t sample_time = s5_auto_forward_timestamp;
+	uint32_t now;
+	if (!s5_capture_uptime_ms(&now) ||
+	    s5_elapsed_ms(sample_time, now) > S5_AUTO_FORWARD_MAX_AGE_MS)
+		return E_OBJ;
+#endif
 	*distance_cm_x10 = g_s5_latest_forward_distance_cm_x10;
 	return E_OK;
 }
@@ -272,11 +291,11 @@ static ER s5_request_obstacle_stop_and_wait(const char *detection_source)
 		"waiting for motor stop\n",
 		(UB *)detection_source);
 	error = tk_wai_flg(s5_stop_events,
-			   S5_STOP_ACKNOWLEDGED,
+			   S5_STOP_ACKNOWLEDGED | S5_AUTO_CANCEL,
 			   TWF_ORW | TWF_BITCLR,
 			   &acknowledged,
 			   TMO_FEVR);
-	return error;
+	return (acknowledged & S5_AUTO_CANCEL) ? E_RLWAI : error;
 }
 
 static ER s5_servo_move_smooth(uint16_t target_pulse_us)
@@ -290,6 +309,7 @@ static ER s5_servo_move_smooth(uint16_t target_pulse_us)
 	}
 
 	while (g_s5_servo_state.current_pulse_us != target_pulse_us) {
+		if (s5_auto_cancelled) return E_RLWAI;
 		if (g_s5_servo_state.current_pulse_us < target_pulse_us) {
 			next_pulse_us = (uint16_t)(g_s5_servo_state.current_pulse_us +
 				S5_SERVO_MOVE_STEP_US);
@@ -360,6 +380,7 @@ static s5_ultrasonic_status_t scan_position_filtered(
 	last_status = S5_ULTRASONIC_TIMEOUT;
 
 	for (i = 0U; i < required_samples; i++) {
+		if (s5_auto_cancelled) return S5_ULTRASONIC_SERVO_ERROR;
 		status = s5_ultrasonic_read(&sample);
 		last_status = status;
 		if (status == S5_ULTRASONIC_OK && sample.valid != 0U) {
@@ -895,6 +916,13 @@ static ER s5_request_clearance_scan(
 
 	error = tk_set_flg(s5_stop_events, S5_CLEARANCE_SCAN_REQUEST);
 	if (error != E_OK) return error;
+	TMO wait_ms = TMO_FEVR;
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+	if (s5_auto_continue != 0) wait_ms = 10;
+	for (unsigned waits = 0U;; ++waits) {
+		if (s5_auto_continue != 0 &&
+		    (waits >= 3000U || !s5_auto_continue())) return E_RLWAI;
+#endif
 	error = tk_wai_flg(s5_stop_events,
 		S5_CLEARANCE_SCAN_DONE |
 		S5_CLEARANCE_SCAN_CLEAR |
@@ -904,7 +932,11 @@ static ER s5_request_clearance_scan(
 		S5_CLEARANCE_SCAN_FORWARD_CLEAR,
 		TWF_ORW | TWF_BITCLR,
 		&response_flags,
-		TMO_FEVR);
+		wait_ms);
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+		if (error != E_TMOUT) break;
+	}
+#endif
 	if (error != E_OK) return error;
 	if ((response_flags & S5_CLEARANCE_SCAN_FAULT) != 0U) return E_SYS;
 	if ((response_flags & S5_CLEARANCE_SCAN_BLOCKED) != 0U) {
@@ -1719,7 +1751,16 @@ static void subsystem5_task(INT stacd, void *exinf)
 
 	tm_printf((UB *)"[S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15\n");
 
-	while (1) {
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+	if (s5_servo_move_smooth(S5_SERVO_FORWARD_PULSE_US) != E_OK) {
+		if (!s5_auto_cancelled)
+			(void)s5_latch_stop_request(S5_STOP_REQUEST_SENSOR_FAULT);
+		return;
+	}
+	(void)tk_dly_tsk(300);
+#endif
+
+	while (!s5_auto_cancelled) {
 		scan_number++;
 		if (scan_number == 0U) scan_number = 1U;
 		g_s5_positioning_plan.valid = 0U;
@@ -1744,8 +1785,10 @@ static void subsystem5_task(INT stacd, void *exinf)
 			fault_mask |= fault_bit_for_status(centre_status);
 			goto scan_fault;
 		}
+#if !(TM_REST_SERVER && APP_REMOTE_DRIVE_TEST)
 		g_s5_latest_forward_distance_cm_x10 = centre.distance_cm_x10;
 		g_s5_latest_forward_distance_valid = 1U;
+#endif
 		off_axis_obstacle_detected = 0U;
 		approach_clearance_cm_x10 = centre.distance_cm_x10;
 
@@ -1805,6 +1848,12 @@ static void subsystem5_task(INT stacd, void *exinf)
 
 		if (centre.distance_cm_x10 >= S5_DETECT_DISTANCE_X10 &&
 		    off_axis_obstacle_detected == 0U) {
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+			uint32_t now;
+			if (!s5_capture_uptime_ms(&now)) goto scan_fault;
+			s5_auto_forward_timestamp = now;
+			g_s5_latest_forward_distance_valid = 1U;
+#endif
 			tk_dly_tsk(S5_SCAN_PAUSE_MS);
 			continue;
 		}
@@ -1974,7 +2023,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 					"%d; turn prohibited\n", (INT)centre_error);
 				(void)s5_latch_stop_request(
 					S5_STOP_REQUEST_SENSOR_FAULT);
-				while (1) tk_dly_tsk(1000);
+				while (!s5_auto_cancelled) tk_dly_tsk(S5_AUTO_CANCEL ? 20 : 1000);
+				return;
 			}
 		}
 		if (profile.obstacle_detected != 0U) {
@@ -1999,7 +2049,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 					(INT)direction_result_error);
 				(void)s5_latch_stop_request(
 					S5_STOP_REQUEST_SENSOR_FAULT);
-				while (1) tk_dly_tsk(1000);
+				while (!s5_auto_cancelled) tk_dly_tsk(S5_AUTO_CANCEL ? 20 : 1000);
+				return;
 			}
 #endif
 			tm_printf((UB *)"[S5] stopped profile captured; awaiting "
@@ -2008,17 +2059,19 @@ static void subsystem5_task(INT stacd, void *exinf)
 				clearance_request = 0U;
 				clearance_error = tk_wai_flg(
 					s5_stop_events,
-					S5_CLEARANCE_SCAN_REQUEST,
+					S5_CLEARANCE_SCAN_REQUEST | S5_AUTO_CANCEL,
 					TWF_ORW | TWF_BITCLR,
 					&clearance_request,
 					TMO_FEVR);
+				if (s5_auto_cancelled) return;
 				if (clearance_error != E_OK) {
 					tm_printf((UB *)"[S5] clearance request wait "
 						"failed: %d; scans stopped\n",
 						(INT)clearance_error);
 					(void)s5_latch_stop_request(
 						S5_STOP_REQUEST_SENSOR_FAULT);
-					while (1) tk_dly_tsk(1000);
+					while (!s5_auto_cancelled) tk_dly_tsk(S5_AUTO_CANCEL ? 20 : 1000);
+					return;
 				}
 
 				forward_only_clearance =
@@ -2029,6 +2082,7 @@ static void subsystem5_task(INT stacd, void *exinf)
 					g_s5_clearance_bypass_direction,
 					&clearance_result,
 					forward_only_clearance);
+				if (s5_auto_cancelled) return;
 				clearance_response = S5_CLEARANCE_SCAN_DONE;
 				if (clearance_status != S5_ULTRASONIC_OK) {
 					fault_mask = fault_bit_for_status(
@@ -2082,7 +2136,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 						(INT)clearance_error);
 					(void)s5_latch_stop_request(
 						S5_STOP_REQUEST_SENSOR_FAULT);
-					while (1) tk_dly_tsk(1000);
+					while (!s5_auto_cancelled) tk_dly_tsk(S5_AUTO_CANCEL ? 20 : 1000);
+					return;
 				}
 			}
 		}
@@ -2090,6 +2145,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 		continue;
 
 scan_fault:
+		if (s5_auto_cancelled) return;
+		g_s5_latest_forward_distance_valid = 0U;
 		/* Never continue scanning or publish a bypass from partial data. */
 		{
 			ER stop_error = s5_latch_stop_request(
@@ -2110,9 +2167,8 @@ scan_fault:
 			  (UB *)status_name(centre_status),
 			  (UINT)(S5_SERVO_FORWARD_PULSE_US + 200U),
 			  (UB *)status_name(left_status));
-		while (1) {
-			tk_dly_tsk(1000);
-		}
+		while (!s5_auto_cancelled) tk_dly_tsk(S5_AUTO_CANCEL ? 20 : 1000);
+		return;
 	}
 }
 
@@ -2221,3 +2277,50 @@ EXPORT ER subsystem5_start(void)
 	tid = app_start_task(subsystem5_task, S5_PRI_MAIN, 0U, "s5_ultrasonic");
 	return (tid < E_OK) ? tid : E_OK;
 }
+
+
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+/* Only the motor owner calls these. Reap the old scanner before clearing
+ * its event bits, so a late result cannot enter a new AUTO session. */
+EXPORT ER s5_auto_cancel(void)
+{
+	T_RTSK state;
+	ER error;
+
+	if (s5_auto_tid <= 0) return E_OK;
+	s5_auto_cancelled = true;
+	error = tk_set_flg(s5_stop_events, S5_AUTO_CANCEL);
+	if (error != E_OK) return error;
+	error = tk_ref_tsk(s5_auto_tid, &state);
+	if (error != E_OK) return error;
+	if (state.tskstat != TTS_DMT) return E_BUSY;
+	error = tk_del_tsk(s5_auto_tid);
+	if (error != E_OK) return error;
+	s5_auto_tid = 0;
+	s5_auto_continue = 0;
+	return E_OK;
+}
+
+EXPORT ER s5_auto_start(bool (*continue_motion)(void))
+{
+	ER error;
+
+	if (s5_auto_tid > 0) return E_BUSY;
+	if (s5_stop_events <= 0) {
+		error = subsystem5_init();
+		if (error != E_OK) {
+			if (s5_stop_events > 0) (void)tk_del_flg(s5_stop_events);
+			s5_stop_events = 0;
+			return error;
+		}
+	}
+	error = tk_clr_flg(s5_stop_events, 0U);
+	if (error != E_OK) return error;
+	g_s5_latest_forward_distance_valid = 0U;
+	s5_auto_cancelled = false;
+	s5_auto_continue = continue_motion;
+	s5_auto_tid = app_start_task(subsystem5_task, S5_PRI_MAIN, 0U,
+	                            "s5_auto");
+	return s5_auto_tid < E_OK ? s5_auto_tid : E_OK;
+}
+#endif

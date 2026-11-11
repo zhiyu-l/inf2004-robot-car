@@ -19,9 +19,11 @@
 #include "subsystem5/obstacle_scan.h"
 #include "bench_config.h"
 #include "robot_mode_sm.h"
+#include "robot_manual_steer_ramp.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
 #include "subsystem4/imu.h"
+#include "subsystem4/drv_imu.h"
 
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
@@ -60,20 +62,22 @@
 #define BENCH_CLEARANCE_REQUIRED_CLEAR_SCANS (2U)
 
 
-#define IMU_DIAGNOSTIC_ONLY 1
+/* 0 = normal Pico #1 REST client; 1 = isolated handheld IMU diagnostic. */
+#define IMU_DIAGNOSTIC_ONLY 0
 
 #if TK_SUPPORT_SMP && !APP_WIFI_ONLY
 #error "Buddy 2 bench test requires SMP=0"
 #endif
 
-EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
+static ID app_start_task_with_stack(FP entry, PRI pri, UW prc,
+                                    const char *name, INT stack_size)
 {
     T_CTSK ctsk = {0};
     ID tid;
     ER er;
     ctsk.task = entry;
     ctsk.itskpri = pri;
-    ctsk.stksz = TASK_STACK_SIZE;
+    ctsk.stksz = stack_size;
     ctsk.tskatr = TA_HLNG | TA_RNG3;
 #if TK_SUPPORT_SMP
     if (prc != 0) {
@@ -98,72 +102,33 @@ EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
 }
 
 
+EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
+{
+    return app_start_task_with_stack(entry, pri, prc, name, TASK_STACK_SIZE);
+}
+
 #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
 #include "robot_auto_heading.h"
-#include "robot_auto_dryrun.h"
-#include "robot_auto_gate.h"
 
-/* Phase 5C: synchronized, log-only AUTO worker. This is NOT a motor owner.
- * The gate is solely for diagnostic session tracking. Actual AUTO motor
- * execution remains disconnected pending cooperative cancellation audits. */
-static ID robot_auto_gate_mutex = 0;
-static robot_auto_gate_t robot_auto_gate_state;
+static bool robot_auto_run(const ROBOT_MODE_SM *control);
+static bool robot_auto_poll(void);
+static bool robot_auto_running;
+static UW robot_auto_started_ms;
+#define ROBOT_AUTO_RUN_LIMIT_MS 240000U
+static bool robot_auto_approaching;
+static bool robot_auto_returned;
+static bool robot_auto_control_fault;
+static ID robot_wifi_fault_flag;
+static bool robot_auto_pending;
+static WIFI_COMMAND robot_auto_pending_cmd;
 
-static void robot_auto_gate_publish(int allow)
-{
-    if (robot_auto_gate_mutex <= 0) return;
-    if (tk_loc_mtx(robot_auto_gate_mutex, TMO_FEVR) == E_OK) {
-        robot_auto_gate_set(&robot_auto_gate_state, allow);
-        (void)tk_unl_mtx(robot_auto_gate_mutex);
-    }
-}
-
-static void robot_auto_worker_task(INT stacd, void *exinf)
-{
-    robot_auto_gate_t observed = {0};
-    uint16_t current_generation = 0U;
-    uint16_t ticks = 0U;
-    int was_active = 0;
-    (void)stacd;
-    (void)exinf;
-    tm_printf((UB*)"[AUTO WORKER] started; LOG ONLY; no motor commands\n");
-
-    for (;;) {
-        int snapshot_ok = 0;
-        if (robot_auto_gate_mutex > 0 &&
-            tk_loc_mtx(robot_auto_gate_mutex, TMO_POL) == E_OK) {
-            observed = robot_auto_gate_state;
-            (void)tk_unl_mtx(robot_auto_gate_mutex);
-            snapshot_ok = 1;
-        }
-        /* Failure to obtain a synchronized snapshot means no authorization. */
-        if (!snapshot_ok || !observed.enabled) {
-            if (was_active)
-                tm_printf((UB*)"[AUTO WORKER] cancelled; no motor output\n");
-            was_active = 0;
-            ticks = 0U;
-        } else if (!was_active || observed.generation != current_generation) {
-            current_generation = observed.generation;
-            ticks = 0U;
-            was_active = 1;
-            tm_printf((UB*)"[AUTO WORKER] session=%u started; LOG ONLY\n",
-                      (unsigned)current_generation);
-        } else if (++ticks >= 50U) {
-            ticks = 0U;
-            tm_printf((UB*)"[AUTO WORKER] session=%u alive; MOTORS DISABLED\n",
-                      (unsigned)current_generation);
-        }
-        (void)tk_dly_tsk(20);
-    }
-}
-
-#define ROBOT_DRIVE_DUTY       25
-#define ROBOT_TURN_DUTY        15
-#define ROBOT_SPIN_DUTY        25
-#define ROBOT_CMD_TIMEOUT_MS   1500U
-#define ROBOT_MOTOR_OUTPUT_ENABLED 0 /* SAFE: log-only until physical testing */
-#define ROBOT_RAMP_STEP 2
+#define ROBOT_DRIVE_DUTY       30
+#define ROBOT_TURN_DUTY        18
+#define ROBOT_SPIN_DUTY        30
+#define ROBOT_CMD_TIMEOUT_MS   700U
+#define ROBOT_MOTOR_OUTPUT_ENABLED 1
+#define ROBOT_RAMP_STEP        2
 
 static INT robot_ramp_duty(INT current, INT target)
 {
@@ -206,9 +171,6 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     UINT have_command = 0U;
     UINT motor_fault = 0U;
     ROBOT_MODE_SM control;
-    robot_heading_tracker_t auto_heading;
-    robot_auto_dryrun_t auto_dryrun;
-    UINT auto_log_count = 0U;
     UINT debug_cycles = 0U;
 
     // Packed movement modes: 0 through 5.
@@ -224,11 +186,10 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     UINT logged_throttle = 16U;
 
     robot_mode_init(&control);
-    robot_auto_heading_reset(&auto_heading);
-    robot_auto_dryrun_init(&auto_dryrun);
-    robot_auto_gate_publish(0);
-    tm_printf((UB*)"[CONTROL] Initial owner=MANUAL; DISARMED; motors disabled in this build\n");
-
+    tm_printf(
+        (UB*)"[CONTROL] Initial owner=MANUAL; DISARMED; MOTOR_OUTPUT=%d\n",
+        ROBOT_MOTOR_OUTPUT_ENABLED
+    );    
     er = motor_init();
 
     if (er != E_OK)
@@ -245,11 +206,17 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         for (;;) tk_dly_tsk(1000);
     }
 
-    tm_printf((UB*)"[ROBOT] IMU motor control ready\n");
+    const bool auto_ready = encoder_init() == E_OK;
+    if (auto_ready) motion_init();
+    tm_printf((UB*)"[ROBOT] MANUAL ready; AUTO encoder ready=%u\n",
+              (unsigned)auto_ready);
 
     for (;;)
     {
         UINT stop_requested = 0U;
+        ER scanner_state = s5_auto_cancel();
+        if (scanner_state != E_OK && scanner_state != E_BUSY)
+            motor_fault = 1U;
 
         if (++debug_cycles >= 100U)
         {
@@ -266,18 +233,34 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
         if (wifi_get_state() != WIFI_LINK_CONNECTED)
         {
-            robot_auto_gate_publish(0);
             robot_mode_disarm(&control);
-            robot_auto_heading_reset(&auto_heading);
-            robot_auto_dryrun_cancel(&auto_dryrun);
             desired_mode = WIFI_DRIVE_MODE_STOP;
             have_command = 0U;
+        }
+
+        /* The ingress path sets ESTOP before queueing, even on overflow. */
+        if (robot_wifi_fault_flag > 0) {
+            UINT events = 0U;
+            er = tk_wai_flg(robot_wifi_fault_flag, WIFI_EVT_ESTOP_REQ,
+                            TWF_ORW | TWF_BITCLR, &events, TMO_POL);
+            if (er == E_OK) {
+                robot_auto_pending_cmd.id = WIFI_CMD_ESTOP;
+                robot_auto_pending = true;
+            } else if (er != E_TMOUT) {
+                motor_fault = 1U;
+            }
         }
 
         // Drain queued commands, keeping the latest valid DRIVE.
         for (INT i = 0; i < 8; i++)
         {
-            er = wifi_command_poll(&cmd);
+            if (robot_auto_pending) {
+                cmd = robot_auto_pending_cmd;
+                robot_auto_pending = false;
+                er = E_OK;
+            } else {
+                er = wifi_command_poll(&cmd);
+            }
 
             if (er == E_TMOUT)
                 break;
@@ -309,9 +292,6 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             else if (cmd.id == WIFI_CMD_ESTOP)
             {
                 robot_mode_estop(&control);
-                robot_auto_gate_publish(0);
-                robot_auto_heading_reset(&auto_heading);
-                robot_auto_dryrun_cancel(&auto_dryrun);
                 stop_requested = 1U;
                 desired_mode = WIFI_DRIVE_MODE_STOP;
                 desired_throttle = 0U;
@@ -322,9 +302,6 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             else if (cmd.id == WIFI_CMD_STOP)
             {
                 robot_mode_disarm(&control);
-                robot_auto_gate_publish(0);
-                robot_auto_heading_reset(&auto_heading);
-                robot_auto_dryrun_cancel(&auto_dryrun);
                 stop_requested = 1U;
                 desired_mode = WIFI_DRIVE_MODE_STOP;
                 desired_throttle = 0U;
@@ -334,6 +311,41 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             }
             else if (cmd.id == WIFI_CMD_SET_MODE)
             {
+                /* Phase 8C: distinct AUTO arming gesture. MANUAL START is
+                 * deliberately rejected while AUTO is selected. The existing
+                 * 3-bit command ID and 7-bit DRIVE packing are untouched. */
+                if (cmd.arg == WIFI_CONTROL_AUTO_ARM)
+                {
+                    if (!auto_ready || scanner_state != E_OK ||
+                        wifi_get_state() != WIFI_LINK_CONNECTED || motor_fault ||
+                        control.active != ROBOT_OWNER_AUTO ||
+                        control.switching || control.estop_latched || control.armed)
+                    {
+                        tm_printf((UB*)"[AUTO] ARM ignored (owner/link/fault/already armed)\n");
+                    }
+                    else
+                    {
+                        /* Require zero output before handing control to AUTO. */
+                        stop_requested = 1U;
+                        desired_mode = WIFI_DRIVE_MODE_STOP;
+                        desired_throttle = 0U;
+                        applied_left_duty = 0;
+                        applied_right_duty = 0;
+                        have_command = 0U;
+                        er = motor_stop_all();
+                        if (er != E_OK)
+                        {
+                            motor_fault = 1U;
+                            robot_mode_estop(&control);
+                            tm_printf((UB*)"[AUTO] ARM failed: motor stop error=%d\n", (int)er);
+                        }
+                        else if (robot_mode_arm_auto(&control))
+                        {
+                            tm_printf((UB*)"[AUTO] ARMED; starting integrated navigation\n");
+                        }
+                    }
+                    break; /* Never consume queued DRIVE after AUTO ARM. */
+                }
                 ROBOT_OWNER next = ROBOT_OWNER_NONE;
                 if (cmd.arg == WIFI_CONTROL_MODE_MANUAL)
                     next = ROBOT_OWNER_MANUAL;
@@ -347,11 +359,6 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 }
                 if (robot_mode_request(&control, next))
                 {
-                    robot_auto_gate_publish(0);
-                    /* Drop the old reference before changing motor ownership.
-                     * Onboard compass is NOT connected in this phase. */
-                    robot_auto_heading_reset(&auto_heading);
-                    robot_auto_dryrun_cancel(&auto_dryrun);
                     /* Deny both owners before stopping hardware. */
                     stop_requested = 1U;
                     desired_mode = WIFI_DRIVE_MODE_STOP;
@@ -372,14 +379,10 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                                   control.active == ROBOT_OWNER_MANUAL ? "MANUAL" : "AUTO");
                         if (control.active == ROBOT_OWNER_AUTO)
                         {
-                            tm_printf((UB*)"[AUTO HEADING] Not zeroed: waiting for onboard GY-511; motors disabled\n");
-                            if (robot_auto_dryrun_begin(&auto_dryrun, &control,
-                                 1, wifi_get_state() == WIFI_LINK_CONNECTED))
-                                tm_printf((UB*)"[AUTO DRYRUN] Started (no motor commands)\n");
+                            tm_printf((UB*)"[AUTO] Selected but DISARMED; send SET_MODE arg=2 to arm\n");
                         }
                     }
                 }
-                /* AUTO is intentionally not linked to motion_execute() yet. */
                 break; /* Do not consume more queued commands this pass. */
             }
             else if (cmd.id == WIFI_CMD_DRIVE)
@@ -423,31 +426,20 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             have_command = 1U;
         }
 
-        /* Phase 5B: run one non-blocking, log-only AUTO step per poll cycle.
-         * The command queue is drained FIRST, so STOP/ESTOP/mode requests
-         * cancel the session before its next step. No motor commands here.
-         * This does NOT execute obstacle avoidance yet. */
-        if (robot_auto_dryrun_tick(&auto_dryrun, &control,
-                1, wifi_get_state() == WIFI_LINK_CONNECTED, motor_fault == 0U))
-        {
-            if (++auto_log_count >= 50U)
-            {
-                auto_log_count = 0U;
-                tm_printf((UB*)"[AUTO DRYRUN] tick=%u; MOTORS DISABLED; compass not attached\n",
-                          (unsigned)auto_dryrun.ticks);
-            }
+        /* This task owns both MANUAL and AUTO motor writes. While the
+         * shared bench routine runs, robot_auto_poll() services cancellation. */
+        if (robot_mode_auto_allowed(&control) && !motor_fault &&
+            wifi_get_state() == WIFI_LINK_CONNECTED) {
+            bool completed = robot_auto_run(&control);
+            robot_mode_disarm(&control);
+            if (robot_auto_control_fault || motor_stop_all() != E_OK)
+                motor_fault = 1U;
+            applied_left_duty = 0;
+            applied_right_duty = 0;
+            tm_printf((UB*)"[AUTO] %s; DISARMED\n",
+                      completed ? "run complete" : "run stopped");
+            continue;
         }
-        else
-        {
-            auto_log_count = 0U;
-        }
-
-        /* No motor authorization is granted here. Publish only whether
-         * the log-only worker may simulate an AUTO session. */
-        robot_auto_gate_publish(
-            control.active == ROBOT_OWNER_AUTO && !control.switching &&
-            !control.estop_latched && !stop_requested && !motor_fault &&
-            wifi_get_state() == WIFI_LINK_CONNECTED);
 
         // Explicit STOP or a latched fault overrides DRIVE.
         if (!robot_mode_manual_allowed(&control) ||
@@ -477,9 +469,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         // Retry stopping if the motor driver reports a fault.
         if (motor_fault)
         {
-            robot_auto_gate_publish(0);
-            robot_auto_heading_reset(&auto_heading);
-            robot_auto_dryrun_cancel(&auto_dryrun);
+            robot_mode_disarm(&control);
             applied_left_duty = 0;
             applied_right_duty = 0;
             (void)motor_stop_all();
@@ -546,14 +536,36 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         }
         else
         {
-            // Gradually approach the requested motor duties.
-            applied_left_duty =
-                robot_ramp_duty(applied_left_duty,
-                                target_left_duty);
+            if (desired_mode == WIFI_DRIVE_MODE_FORWARD_LEFT ||
+                desired_mode == WIFI_DRIVE_MODE_FORWARD_RIGHT)
+            {
+                /* Steering takes priority over symmetrical ramping.
+                 * Only forward-diagonal mode uses the faster step; the
+                 * helper preserves the zero-crossing reversal guard. */
+                int next_left = 0;
+                int next_right = 0;
+                robot_manual_steer_ramp_diagonal(
+                    desired_mode == WIFI_DRIVE_MODE_FORWARD_LEFT,
+                    desired_mode == WIFI_DRIVE_MODE_FORWARD_RIGHT,
+                    (int)applied_left_duty, (int)applied_right_duty,
+                    (int)target_left_duty, (int)target_right_duty,
+                    ROBOT_RAMP_STEP, 6,
+                    &next_left, &next_right);
+                applied_left_duty = (INT)next_left;
+                applied_right_duty = (INT)next_right;
+            }
+            else
+            {
+                /* Preserve the original ramp for straight, reverse,
+                 * spin-left and spin-right movement. */
+                applied_left_duty =
+                    robot_ramp_duty(applied_left_duty,
+                                    target_left_duty);
 
-            applied_right_duty =
-                robot_ramp_duty(applied_right_duty,
-                                target_right_duty);
+                applied_right_duty =
+                    robot_ramp_duty(applied_right_duty,
+                                    target_right_duty);
+            }
         }
 
 #if ROBOT_MOTOR_OUTPUT_ENABLED
@@ -579,6 +591,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         if (er != E_OK)
         {
             motor_fault = 1U;
+            robot_mode_disarm(&control);
             desired_mode = WIFI_DRIVE_MODE_STOP;
             desired_throttle = 0U;
             applied_left_duty = 0;
@@ -621,6 +634,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
 #if !APP_WIFI_ONLY
 
+#if !APP_REMOTE_DRIVE_TEST
 typedef struct { W left; W right; } bench_legacy_encoder_t;
 typedef struct {
     int32_t left_ticks;
@@ -681,6 +695,8 @@ static void bench_print_result(UINT result)
     }
 }
 
+#endif
+
 static ER bench_read_s5_stop_request(UINT *requests)
 {
     T_RFLG flag_state = {0};
@@ -694,6 +710,7 @@ static ER bench_read_s5_stop_request(UINT *requests)
     return E_OK;
 }
 
+#if !APP_REMOTE_DRIVE_TEST
 static bool bench_s5_stop_requested(bench_result_t *result)
 {
     UINT requests;
@@ -735,6 +752,57 @@ static bool bench_update_approach_speed(bool *crawl_speed_selected)
         (UINT)(BENCH_APPROACH_CRAWL_SPEED_CMS * 10.0f + 0.5f));
     return true;
 }
+
+#endif
+
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+/* Check network cancellation before every motor update and segment start.
+ * Replay the cancelling command through the regular command handler after
+ * the shared bypass unwinds, preserving STOP/ESTOP/mode semantics. */
+static bool robot_auto_poll(void)
+{
+    WIFI_COMMAND cmd;
+
+    if (robot_auto_pending || robot_auto_control_fault ||
+        wifi_get_state() != WIFI_LINK_CONNECTED) return false;
+
+    SYSTIM now;
+    if (tk_get_otm(&now) != E_OK ||
+        (UW)(now.lo - robot_auto_started_ms) >= ROBOT_AUTO_RUN_LIMIT_MS)
+        return false;
+
+    T_RFLG faults;
+    if (tk_ref_flg(robot_wifi_fault_flag, &faults) != E_OK) {
+        robot_auto_control_fault = true;
+        return false;
+    }
+    if (faults.flgptn & WIFI_EVT_ESTOP_REQ) return false;
+
+    for (unsigned i = 0; i <= WIFI_RX_DEPTH; ++i) {
+        ER error = wifi_command_poll(&cmd);
+        if (error == E_TMOUT) return true;
+        if (error != E_OK) {
+            robot_auto_control_fault = true;
+            return false;
+        }
+        if (cmd.id == WIFI_CMD_STOP || cmd.id == WIFI_CMD_ESTOP ||
+            (cmd.id == WIFI_CMD_SET_MODE &&
+             cmd.arg == WIFI_CONTROL_MODE_MANUAL)) {
+            robot_auto_pending_cmd = cmd;
+            robot_auto_pending = true;
+            return false;
+        }
+    }
+    /* Avoid advancing a motor segment with a saturated command queue. */
+    return false;
+}
+
+static bool robot_auto_approach_ok(UINT *requests)
+{
+    return bench_read_s5_stop_request(requests) == E_OK &&
+           (*requests & S5_STOP_REQUEST_SENSOR_FAULT) == 0U;
+}
+#endif
 
 static motion_status_t bench_execute_bounded_command(
     motion_command_t command,
@@ -783,6 +851,14 @@ static motion_status_t bench_execute_bounded_command(
         }
     }
 
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+    if (robot_auto_running && !robot_auto_poll()) return MOTION_FAULTED;
+    if (robot_auto_approaching) {
+        if (!robot_auto_approach_ok(&requests)) return MOTION_FAULTED;
+        if (requests & S5_STOP_REQUEST_OBSTACLE) return MOTION_OK;
+    }
+#endif
+
     feedback = motion_get_feedback();
     status = motion_execute(command, (float)amount_x10 / 10.0f);
     if (status != MOTION_OK) {
@@ -806,6 +882,27 @@ static motion_status_t bench_execute_bounded_command(
         (UB *)unit_name);
 
     while (elapsed_ms < BENCH_OBSTACLE_SEGMENT_TIMEOUT_MS) {
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+        if (robot_auto_running && !robot_auto_poll()) {
+            motion_stop();
+            return MOTION_FAULTED;
+        }
+        if (robot_auto_approaching) {
+            uint16_t front;
+            if (!robot_auto_approach_ok(&requests)) {
+                motion_stop();
+                return MOTION_FAULTED;
+            }
+            if (requests & S5_STOP_REQUEST_OBSTACLE) {
+                motion_stop();
+                return motor_stop_all() == E_OK ? MOTION_OK : MOTION_FAULTED;
+            }
+            if (s5_get_latest_forward_distance(&front) != E_OK) {
+                motion_stop();
+                return MOTION_FAULTED;
+            }
+        }
+#endif
         motion_update();
         feedback = motion_get_feedback();
 
@@ -915,7 +1012,7 @@ static uint16_t bench_measured_turn_angle_deg_x10(
     uint32_t track_mm;
     uint64_t numerator;
 
-    if (feedback == 0U) return 0U;
+    if (feedback == 0) return 0U;
 
     track_mm = direction == S5_DIRECTION_LEFT
         ? BENCH_TURN_TRACK_LEFT_MM
@@ -1237,6 +1334,9 @@ static motion_status_t bench_execute_return_to_path(
         return status;
     }
 
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+    if (robot_auto_running) robot_auto_returned = true;
+#endif
     tm_printf((UB *)"[BENCH] return-to-path complete; motors stopped\n");
     bench_publish_obstacle_status(S5_TELEMETRY_STATUS_IDLE);
     return MOTION_OK;
@@ -1525,6 +1625,235 @@ static motion_status_t bench_execute_clearance_stage(
     }
 }
 
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+/* Board-specific hard-iron offsets in gauss. Defaults use the installed
+ * car sensor's raw relative heading until measured offsets are available. */
+#ifndef ROBOT_CAR_MAG_X_OFFSET_G
+#define ROBOT_CAR_MAG_X_OFFSET_G 0.0f
+#endif
+#ifndef ROBOT_CAR_MAG_Y_OFFSET_G
+#define ROBOT_CAR_MAG_Y_OFFSET_G 0.0f
+#endif
+#ifndef ROBOT_CAR_MAG_CLOCKWISE_SIGN
+#define ROBOT_CAR_MAG_CLOCKWISE_SIGN 1
+#endif
+
+static bool robot_auto_read_heading(uint16_t *heading)
+{
+    extern float atan2f(float y, float x);
+    float x, y, z;
+    float degrees;
+
+    /* Pico #2's installed sensor is used as a compass. Relative
+     * horizontal heading assumes a level chassis during the run. */
+    if (!imu_magn_read(&x, &y, &z)) return false;
+
+    x -= ROBOT_CAR_MAG_X_OFFSET_G;
+    y -= ROBOT_CAR_MAG_Y_OFFSET_G;
+    if (x * x + y * y < 0.0025f) return false;
+    degrees = atan2f(y, x) * 57.2957795f;
+    if (degrees < 0.0f) degrees += 360.0f;
+    *heading = (uint16_t)(degrees * 10.0f) % 3600U;
+    return true;
+}
+
+static bool robot_auto_wait(unsigned milliseconds)
+{
+    for (unsigned elapsed = 0; elapsed < milliseconds; elapsed += 10U) {
+        if (!robot_auto_poll() || tk_dly_tsk(10) != E_OK) return false;
+    }
+    return robot_auto_poll();
+}
+
+static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
+                                       uint16_t reference)
+{
+    int32_t last_error = 151;
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        robot_heading_tracker_t heading;
+        uint16_t sample;
+        if (!robot_auto_wait(200) || !robot_auto_read_heading(&sample) ||
+            !robot_auto_heading_is_owner(control) ||
+            !robot_heading_zero(&heading, reference) ||
+            !robot_heading_update(&heading, sample))
+            return false;
+
+        int32_t delta = heading.cumulative_turn_x10;
+        int32_t magnitude = delta < 0 ? -delta : delta;
+        tm_printf((UB*)"[AUTO HEADING] reference=%u measured=%u error=%d (0.1 deg)\n",
+                  (unsigned)reference, (unsigned)sample, (int)delta);
+        if (magnitude <= 50) return true;
+        if (magnitude > 150 || magnitude >= last_error || attempt == 3)
+            return false;
+        last_error = magnitude;
+        motion_command_t turn =
+            delta * ROBOT_CAR_MAG_CLOCKWISE_SIGN > 0 ? CMD_LEFT : CMD_RIGHT;
+        if (bench_execute_bounded_command(turn, (uint16_t)magnitude,
+                "compass correction", true) != MOTION_OK)
+            return false;
+    }
+    return false;
+}
+
+static bool robot_auto_approach(uint16_t distance_x10, UINT *requests)
+{
+    uint16_t front;
+    for (unsigned i = 0; i < 500U; ++i) {
+        if (!robot_auto_poll() || !robot_auto_approach_ok(requests))
+            return false;
+        if (*requests & S5_STOP_REQUEST_OBSTACLE) return true;
+        if (s5_get_latest_forward_distance(&front) == E_OK) {
+            robot_auto_approaching = true;
+            motion_set_base_speed(BENCH_APPROACH_CRAWL_SPEED_CMS);
+            motion_status_t status = bench_execute_bounded_command(
+                CMD_FORWARD, distance_x10, "AUTO approach", false);
+            robot_auto_approaching = false;
+            return status == MOTION_OK && robot_auto_approach_ok(requests);
+        }
+        if (tk_dly_tsk(10) != E_OK) return false;
+    }
+    return false;
+}
+
+static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
+{
+    UINT flags = 0U;
+    uint8_t ids[3];
+    uint16_t heading, angle;
+    s5_obstacle_direction_t direction;
+    s5_positioning_plan_t plan;
+
+    if (motor_stop_all() != E_OK ||
+        tk_set_flg(s5_stop_events, S5_STOP_ACKNOWLEDGED) != E_OK)
+        return false;
+
+    /* Dense scans include refinement, a possible opposite-side rescan,
+     * and servo recentering. Stay stopped and keep polling commands. */
+    const UINT ready = S5_DIRECTION_RESULT_READY | S5_STOP_REQUEST_SENSOR_FAULT;
+    SYSTIM scan_started, now;
+    if (tk_get_otm(&scan_started) != E_OK) return false;
+    for (;;) {
+        if (!robot_auto_poll() || tk_get_otm(&now) != E_OK) return false;
+        if ((UW)(now.lo - scan_started.lo) >= 60000U) {
+            tm_printf((UB*)"[AUTO] Bypass plan wait timed out; remaining stopped\n");
+            return false;
+        }
+        ER error = tk_wai_flg(s5_stop_events, ready, TWF_ORW, &flags, 10);
+        if (error == E_OK) break;
+        if (error != E_TMOUT) {
+            tm_printf((UB*)"[AUTO] Bypass plan wait error=%d\n", (int)error);
+            return false;
+        }
+    }
+
+    /* Preference bits describe the initial scan hint. The scanner can
+     * verify a different side or find a plan with no initial preference. */
+    if ((flags & S5_STOP_REQUEST_SENSOR_FAULT) ||
+        !(flags & S5_DIRECTION_RESULT_READY) ||
+        s5_get_turn_candidate(&direction, &angle) != E_OK ||
+        s5_get_positioning_plan(&plan) != E_OK ||
+        !plan.valid ||
+        (direction != S5_DIRECTION_LEFT && direction != S5_DIRECTION_RIGHT) ||
+        plan.direction != direction || plan.turn_angle_deg_x10 != angle ||
+        plan.straighten_angle_deg_x10 != angle ||
+        !plan.advance_distance_cm_x10 ||
+        plan.advance_distance_cm_x10 > BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+        tm_printf((UB*)"[AUTO] No verified bypass plan; remaining stopped\n");
+        return false;
+    }
+
+    if (!robot_auto_poll()) return false;
+    tm_printf((UB*)"[AUTO] Accepted %s bypass plan; initializing compass\n",
+              direction == S5_DIRECTION_LEFT ? "LEFT" : "RIGHT");
+    if (!imu_magn_begin() || !imu_magn_probe(ids) ||
+        ids[0] != 0x48U || ids[1] != 0x34U || ids[2] != 0x33U) {
+        tm_printf((UB*)"[AUTO HEADING] Magnetometer init/probe failed; bypass cancelled\n");
+        return false;
+    }
+    if (!robot_auto_poll()) return false;
+    tm_printf((UB*)"[AUTO HEADING] Magnetometer ready; waiting for sample\n");
+    if (!robot_auto_wait(200)) return false;
+    tm_printf((UB*)"[AUTO HEADING] Reading compass reference\n");
+    if (!robot_auto_read_heading(&heading)) {
+        tm_printf((UB*)"[AUTO HEADING] Invalid compass reading; bypass cancelled\n");
+        return false;
+    }
+    if (!robot_auto_poll()) return false;
+    tm_printf((UB*)"[AUTO HEADING] Reference=%u (0.1 deg)\n", (unsigned)heading);
+
+    robot_auto_returned = false;
+    motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
+    return bench_execute_offset_stage(direction, angle, &plan) == MOTION_OK &&
+           robot_auto_returned && robot_auto_restore_heading(control, heading);
+}
+
+static bool robot_auto_close_scanner(void)
+{
+    for (unsigned i = 0; i < 100U; ++i) {
+        ER error = s5_auto_cancel();
+        if (error == E_OK) return true;
+        if (error != E_BUSY || !robot_auto_wait(10)) return false;
+    }
+    return false;
+}
+
+static bool robot_auto_run(const ROBOT_MODE_SM *control)
+{
+    UINT requests = 0U;
+    SYSTIM started;
+    SYSTIM now;
+    bool completed = false;
+
+    if (tk_get_otm(&started) != E_OK) return false;
+    robot_auto_started_ms = started.lo;
+    robot_auto_running = true;
+    robot_auto_control_fault = false;
+    motion_init();
+
+    if (s5_auto_start(robot_auto_poll) == E_OK) {
+        tm_printf((UB*)"[AUTO] Integrated navigation: forward, bypass, return, resume\n");
+        for (;;) {
+            requests = 0U;
+            if (tk_get_otm(&now) != E_OK) {
+                robot_auto_control_fault = true;
+                break;
+            }
+            if ((UW)(now.lo - robot_auto_started_ms) >= ROBOT_AUTO_RUN_LIMIT_MS) {
+                completed = true;
+                tm_printf((UB*)"[AUTO] run time limit reached\n");
+                break;
+            }
+            if (!robot_auto_poll() || !robot_auto_approach(240U, &requests))
+                break;
+
+            /* Continue encoder-controlled forward segments until Buddy 5
+             * requests an obstacle stop; then execute its existing bypass. */
+            if ((requests & S5_STOP_REQUEST_OBSTACLE) == 0U)
+                continue;
+
+            tm_printf((UB*)"[AUTO] Obstacle: executing Buddy 5/Buddy 2 bypass\n");
+            if (!robot_auto_bypass(control) ||
+                !robot_auto_close_scanner() ||
+                s5_auto_start(robot_auto_poll) != E_OK) {
+                tm_printf((UB*)"[AUTO] Bypass/return incomplete; stopping\n");
+                break;
+            }
+            tm_printf((UB*)"[AUTO] Back on path; continuing forward\n");
+        }
+    } else {
+        tm_printf((UB*)"[AUTO] Cannot start Buddy 5 scanner\n");
+    }
+    motion_stop();
+    if ((motion_get_feedback().faults & MOTION_FAULT_MOTOR_IO) ||
+        motor_stop_all() != E_OK)
+        robot_auto_control_fault = true;
+    (void)s5_auto_cancel();
+    robot_auto_running = false;
+    return completed && !robot_auto_control_fault;
+}
+#endif
+
+#if !APP_REMOTE_DRIVE_TEST
 #if APP_TEST
 static bench_result_t bench_run_servo_bearing_calibration(void)
 {
@@ -1563,6 +1892,8 @@ static void bench_publish_distance(const motion_feedback_t *feedback,
     (void)publish_errors;
 #endif
 }
+
+#endif /* !APP_REMOTE_DRIVE_TEST */
 
 #endif /* !APP_WIFI_ONLY: reusable bench motion and obstacle helpers */
 
@@ -2018,28 +2349,17 @@ EXPORT INT usermain(void)
 
     #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
-    /* The gate is initialized before either worker is scheduled. */
-    T_CMTX auto_gate_cmtx = {0};
-    auto_gate_cmtx.mtxatr = TA_TFIFO;
-    robot_auto_gate_init(&robot_auto_gate_state);
-    robot_auto_gate_mutex = tk_cre_mtx(&auto_gate_cmtx);
-    if (robot_auto_gate_mutex < E_OK) {
-        tm_printf((UB*)"[AUTO WORKER] mutex init failed=%d; no AUTO task\n",
-                  (int)robot_auto_gate_mutex);
-        goto wifi_stopped;
-    }
-    ID auto_worker_tid = app_start_task(robot_auto_worker_task, 21, 0,
-                                        "robot_auto_worker");
-    if (auto_worker_tid < E_OK) {
-        tm_printf((UB*)"[AUTO WORKER] start failed=%d\n", (int)auto_worker_tid);
+    T_CFLG wifi_fault_config = {0};
+    wifi_fault_config.flgatr = TA_TFIFO | TA_WMUL;
+    robot_wifi_fault_flag = tk_cre_flg(&wifi_fault_config);
+    if (robot_wifi_fault_flag <= 0 ||
+        wifi_attach_fault_flag(robot_wifi_fault_flag) != E_OK) {
+        tm_printf((UB*)"[ROBOT] Cannot attach Wi-Fi fault flag; drive task disabled\n");
         goto wifi_stopped;
     }
 
-    ID robot_tid = app_start_task(
-        robot_cmd_test_task,
-        20,
-        0,
-        "robot_cmd_test"
+    ID robot_tid = app_start_task_with_stack(
+        robot_cmd_test_task, 20, 0, "robot_cmd_test", 4096
     );
 
     if (robot_tid < E_OK)
