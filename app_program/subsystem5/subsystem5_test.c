@@ -37,10 +37,13 @@ EXPORT void subsystem5_test(void)
 	uint8_t direction_near_counts[S5_TEST_DENSE_SCAN_COUNT];
 	uint8_t direction_valid_counts[S5_TEST_DENSE_SCAN_COUNT];
 	s5_positioning_plan_t positioning_plan;
+	s5_positioning_plan_t left_edge_plan;
+	s5_positioning_plan_t right_edge_plan;
 	s5_clearance_rejection_reason_t clearance_rejection;
 	s5_turn_clearance_diagnostic_t clearance_diagnostic;
 	s5_obstacle_direction_t coarse_direction;
 	s5_obstacle_direction_t selected_turn_direction;
+	s5_obstacle_direction_t selected_edge_direction;
 	uint8_t turn_direction_defaulted;
 	uint16_t turn_angle_candidate;
 	uint8_t i;
@@ -59,7 +62,14 @@ EXPORT void subsystem5_test(void)
 	bool coarse_fallback_finds_open_left;
 	bool coarse_fallback_rejects_ambiguous_ranges;
 	bool no_preference_defaults_right;
-	bool preferred_direction_is_preserved;
+	bool preferred_direction_keeps_right_first;
+	bool open_side_preference_overrides_shorter_offset;
+	bool edge_geometry_uses_only_valid_plan;
+	bool edge_geometry_ties_resolve_right;
+	bool edge_geometry_rejects_no_valid_plans;
+	bool open_side_prefers_left;
+	bool wider_object_offset_includes_outer_edge;
+	bool wide_object_outside_offset_bound_rejected;
 
 	TEST_INIT();
 
@@ -480,12 +490,76 @@ EXPORT void subsystem5_test(void)
 		S5_DIRECTION_LEFT,
 		&selected_turn_direction,
 		&turn_direction_defaulted);
-	preferred_direction_is_preserved =
+	preferred_direction_keeps_right_first =
 		status == S5_PROFILE_OK &&
-		selected_turn_direction == S5_DIRECTION_LEFT &&
+		selected_turn_direction == S5_DIRECTION_RIGHT &&
 		turn_direction_defaulted == 0U;
-	TEST_CHECK("S5-U30", preferred_direction_is_preserved,
-		   "a clear scan preference overrides the RIGHT default");
+	TEST_CHECK("S5-U30", preferred_direction_keeps_right_first,
+		   "RIGHT remains the deterministic first candidate for plan evaluation");
+
+	left_edge_plan.valid = 1U;
+	left_edge_plan.direction = S5_DIRECTION_LEFT;
+	left_edge_plan.lateral_offset_cm_x10 = 220U;
+	left_edge_plan.advance_distance_cm_x10 = 350U;
+	left_edge_plan.turn_angle_deg_x10 = 420U;
+	right_edge_plan.valid = 1U;
+	right_edge_plan.direction = S5_DIRECTION_RIGHT;
+	right_edge_plan.lateral_offset_cm_x10 = 260U;
+	right_edge_plan.advance_distance_cm_x10 = 300U;
+	right_edge_plan.turn_angle_deg_x10 = 400U;
+	status = s5_profile_select_positioning_direction(
+		&left_edge_plan, &right_edge_plan, S5_DIRECTION_RIGHT,
+		&selected_edge_direction);
+	open_side_preference_overrides_shorter_offset =
+		status == S5_PROFILE_OK &&
+		selected_edge_direction == S5_DIRECTION_RIGHT;
+	TEST_CHECK("S5-U35", open_side_preference_overrides_shorter_offset,
+		   "the measured open-side preference wins even when its offset is longer");
+
+	left_edge_plan.valid = 0U;
+	status = s5_profile_select_positioning_direction(
+		&left_edge_plan, &right_edge_plan, S5_DIRECTION_LEFT,
+		&selected_edge_direction);
+	edge_geometry_uses_only_valid_plan =
+		status == S5_PROFILE_OK &&
+		selected_edge_direction == S5_DIRECTION_RIGHT;
+	TEST_CHECK("S5-U36", edge_geometry_uses_only_valid_plan,
+		   "the edge-derived safety gate falls back when the preferred plan is invalid");
+
+	left_edge_plan.valid = 1U;
+	left_edge_plan.lateral_offset_cm_x10 = 260U;
+	left_edge_plan.advance_distance_cm_x10 = 300U;
+	left_edge_plan.turn_angle_deg_x10 = 400U;
+	status = s5_profile_select_positioning_direction(
+		&left_edge_plan, &right_edge_plan, S5_DIRECTION_NONE,
+		&selected_edge_direction);
+	edge_geometry_ties_resolve_right =
+		status == S5_PROFILE_OK &&
+		selected_edge_direction == S5_DIRECTION_RIGHT;
+	TEST_CHECK("S5-U37", edge_geometry_ties_resolve_right,
+		   "when both edge plans are valid and no side is clearly open, choose RIGHT");
+
+	left_edge_plan.valid = 0U;
+	right_edge_plan.valid = 0U;
+	status = s5_profile_select_positioning_direction(
+		&left_edge_plan, &right_edge_plan, S5_DIRECTION_NONE,
+		&selected_edge_direction);
+	edge_geometry_rejects_no_valid_plans =
+		status == S5_PROFILE_OK &&
+		selected_edge_direction == S5_DIRECTION_NONE;
+	TEST_CHECK("S5-U38", edge_geometry_rejects_no_valid_plans,
+		   "no valid edge-derived plan selects no direction");
+
+	left_edge_plan.valid = 1U;
+	right_edge_plan.valid = 1U;
+	status = s5_profile_select_positioning_direction(
+		&left_edge_plan, &right_edge_plan, S5_DIRECTION_LEFT,
+		&selected_edge_direction);
+	open_side_prefers_left =
+		status == S5_PROFILE_OK &&
+		selected_edge_direction == S5_DIRECTION_LEFT;
+	TEST_CHECK("S5-U39", open_side_prefers_left,
+		   "a clear LEFT open-side preference selects LEFT when both plans are valid");
 
 	for (i = 0U; i < S5_TEST_DENSE_SCAN_COUNT; i++) {
 		positioning_scan[i].angle_deg_x10 =
@@ -528,6 +602,55 @@ EXPORT void subsystem5_test(void)
 		positioning_plan.advance_distance_cm_x10 < 230U;
 	TEST_CHECK("S5-U21", bounded_positioning_plan,
 		   "positioning plan applies the 7 cm side-clearance margin");
+
+	positioning_scan[37].angle_deg_x10 = 350;
+	positioning_scan[37].distance_cm_x10 = 200U;
+	direction_near_counts[37] = 5U;
+	status = s5_profile_plan_positioning(
+		positioning_scan,
+		direction_near_counts,
+		direction_valid_counts,
+		S5_TEST_DENSE_SCAN_COUNT,
+		S5_DIRECTION_LEFT,
+		125U,
+		175U,
+		70U,
+		100U,
+		650U,
+		300U,
+		450U,
+		&positioning_plan);
+	wider_object_offset_includes_outer_edge = status == S5_PROFILE_OK &&
+		positioning_plan.valid != 0U &&
+		positioning_plan.rejection_reason == S5_PLAN_REJECTION_NONE &&
+		positioning_plan.lateral_offset_cm_x10 >= 240U &&
+		positioning_plan.lateral_offset_cm_x10 <= 250U;
+	TEST_CHECK("S5-U33", wider_object_offset_includes_outer_edge,
+		   "near returns beyond 25 degrees increase the lateral offset");
+
+	positioning_scan[37].angle_deg_x10 = 500;
+	positioning_scan[37].distance_cm_x10 = 400U;
+	status = s5_profile_plan_positioning(
+		positioning_scan,
+		direction_near_counts,
+		direction_valid_counts,
+		S5_TEST_DENSE_SCAN_COUNT,
+		S5_DIRECTION_LEFT,
+		125U,
+		175U,
+		70U,
+		100U,
+		650U,
+		300U,
+		450U,
+		&positioning_plan);
+	wide_object_outside_offset_bound_rejected =
+		status == S5_PROFILE_OK &&
+		positioning_plan.valid == 0U &&
+		positioning_plan.rejection_reason ==
+			S5_PLAN_REJECTION_LATERAL_OFFSET_EXCEEDED;
+	TEST_CHECK("S5-U34", wide_object_outside_offset_bound_rejected,
+		   "edge beyond the 35 cm lateral bound is rejected rather than under-offset");
 
 	positioning_scan[4].valid = 0U;
 	status = s5_profile_plan_positioning(

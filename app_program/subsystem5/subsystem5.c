@@ -1483,7 +1483,7 @@ static s5_obstacle_direction_t print_scan_direction_preference(
 		print_distance(left_distance_cm_x10);
 		tm_printf((UB *)" cm right=");
 		print_distance(right_distance_cm_x10);
-		tm_printf((UB *)" cm (direction hint only)\n");
+		tm_printf((UB *)" cm (open-side preference)\n");
 		return coarse_direction;
 	}
 
@@ -1500,7 +1500,7 @@ static s5_obstacle_direction_t print_scan_direction_preference(
 	}
 
 	tm_printf((UB *)"[S5 PREFERENCE] FAR runs LEFT=%u/%u RIGHT=%u/%u "
-		"preferred=%s (hint only)\n",
+		"open-side preference=%s\n",
 		(UINT)diagnostic.left_far_run_length,
 		(UINT)diagnostic.positions_per_side,
 		(UINT)diagnostic.right_far_run_length,
@@ -1673,15 +1673,6 @@ static void print_positioning_plan(
 		return;
 	}
 
-	g_s5_clearance_dense_obstacle_seen = dense_scan_obstacle_side_seen(
-		near_counts, valid_counts, direction);
-	g_s5_clearance_side_confirmed = 0U;
-		publish_obstacle_status(S5_TELEMETRY_STATUS_STOPPED);
-	tm_printf((UB *)"[S5 CLEARANCE] initial obstacle-side evidence=%s; "
-		"clearance-side confirmation required\n",
-		g_s5_clearance_dense_obstacle_seen != 0U
-			? (UB *)"YES" : (UB *)"NO");
-
 	tm_printf((UB *)"[S5 PLAN] ready: turn=%u.%u deg forward=%u.%u cm "
 		"lateral-offset=%u.%u cm\n",
 		(UINT)(g_s5_positioning_plan.turn_angle_deg_x10 / 10U),
@@ -1736,9 +1727,15 @@ static void subsystem5_task(INT stacd, void *exinf)
 	s5_ultrasonic_status_t sweep_status;
 	s5_obstacle_direction_t preferred_direction;
 	s5_obstacle_direction_t turn_direction;
+	s5_obstacle_direction_t selected_edge_direction;
+	s5_positioning_plan_t left_edge_plan;
+	s5_positioning_plan_t right_edge_plan;
 	uint8_t preference_valid;
-	uint8_t turn_direction_defaulted;
+	uint8_t scan_preference_defaulted;
+	uint8_t left_edge_plan_valid;
+	uint8_t right_edge_plan_valid;
 	s5_profile_status_t direction_status;
+	s5_profile_status_t edge_selection_status;
 	UINT direction_result_flags;
 	ER direction_result_error;
 #endif
@@ -1936,79 +1933,157 @@ static void subsystem5_task(INT stacd, void *exinf)
 				right.distance_cm_x10,
 				&preference_valid);
 			turn_direction = S5_DIRECTION_NONE;
-			turn_direction_defaulted = 0U;
+			scan_preference_defaulted = 0U;
 			if (preference_valid != 0U) {
 				direction_status = s5_profile_select_turn_direction(
 					preferred_direction,
 					&turn_direction,
-					&turn_direction_defaulted);
+					&scan_preference_defaulted);
 				if (direction_status != S5_PROFILE_OK) {
 					tm_printf((UB *)"[S5 TURN] direction selection "
 						"failed (error=%u); turn prohibited\n",
 						(UINT)direction_status);
-				} else if (turn_direction_defaulted != 0U) {
-					tm_printf((UB *)"[S5 TURN] no clear preference; "
-						"defaulting to RIGHT; turn requires "
-						"verified clearance\n");
+				} else {
+					tm_printf((UB *)"[S5 TURN] open-side FAR-run "
+						"preference=%s; edge plans remain safety gates\n",
+						preferred_direction == S5_DIRECTION_LEFT
+							? (UB *)"LEFT" :
+						preferred_direction == S5_DIRECTION_RIGHT
+							? (UB *)"RIGHT" : (UB *)"NONE");
 				}
 			}
 			g_s5_clearance_dense_obstacle_seen = 0U;
 			g_s5_clearance_side_confirmed = 0U;
-			if (turn_direction == S5_DIRECTION_LEFT ||
-				turn_direction == S5_DIRECTION_RIGHT) {
+			left_edge_plan_valid = 0U;
+			right_edge_plan_valid = 0U;
+			selected_edge_direction = S5_DIRECTION_NONE;
+			if (preference_valid != 0U &&
+				direction_status == S5_PROFILE_OK) {
+				/* Both plans use measured obstacle edges and clearance
+				 * geometry; the open-side preference only ranks valid plans. */
 				sweep_status = rescan_turn_limiting_samples(
 					profile_samples,
 					profile_near_counts,
 					profile_valid_counts,
-					turn_direction);
+					S5_DIRECTION_LEFT);
 				if (sweep_status == S5_ULTRASONIC_SERVO_ERROR) {
 					fault_mask |= (uint8_t)(S5_FAULT_SWEEP |
 						fault_bit_for_status(sweep_status));
-					goto scan_fault;
-				}
-			}
-			print_positioning_plan(
-				profile_samples,
-				profile_near_counts,
-				profile_valid_counts,
-				turn_direction);
-			/* FAR-run preference is only a hint. If its complete positioning
-			 * plan is rejected, evaluate the opposite side before stopping. */
-			if ((g_s5_turn_candidate_valid == 0U ||
-				 g_s5_positioning_plan.valid == 0U) &&
-				(turn_direction == S5_DIRECTION_LEFT ||
-				 turn_direction == S5_DIRECTION_RIGHT)) {
-				s5_obstacle_direction_t alternate_direction =
-					turn_direction == S5_DIRECTION_LEFT
-						? S5_DIRECTION_RIGHT : S5_DIRECTION_LEFT;
-				tm_printf((UB *)"[S5 TURN] %s plan unavailable; "
-					"evaluating opposite side=%s\n",
-					turn_direction == S5_DIRECTION_LEFT
-						? (UB *)"LEFT" : (UB *)"RIGHT",
-					alternate_direction == S5_DIRECTION_LEFT
-						? (UB *)"LEFT" : (UB *)"RIGHT");
-				if (rescan_turn_limiting_samples(
-						profile_samples,
-						profile_near_counts,
-						profile_valid_counts,
-						alternate_direction) == S5_ULTRASONIC_SERVO_ERROR) {
-					fault_mask |= (uint8_t)(S5_FAULT_SWEEP |
-						S5_FAULT_SERVO);
 					goto scan_fault;
 				}
 				print_positioning_plan(
 					profile_samples,
 					profile_near_counts,
 					profile_valid_counts,
-					alternate_direction);
-				if (g_s5_turn_candidate_valid != 0U &&
-					g_s5_positioning_plan.valid != 0U) {
-					turn_direction = alternate_direction;
-					tm_printf((UB *)"[S5 TURN] opposite side accepted; "
-						"using %s\n",
-						alternate_direction == S5_DIRECTION_LEFT
-							? (UB *)"LEFT" : (UB *)"RIGHT");
+					S5_DIRECTION_LEFT);
+				left_edge_plan = g_s5_positioning_plan;
+				left_edge_plan_valid =
+					g_s5_turn_candidate_valid != 0U &&
+					g_s5_positioning_plan.valid != 0U;
+
+				sweep_status = rescan_turn_limiting_samples(
+					profile_samples,
+					profile_near_counts,
+					profile_valid_counts,
+					S5_DIRECTION_RIGHT);
+				if (sweep_status == S5_ULTRASONIC_SERVO_ERROR) {
+					fault_mask |= (uint8_t)(S5_FAULT_SWEEP |
+						fault_bit_for_status(sweep_status));
+					goto scan_fault;
 				}
+				print_positioning_plan(
+					profile_samples,
+					profile_near_counts,
+					profile_valid_counts,
+					S5_DIRECTION_RIGHT);
+				right_edge_plan = g_s5_positioning_plan;
+				right_edge_plan_valid =
+					g_s5_turn_candidate_valid != 0U &&
+					g_s5_positioning_plan.valid != 0U;
+
+				edge_selection_status =
+					s5_profile_select_positioning_direction(
+						&left_edge_plan, &right_edge_plan,
+						preferred_direction,
+						&selected_edge_direction);
+				if (edge_selection_status != S5_PROFILE_OK) {
+					tm_printf((UB *)"[S5 EDGE SELECT] invalid candidate "
+						"plans (error=%u); turn prohibited\n",
+						(UINT)edge_selection_status);
+					g_s5_turn_candidate_valid = 0U;
+					g_s5_positioning_plan.valid = 0U;
+					turn_direction = S5_DIRECTION_NONE;
+				} else if (selected_edge_direction ==
+					   S5_DIRECTION_LEFT) {
+					g_s5_positioning_plan = left_edge_plan;
+					g_s5_turn_direction = S5_DIRECTION_LEFT;
+					g_s5_turn_angle_deg_x10 =
+						left_edge_plan.turn_angle_deg_x10;
+					g_s5_turn_candidate_valid =
+						left_edge_plan_valid;
+					turn_direction = S5_DIRECTION_LEFT;
+				} else if (selected_edge_direction ==
+					   S5_DIRECTION_RIGHT) {
+					g_s5_positioning_plan = right_edge_plan;
+					g_s5_turn_direction = S5_DIRECTION_RIGHT;
+					g_s5_turn_angle_deg_x10 =
+						right_edge_plan.turn_angle_deg_x10;
+					g_s5_turn_candidate_valid =
+						right_edge_plan_valid;
+					turn_direction = S5_DIRECTION_RIGHT;
+				} else {
+					g_s5_turn_candidate_valid = 0U;
+					g_s5_positioning_plan.valid = 0U;
+					turn_direction = S5_DIRECTION_NONE;
+				}
+
+				tm_printf((UB *)"[S5 ROUTE SELECT] LEFT offset=%u.%u "
+					"advance=%u.%u valid=%u; RIGHT offset=%u.%u "
+					"advance=%u.%u valid=%u; selected=%s "
+					"(open-side FAR-run preference=%s)\n",
+					(UINT)(left_edge_plan.lateral_offset_cm_x10 / 10U),
+					(UINT)(left_edge_plan.lateral_offset_cm_x10 % 10U),
+					(UINT)(left_edge_plan.advance_distance_cm_x10 / 10U),
+					(UINT)(left_edge_plan.advance_distance_cm_x10 % 10U),
+					(UINT)left_edge_plan_valid,
+					(UINT)(right_edge_plan.lateral_offset_cm_x10 / 10U),
+					(UINT)(right_edge_plan.lateral_offset_cm_x10 % 10U),
+					(UINT)(right_edge_plan.advance_distance_cm_x10 / 10U),
+					(UINT)(right_edge_plan.advance_distance_cm_x10 % 10U),
+					(UINT)right_edge_plan_valid,
+					turn_direction == S5_DIRECTION_LEFT
+						? (UB *)"LEFT" :
+					turn_direction == S5_DIRECTION_RIGHT
+						? (UB *)"RIGHT" : (UB *)"NONE",
+					preferred_direction == S5_DIRECTION_LEFT
+						? (UB *)"LEFT" :
+					preferred_direction == S5_DIRECTION_RIGHT
+						? (UB *)"RIGHT" : (UB *)"NONE; tie policy=RIGHT");
+
+				if (turn_direction == S5_DIRECTION_LEFT ||
+					turn_direction == S5_DIRECTION_RIGHT) {
+					g_s5_clearance_dense_obstacle_seen =
+						dense_scan_obstacle_side_seen(
+							profile_near_counts,
+							profile_valid_counts,
+							turn_direction);
+					g_s5_clearance_side_confirmed = 0U;
+					publish_obstacle_status(
+						S5_TELEMETRY_STATUS_STOPPED);
+					tm_printf((UB *)"[S5 CLEARANCE] initial "
+						"obstacle-side evidence=%s; clearance-side "
+						"confirmation required\n",
+						g_s5_clearance_dense_obstacle_seen != 0U
+							? (UB *)"YES" : (UB *)"NO");
+				}
+				if (turn_direction == S5_DIRECTION_NONE) {
+					tm_printf((UB *)"[S5 EDGE SELECT] neither measured "
+						"edge plan is valid; no bypass motion\n");
+				}
+			} else {
+				g_s5_turn_candidate_valid = 0U;
+				g_s5_positioning_plan.valid = 0U;
+				turn_direction = S5_DIRECTION_NONE;
 			}
 #endif
 		}
@@ -2037,9 +2112,9 @@ static void subsystem5_task(INT stacd, void *exinf)
 				direction_result_flags |=
 					S5_DIRECTION_PREFERRED_RIGHT;
 			}
-			if (turn_direction_defaulted != 0U) {
+			if (scan_preference_defaulted != 0U) {
 				direction_result_flags |=
-					S5_DIRECTION_DEFAULTED_RIGHT;
+					S5_DIRECTION_NO_SCAN_PREFERENCE;
 			}
 			direction_result_error = tk_set_flg(
 				s5_stop_events, direction_result_flags);
