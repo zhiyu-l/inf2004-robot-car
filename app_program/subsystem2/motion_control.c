@@ -39,7 +39,8 @@
 #define TURN_KP_DENOMINATOR          (1000)
 #define TURN_SLOWDOWN_REMAINING_MM   (25U)
 #define TURN_MIN_APPROACH_DUTY       (16U)
-#define STRAIGHT_CORRECTION_SCALE_UM (10000)
+#define STRAIGHT_CORRECTION_SCALE_UM (5000)
+#define STRAIGHT_CORRECTION_MAX_DUTY  (8)
 
 #define PI_SCALED                    (314159U)
 #define PI_SCALE                     (100000U)
@@ -423,12 +424,17 @@ void motion_update(void)
             );
 
         /*
-         * Use one duty-count of correction per 10 mm of wheel-travel
-         * imbalance.  The turn gain is intentionally not reused here:
-         * its integer result was zero for the small drift observed during
-         * the return-forward segment.
+         * Use one duty-count per 5 mm of travel imbalance to react
+         * sooner during the short AUTO bypass diagonals. Bound the
+         * correction so a large count mismatch cannot abruptly reverse
+         * a wheel or overwhelm the base driving duty.
          */
         correction = (INT)(error_um / STRAIGHT_CORRECTION_SCALE_UM);
+        if (correction > STRAIGHT_CORRECTION_MAX_DUTY) {
+            correction = STRAIGHT_CORRECTION_MAX_DUTY;
+        } else if (correction < -STRAIGHT_CORRECTION_MAX_DUTY) {
+            correction = -STRAIGHT_CORRECTION_MAX_DUTY;
+        }
 
         if (g_motion.state == MOTION_FORWARD)
         {

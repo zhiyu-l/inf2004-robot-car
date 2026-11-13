@@ -125,4 +125,83 @@ void s5_ultrasonic_pio_stop(void)
     pio_sm_set_enabled(g_s5_echo_pio, g_s5_echo_sm, false);
 }
 
+/* Handheld Maker Pi Pico RGB status indicator (GP28). */
+/* Maker Pi Pico rev 1.2: single WS2812 RGB LED, data on GP28.
+ * PIO runs the 800kHz waveform independently of Wi-Fi/IMU tasks.
+ * Colour is based on the CAR's fresh telemetry, not inferred from tilt.
+ * No claim about ARMED state: ownership telemetry only exposes MANUAL/AUTO.
+ */
+#define HANDHELD_LED_PIN 28U
+static PIO handheld_led_pio;
+static uint handheld_led_sm;
+static uint handheld_led_offset;
+static bool handheld_led_ready;
+static uint32_t handheld_led_last = 0xffffffffU;
+static uint16_t handheld_led_code[4];
+static pio_program_t handheld_led_program = {
+    .instructions = handheld_led_code,
+    .length = 4,
+    .origin = -1,
+    .pio_version = PICO_PIO_VERSION,
+};
+
+int handheld_led_init(void)
+{
+    pio_sm_config cfg;
+    /* 10 PIO clocks per data bit: 3 high/low setup + 7 continuation. */
+    handheld_led_code[0] = pio_encode_out(pio_x, 1) | (2U << 8);
+    handheld_led_code[1] = pio_encode_jmp_not_x(3) | (1U << 12) | (1U << 8);
+    handheld_led_code[2] = pio_encode_jmp(0) | (1U << 12) | (4U << 8);
+    handheld_led_code[3] = pio_encode_nop() | (4U << 8);
+    if (!pio_claim_free_sm_and_add_program_for_gpio_range(
+            &handheld_led_program, &handheld_led_pio, &handheld_led_sm,
+            &handheld_led_offset, HANDHELD_LED_PIN, 1U, false)) {
+        return 0;
+    }
+    cfg = pio_get_default_sm_config();
+    sm_config_set_wrap(&cfg, handheld_led_offset,
+                       handheld_led_offset + 3U);
+    sm_config_set_sideset(&cfg, 1U, false, false);
+    sm_config_set_sideset_pins(&cfg, HANDHELD_LED_PIN);
+    sm_config_set_out_shift(&cfg, false, true, 24U);
+    sm_config_set_fifo_join(&cfg, PIO_FIFO_JOIN_TX);
+    /* RP2040 project clock: 125 MHz; 8 MHz PIO for WS2812. */
+    sm_config_set_clkdiv(&cfg, 15.625f);
+    pio_gpio_init(handheld_led_pio, HANDHELD_LED_PIN);
+    pio_sm_set_consecutive_pindirs(handheld_led_pio, handheld_led_sm,
+                                   HANDHELD_LED_PIN, 1U, true);
+    if (pio_sm_init(handheld_led_pio, handheld_led_sm,
+                    handheld_led_offset, &cfg) != PICO_OK) {
+        pio_remove_program_and_unclaim_sm(&handheld_led_program,
+                handheld_led_pio, handheld_led_sm, handheld_led_offset);
+        return 0;
+    }
+    pio_sm_set_enabled(handheld_led_pio, handheld_led_sm, true);
+    handheld_led_ready = true;
+    return 1;
+}
+
+static void handheld_led_set(uint8_t red, uint8_t green, uint8_t blue)
+{
+    uint32_t grb = ((uint32_t)green << 16) |
+                   ((uint32_t)red << 8) | blue;
+    if (!handheld_led_ready || grb == handheld_led_last ||
+        pio_sm_is_tx_fifo_full(handheld_led_pio, handheld_led_sm))
+        return;
+    pio_sm_put(handheld_led_pio, handheld_led_sm, grb << 8);
+    handheld_led_last = grb;
+}
+
+void handheld_led_status(unsigned int car_mode, unsigned int blink_cycle)
+{
+    if (car_mode == 1U)
+        handheld_led_set(0U, 22U, 0U);
+    else if (car_mode == 2U)
+        handheld_led_set(0U, 0U, 22U);
+    else if ((blink_cycle % 6U) < 3U)
+        handheld_led_set(22U, 0U, 0U);
+    else
+        handheld_led_set(0U, 0U, 0U);
+}
+
 #endif

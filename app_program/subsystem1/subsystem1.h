@@ -44,6 +44,13 @@ enum {
    rejected by wifi_telemetry_publish() with E_PAR. */
 #define WIFI_BITS_STATE            3	/* PROVISIONAL (team): <= 8 states   */
 #define WIFI_MAX_STATE             7
+
+/* Existing 3-bit telemetry STATE: car's current motor owner.
+ * 0 = unknown/no owner, 1 = MANUAL selected, 2 = AUTO selected.
+ * This uses the existing 10-byte frame; no wire-format change. */
+#define WIFI_CAR_MODE_UNKNOWN       0U
+#define WIFI_CAR_MODE_MANUAL        1U
+#define WIFI_CAR_MODE_AUTO          2U
 #define WIFI_BITS_DISTANCE_MM     14	/* Buddy 2 motion_feedback_t.distance_mm */
 #define WIFI_MAX_DISTANCE_MM       16383	/* = MOTION_FEEDBACK_DISTANCE_MAX_MM */
 #define WIFI_BITS_HUMP_PEAK_MM     7	/* PROVISIONAL (Buddy 4): <= 127 mm  */
@@ -228,6 +235,12 @@ IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
 IMPORT ER wifi_command_send(WIFI_CMD_ID id, H arg);
 
 IMPORT WIFI_LINK_STATE wifi_get_state(void);
+
+/* Pico #1 only: TRUE when a recent /telemetry response from the car
+ * explicitly reports MANUAL ownership.  All other cases pause DRIVE. */
+IMPORT BOOL wifi_car_manual_selected(void);
+/* Latest fresh car-owned mode; UNKNOWN if link/telemetry is stale. */
+IMPORT UB wifi_car_reported_mode(void);
 
 /* Connect WiFi to the team's shared fault bitmask, a micro T-Kernel event
    flag created by its owner (team decision pending).  Call once after

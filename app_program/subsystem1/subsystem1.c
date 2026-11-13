@@ -95,6 +95,11 @@ static ID mbf_wifi_tx;		/* wifi_task (and PING) -> MQTT, frames */
 static ID mbf_wifi_rx;		/* MQTT/REST -> controller, WIFI_COMMAND */
 static ID mtx_wifi_data;	/* guards latest, frame_seq, stats, cmd_seq */
 #if TM_REST_CLIENT
+/* Only the REST telemetry reply may grant MANUAL transmit permission.
+ * Atomic 8/32-bit reads on RP2040; mode=0 is deliberately fail-closed. */
+static volatile UB car_reported_mode = WIFI_CAR_MODE_UNKNOWN;
+static volatile UW car_reported_at_ms;
+#define WIFI_CAR_MODE_MAX_AGE_MS 3000U
 static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
 static UB cmd_seq;		/* next 5-bit command sequence number   */
 #endif
@@ -767,7 +772,33 @@ static UW get_bits(const UB *buf, UH *pos, UB nbits)
 	return v;
 }
 
-/* GET /telemetry answered: decode the car's frame and print it. */
+/* A missing/old mode report cannot keep Pico #1 driving indefinitely. */
+EXPORT UB wifi_car_reported_mode(void)
+{
+    SYSTIM now;
+    if (wifi_get_state() != WIFI_LINK_CONNECTED ||
+        tk_get_otm(&now) != E_OK ||
+        (UW)(now.lo - car_reported_at_ms) > WIFI_CAR_MODE_MAX_AGE_MS)
+        return WIFI_CAR_MODE_UNKNOWN;
+    return car_reported_mode;
+}
+
+EXPORT BOOL wifi_car_manual_selected(void)
+{
+    SYSTIM now;
+    if (wifi_get_state() != WIFI_LINK_CONNECTED) {
+        car_reported_mode = WIFI_CAR_MODE_UNKNOWN;
+        return FALSE;
+    }
+    if (car_reported_mode != WIFI_CAR_MODE_MANUAL ||
+        tk_get_otm(&now) != E_OK ||
+        (UW)(now.lo - car_reported_at_ms) > WIFI_CAR_MODE_MAX_AGE_MS) {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+/* GET /telemetry answered: decode the car's frame and update ownership. */
 void rest_utk_app_telemetry(const UB *frame, int len)
 {
 	UW seq, link, present, state, distance, hump, obstacle, obstacle_status,
@@ -775,6 +806,7 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	UH pos = 0;
 
 	if (frame == NULL || len != WIFI_FRAME_BYTES) {
+        car_reported_mode = WIFI_CAR_MODE_UNKNOWN;
 		tm_printf((UB*)"rest: telemetry has %d bytes, expected %d\n",
 			  len, WIFI_FRAME_BYTES);
 		return;
@@ -789,6 +821,27 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	obstacle_status = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_STATUS);
 	barcode  = get_bits(frame, &pos, WIFI_BITS_BARCODE);
 	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
+
+    /* State is valid only if the car included the STATE present bit.
+     * Preserve every other field, and reject unknown states or link loss. */
+    {
+        UB next_mode = WIFI_CAR_MODE_UNKNOWN;
+        SYSTIM now;
+        if ((present & (1U << WIFI_TOPIC_STATE)) != 0U &&
+            link == WIFI_LINK_CONNECTED &&
+            (state == WIFI_CAR_MODE_MANUAL || state == WIFI_CAR_MODE_AUTO) &&
+            tk_get_otm(&now) == E_OK) {
+            next_mode = (UB)state;
+            car_reported_at_ms = now.lo;
+        }
+        if (next_mode != car_reported_mode) {
+            tm_printf((UB*)"[IMU MODE] car=%s; %s\n",
+                      next_mode == WIFI_CAR_MODE_MANUAL ? "MANUAL" :
+                      next_mode == WIFI_CAR_MODE_AUTO ? "AUTO" : "UNKNOWN",
+                      next_mode == WIFI_CAR_MODE_MANUAL ? "DRIVE allowed" : "DRIVE paused");
+        }
+        car_reported_mode = next_mode;
+    }
 
 	/* The controller sent GET /telemetry (TX); this is the car's reply. */
 	#if 0
@@ -808,6 +861,10 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 
 }
 
+#else
+/* Car builds never grant handheld DRIVE permission. */
+EXPORT BOOL wifi_car_manual_selected(void) { return FALSE; }
+EXPORT UB wifi_car_reported_mode(void) { return WIFI_CAR_MODE_UNKNOWN; }
 #endif /* TM_REST_CLIENT */
 
 /* ------------------------------------------------------------------ *

@@ -1,0 +1,55 @@
+diff --git a/app_program/subsystem4/drv_imu.c b/app_program/subsystem4/drv_imu.c
+index 036a070..adeee6f 100644
+--- a/app_program/subsystem4/drv_imu.c
++++ b/app_program/subsystem4/drv_imu.c
+@@ -227,32 +227,19 @@ bool imu_magn_read(float *mx, float *my, float *mz)
+     /* Temporary diagnostic: check mode and data freshness
+    BEFORE reading the magnetic output registers. */
+ 
+-    uint8_t mode_reg = MR_REG_M;
++    /* Do not read MODE here: reading it may assert HMC5883L LOCK. */
+     uint8_t status_reg = 0x09U;
+-    uint8_t mode_value = 0xFFU;
+     uint8_t status_value = 0xFFU;
+-
+-    bool mode_ok =
+-        i2c_write_timeout_us(I2C_PORT, magn, &mode_reg, 1,
+-                            true, IMU_I2C_TIMEOUT_US) == 1 &&
+-        i2c_read_timeout_us(I2C_PORT, magn, &mode_value, 1,
+-                            false, IMU_I2C_TIMEOUT_US) == 1;
+-
+     bool status_ok =
+         i2c_write_timeout_us(I2C_PORT, magn, &status_reg, 1,
+-                            true, IMU_I2C_TIMEOUT_US) == 1 &&
++                             true, IMU_I2C_TIMEOUT_US) == 1 &&
+         i2c_read_timeout_us(I2C_PORT, magn, &status_value, 1,
+                             false, IMU_I2C_TIMEOUT_US) == 1;
+ 
+-    tm_printf(
+-        (UB*)"[MAG STATE] MODE_OK=%u MR=%02X STATUS_OK=%u SR=%02X DRDY=%u LOCK=%u\n",
+-        (unsigned)mode_ok,
+-        (unsigned)mode_value,
+-        (unsigned)status_ok,
+-        (unsigned)status_value,
+-        (unsigned)(status_value & 1U),
+-        (unsigned)((status_value >> 1) & 1U)
+-    );
++    tm_printf((UB*)"[MAG STATE] STATUS_OK=%u SR=%02X DRDY=%u LOCK=%u\n",
++              (unsigned)status_ok, (unsigned)status_value,
++              (unsigned)(status_value & 1U),
++              (unsigned)((status_value >> 1) & 1U));
+ 
+     if (i2c_write_timeout_us(I2C_PORT, magn, &reg, 1, true,
+                              IMU_I2C_TIMEOUT_US) != 1)
+@@ -265,9 +252,8 @@ bool imu_magn_read(float *mx, float *my, float *mz)
+     /* Reading all six bytes clears a previous data-register lock.  Do
+      * not use that potentially stale sample; the AUTO caller may retry
+      * after the magnetometer produces a fresh conversion. */
+-    if (!mode_ok || mode_value != 0U || !status_ok ||
+-        (status_value & 0x03U) != 0x01U) {
+-        tm_printf((UB*)"[MAG STATE] sample rejected (mode/DRDY/LOCK); retry\n");
++    if (!status_ok || (status_value & 0x03U) != 0x01U) {
++        tm_printf((UB*)"[MAG STATE] sample rejected (DRDY/LOCK); retry\n");
+         return false;
+     }
+ 

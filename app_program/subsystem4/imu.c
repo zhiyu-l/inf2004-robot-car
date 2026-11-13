@@ -5,6 +5,7 @@
 #include "drv_imu.h"
 #include "../subsystem1/subsystem1.h"
 
+
 /* Keep the stabilizer aligned with Subsystem 1's existing wire modes. */
 #if WIFI_DRIVE_MODE_STOP != ROBOT_IMU_MODE_STOP || \
     WIFI_DRIVE_MODE_FORWARD != ROBOT_IMU_MODE_FORWARD || \
@@ -27,6 +28,17 @@
 /* Handheld #1 uses the accelerometer for MANUAL. Its compass is not used. */
 #define IMU_MAG_DIAGNOSTIC 1
 
+
+/* LED driver lives in drv_ultrasonic_pio.c so Pico SDK headers never
+ * conflict with microT-Kernel types/macros in this translation unit. */
+#if defined(TM_WIFI_CYW43) && TM_WIFI_CYW43
+extern int handheld_led_init(void);
+extern void handheld_led_status(unsigned int car_mode, unsigned int blink_cycle);
+#else
+static int handheld_led_init(void) { return 0; }
+static void handheld_led_status(UB car_mode, UINT blink_cycle)
+{ (void)car_mode; (void)blink_cycle; }
+#endif
 
 extern float atan2f(float y, float x);
 
@@ -65,10 +77,18 @@ EXPORT void imu_task(INT stacd, void *exinf)
     H last_logged_command = -1;
     UINT cycles_since_send = DRIVE_HEARTBEAT_CYCLES;
     UINT was_connected = 0U;
+    UINT drive_paused = 0U;
+    UINT led_cycle = 0U;
+    UINT last_active_throttle = 0U;
+    UB last_active_mode = WIFI_DRIVE_MODE_STOP;
     robot_manual_imu_stable_state tilt_state = {0U, 0U};
 
     tm_printf((UB*)"[IMU] Starting initialization\n");
 
+    if (handheld_led_init())
+        tm_printf((UB*)"[RGB] Maker Pi Pico GP28 ready\n");
+    else
+        tm_printf((UB*)"[RGB] PIO unavailable; indicator disabled\n");
     drv_imu_init();
 
     tm_printf((UB*)"[IMU] Initialization completed\n");
@@ -150,6 +170,22 @@ EXPORT void imu_task(INT stacd, void *exinf)
             mode == WIFI_DRIVE_MODE_FORWARD_RIGHT)
         {
             throttle = robot_manual_diagonal_throttle(throttle, a_X);
+        }
+
+        /* Limit speed jumps from IMU tilt fluctuations. Never delay a
+         * neutral/fault STOP, and don't carry momentum into a new mode. */
+        if (mode == WIFI_DRIVE_MODE_STOP || throttle == 0U) {
+            last_active_mode = WIFI_DRIVE_MODE_STOP;
+            last_active_throttle = 0U;
+        } else {
+            if (mode == last_active_mode) {
+                if (throttle > last_active_throttle + 3U)
+                    throttle = last_active_throttle + 3U;
+                else if (last_active_throttle > throttle + 3U)
+                    throttle = last_active_throttle - 3U;
+            }
+            last_active_mode = mode;
+            last_active_throttle = throttle;
         }
 
         tm_printf(
@@ -240,10 +276,13 @@ EXPORT void imu_task(INT stacd, void *exinf)
         // not merely association with the hotspot.
 
 
+        handheld_led_status(wifi_car_reported_mode(), led_cycle++);
+
         WIFI_LINK_STATE link = wifi_get_state();
 
         if (link != WIFI_LINK_CONNECTED)
         {
+            (void)wifi_car_manual_selected(); /* Clear stale owner cache. */
             if (was_connected)
             {
                 tm_printf(
@@ -267,6 +306,26 @@ EXPORT void imu_task(INT stacd, void *exinf)
             );
 
             was_connected = 1U;
+        }
+
+        /* An HTTP 204 only acknowledges receipt, not motor ownership.
+         * The car's latest telemetry is authoritative for MANUAL DRIVE. */
+        if (!wifi_car_manual_selected())
+        {
+            if (!drive_paused)
+            {
+                tm_printf((UB*)"[IMU] DRIVE paused: waiting for car MANUAL telemetry\n");
+                drive_paused = 1U;
+            }
+            last_sent_command = -1;
+            cycles_since_send = DRIVE_HEARTBEAT_CYCLES;
+            tk_dly_tsk(IMU_SAMPLE_MS);
+            continue;
+        }
+        if (drive_paused)
+        {
+            tm_printf((UB*)"[IMU] Car confirmed MANUAL; DRIVE resumed\n");
+            drive_paused = 0U;
         }
 
         // Transmit on a change or at the heartbeat interval.

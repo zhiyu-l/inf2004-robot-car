@@ -1,0 +1,72 @@
+diff --git a/app_program/app_main.c b/app_program/app_main.c
+index dbdae1e..5f04e57 100644
+--- a/app_program/app_main.c
++++ b/app_program/app_main.c
+@@ -341,7 +341,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
+                         }
+                         else if (robot_mode_arm_auto(&control))
+                         {
+-                            tm_printf((UB*)"[AUTO] ARMED; starting bounded run\n");
++                            tm_printf((UB*)"[AUTO] ARMED; starting integrated navigation\n");
+                         }
+                     }
+                     break; /* Never consume queued DRIVE after AUTO ARM. */
+@@ -1801,23 +1801,47 @@ static bool robot_auto_run(const ROBOT_MODE_SM *control)
+ {
+     UINT requests = 0U;
+     SYSTIM started;
+-    bool completed;
++    SYSTIM now;
++    bool completed = false;
+ 
+     if (tk_get_otm(&started) != E_OK) return false;
+     robot_auto_started_ms = started.lo;
+     robot_auto_running = true;
+     robot_auto_control_fault = false;
+     motion_init();
+-    completed = s5_auto_start(robot_auto_poll) == E_OK &&
+-                robot_auto_approach(240U, &requests);
+-    if (completed && (requests & S5_STOP_REQUEST_OBSTACLE)) {
+-        /* A bounded run permits one bypass. Resume only after a fresh
+-         * scanner session confirms the front path after heading recovery. */
+-        completed = robot_auto_bypass(control) &&
+-                    robot_auto_close_scanner() &&
+-                    s5_auto_start(robot_auto_poll) == E_OK &&
+-                    robot_auto_approach(200U, &requests) &&
+-                    !(requests & S5_STOP_REQUEST_OBSTACLE);
++
++    if (s5_auto_start(robot_auto_poll) == E_OK) {
++        tm_printf((UB*)"[AUTO] Integrated navigation: forward, bypass, return, resume\n");
++        for (;;) {
++            requests = 0U;
++            if (tk_get_otm(&now) != E_OK) {
++                robot_auto_control_fault = true;
++                break;
++            }
++            if ((UW)(now.lo - robot_auto_started_ms) >= ROBOT_AUTO_RUN_LIMIT_MS) {
++                completed = true;
++                tm_printf((UB*)"[AUTO] run time limit reached\n");
++                break;
++            }
++            if (!robot_auto_poll() || !robot_auto_approach(240U, &requests))
++                break;
++
++            /* Continue encoder-controlled forward segments until Buddy 5
++             * requests an obstacle stop; then execute its existing bypass. */
++            if ((requests & S5_STOP_REQUEST_OBSTACLE) == 0U)
++                continue;
++
++            tm_printf((UB*)"[AUTO] Obstacle: executing Buddy 5/Buddy 2 bypass\n");
++            if (!robot_auto_bypass(control) ||
++                !robot_auto_close_scanner() ||
++                s5_auto_start(robot_auto_poll) != E_OK) {
++                tm_printf((UB*)"[AUTO] Bypass/return incomplete; stopping\n");
++                break;
++            }
++            tm_printf((UB*)"[AUTO] Back on path; continuing forward\n");
++        }
++    } else {
++        tm_printf((UB*)"[AUTO] Cannot start Buddy 5 scanner\n");
+     }
+     motion_stop();
+     if ((motion_get_feedback().faults & MOTION_FAULT_MOTOR_IO) ||

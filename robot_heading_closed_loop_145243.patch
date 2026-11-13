@@ -1,0 +1,104 @@
+diff --git a/app_program/app_main.c b/app_program/app_main.c
+index 5415bed..f15df21 100644
+--- a/app_program/app_main.c
++++ b/app_program/app_main.c
+@@ -1825,32 +1825,84 @@ static bool robot_auto_wait(unsigned milliseconds)
+     return robot_auto_poll();
+ }
+ 
++/* Preserve the original reference, but close the loop using fresh compass
++ * readings after each short encoder-controlled turn. These are deliberately
++ * tight bounds: a wrong turn, unreliable sensor or motion failure stops AUTO.
++ * The initial small probe checks the sign against real magnetometer feedback. */
++#define ROBOT_HEADING_TOLERANCE_X10        (50)  /* 5 degrees */
++#define ROBOT_HEADING_MAX_INITIAL_X10      (350) /* 35 degrees */
++#define ROBOT_HEADING_MAX_TOTAL_TURN_X10   (350) /* 35 degrees */
++#define ROBOT_HEADING_STEP_X10             (50)  /* 5 degrees */
++#define ROBOT_HEADING_PROBE_X10            (30)  /* 3 degrees */
++#define ROBOT_HEADING_MAX_CORRECTIONS      (10U)
++
+ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
+                                        uint16_t reference)
+ {
+-    int32_t last_error = 151;
+-    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+-        robot_heading_tracker_t heading;
++    int32_t previous_error = -1;
++    uint16_t total_turn_x10 = 0U;
++
++    for (unsigned attempt = 0U; attempt <= ROBOT_HEADING_MAX_CORRECTIONS;
++         ++attempt) {
++        robot_heading_tracker_t tracker;
+         uint16_t sample;
++        int32_t delta, magnitude;
++        uint16_t step;
++        motion_command_t turn;
++
+         if (!robot_auto_wait(200) || !robot_auto_read_heading(&sample) ||
+             !robot_auto_heading_is_owner(control) ||
+-            !robot_heading_zero(&heading, reference) ||
+-            !robot_heading_update(&heading, sample))
++            !robot_heading_zero(&tracker, reference) ||
++            !robot_heading_update(&tracker, sample))
+             return false;
+ 
+-        int32_t delta = heading.cumulative_turn_x10;
+-        int32_t magnitude = delta < 0 ? -delta : delta;
+-        tm_printf((UB*)"[AUTO HEADING] reference=%u measured=%u error=%d (0.1 deg)\n",
+-                  (unsigned)reference, (unsigned)sample, (int)delta);
+-        if (magnitude <= 50) return true;
+-        if (magnitude > 150 || magnitude >= last_error || attempt == 3)
++        delta = tracker.cumulative_turn_x10;
++        magnitude = delta < 0 ? -delta : delta;
++        tm_printf((UB*)"[AUTO HEADING] reference=%u measured=%u error=%d (0.1 deg) correction=%u.%u deg\n",
++                  (unsigned)reference, (unsigned)sample, (int)delta,
++                  (unsigned)(total_turn_x10 / 10U),
++                  (unsigned)(total_turn_x10 % 10U));
++
++        if (magnitude <= ROBOT_HEADING_TOLERANCE_X10) {
++            tm_printf((UB*)"[AUTO HEADING] Alignment verified; AUTO may resume\n");
++            return true;
++        }
++        if (attempt == 0U && magnitude > ROBOT_HEADING_MAX_INITIAL_X10) {
++            tm_printf((UB*)"[AUTO HEADING] Initial error exceeds safe correction envelope; STOP\n");
++            return false;
++        }
++        /* An actual turn that did not reduce the compass error might mean
++         * sign inversion, wheel slip or magnetic interference. Never chain
++         * more motor commands on this evidence. */
++        if (previous_error >= 0 && magnitude >= previous_error) {
++            tm_printf((UB*)"[AUTO HEADING] Error did not improve after turn; STOP (check compass axis/sign)\n");
+             return false;
+-        last_error = magnitude;
+-        motion_command_t turn =
+-            delta * ROBOT_CAR_MAG_CLOCKWISE_SIGN > 0 ? CMD_LEFT : CMD_RIGHT;
+-        if (bench_execute_bounded_command(turn, (uint16_t)magnitude,
++        }
++        if (attempt == ROBOT_HEADING_MAX_CORRECTIONS ||
++            total_turn_x10 >= ROBOT_HEADING_MAX_TOTAL_TURN_X10) {
++            tm_printf((UB*)"[AUTO HEADING] Correction budget exhausted; STOP\n");
++            return false;
++        }
++
++        step = (uint16_t)(magnitude - ROBOT_HEADING_TOLERANCE_X10);
++        if (step > ROBOT_HEADING_STEP_X10)
++            step = ROBOT_HEADING_STEP_X10;
++        if (attempt == 0U && step > ROBOT_HEADING_PROBE_X10)
++            step = ROBOT_HEADING_PROBE_X10;
++        if (step > ROBOT_HEADING_MAX_TOTAL_TURN_X10 - total_turn_x10)
++            step = ROBOT_HEADING_MAX_TOTAL_TURN_X10 - total_turn_x10;
++        if (step == 0U) return false;
++
++        turn = delta * ROBOT_CAR_MAG_CLOCKWISE_SIGN > 0
++            ? CMD_LEFT : CMD_RIGHT;
++        tm_printf((UB*)"[AUTO HEADING] correction step=%u.%u deg direction=%s\n",
++                  (unsigned)(step / 10U), (unsigned)(step % 10U),
++                  turn == CMD_LEFT ? (UB*)"LEFT" : (UB*)"RIGHT");
++        previous_error = magnitude;
++        if (bench_execute_bounded_command(turn, step,
+                 "compass correction", true) != MOTION_OK)
+             return false;
++        total_turn_x10 = (uint16_t)(total_turn_x10 + step);
+     }
+     return false;
+ }

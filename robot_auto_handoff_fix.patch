@@ -1,0 +1,74 @@
+diff --git a/app_program/app_main.c b/app_program/app_main.c
+index 5f163d8..c70830c 100644
+--- a/app_program/app_main.c
++++ b/app_program/app_main.c
+@@ -1727,28 +1727,61 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
+         tk_set_flg(s5_stop_events, S5_STOP_ACKNOWLEDGED) != E_OK)
+         return false;
+ 
++    /* Dense scans include refinement, a possible opposite-side rescan,
++     * and servo recentering. Stay stopped and keep polling commands. */
+     const UINT ready = S5_DIRECTION_RESULT_READY | S5_STOP_REQUEST_SENSOR_FAULT;
+-    for (unsigned i = 0; i < 3000U; ++i) {
+-        if (!robot_auto_poll()) return false;
++    SYSTIM scan_started, now;
++    if (tk_get_otm(&scan_started) != E_OK) return false;
++    for (;;) {
++        if (!robot_auto_poll() || tk_get_otm(&now) != E_OK) return false;
++        if ((UW)(now.lo - scan_started.lo) >= 60000U) {
++            tm_printf((UB*)"[AUTO] Bypass plan wait timed out; remaining stopped\n");
++            return false;
++        }
+         ER error = tk_wai_flg(s5_stop_events, ready, TWF_ORW, &flags, 10);
+         if (error == E_OK) break;
+-        if (error != E_TMOUT) return false;
++        if (error != E_TMOUT) {
++            tm_printf((UB*)"[AUTO] Bypass plan wait error=%d\n", (int)error);
++            return false;
++        }
+     }
++
++    /* Preference bits describe the initial scan hint. The scanner can
++     * verify a different side or find a plan with no initial preference. */
+     if ((flags & S5_STOP_REQUEST_SENSOR_FAULT) ||
+-        !(flags & (S5_DIRECTION_PREFERRED_LEFT | S5_DIRECTION_PREFERRED_RIGHT)) ||
++        !(flags & S5_DIRECTION_RESULT_READY) ||
+         s5_get_turn_candidate(&direction, &angle) != E_OK ||
+-        s5_get_positioning_plan(&plan) != E_OK) {
++        s5_get_positioning_plan(&plan) != E_OK ||
++        !plan.valid ||
++        (direction != S5_DIRECTION_LEFT && direction != S5_DIRECTION_RIGHT) ||
++        plan.direction != direction || plan.turn_angle_deg_x10 != angle ||
++        plan.straighten_angle_deg_x10 != angle ||
++        !plan.advance_distance_cm_x10 ||
++        plan.advance_distance_cm_x10 > BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
+         tm_printf((UB*)"[AUTO] No verified bypass plan; remaining stopped\n");
+         return false;
+     }
+ 
++    if (!robot_auto_poll()) return false;
++    tm_printf((UB*)"[AUTO] Accepted %s bypass plan; initializing compass\n",
++              direction == S5_DIRECTION_LEFT ? "LEFT" : "RIGHT");
+     if (!imu_magn_begin() || !imu_magn_probe(ids) ||
+-        ids[0] != 0x48U || ids[1] != 0x34U || ids[2] != 0x33U ||
+-        !imu_accl_reinit() || !robot_auto_wait(200) ||
+-        !robot_auto_read_heading(&heading)) {
++        ids[0] != 0x48U || ids[1] != 0x34U || ids[2] != 0x33U) {
++        tm_printf((UB*)"[AUTO HEADING] Magnetometer init/probe failed; bypass cancelled\n");
++        return false;
++    }
++    if (!robot_auto_poll()) return false;
++    tm_printf((UB*)"[AUTO HEADING] Magnetometer ready; checking level\n");
++    if (!imu_accl_reinit()) {
++        tm_printf((UB*)"[AUTO HEADING] Accelerometer init failed; bypass cancelled\n");
++        return false;
++    }
++    if (!robot_auto_wait(200)) return false;
++    if (!robot_auto_read_heading(&heading)) {
+         tm_printf((UB*)"[AUTO HEADING] Cannot establish level heading; bypass cancelled\n");
+         return false;
+     }
++    tm_printf((UB*)"[AUTO HEADING] Reference=%u (0.1 deg)\n", (unsigned)heading);
+ 
+     robot_auto_returned = false;
+     motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);

@@ -341,12 +341,18 @@ static void cli_tick(void *arg)
 			int n = rest_utk_app_cmd_take(cli.cmd, (int)sizeof(cli.cmd));
 			cli.cmd_len = (n > 0) ? (u8_t)n : 0;
 		}
-		if (cli.cmd_len > 0) {
-			cli_start_request(REQ_CMD);
-		} else if (cli.tel_elapsed >= REST_TELEMETRY_MS) {
-			cli.tel_elapsed = 0;
-			cli_start_request(REQ_TEL);
-		}
+        /* Reserve periodic telemetry slots for ownership updates even
+         * during a continuous IMU DRIVE stream. Control commands first. */
+        if (cli.cmd_len > 0 &&
+            ((cli.cmd[0] & 0x07U) != 5U ||
+             cli.tel_elapsed < REST_TELEMETRY_MS)) {
+            cli_start_request(REQ_CMD);
+        } else if (cli.tel_elapsed >= REST_TELEMETRY_MS) {
+            cli.tel_elapsed = 0;
+            cli_start_request(REQ_TEL);
+        } else if (cli.cmd_len > 0) {
+            cli_start_request(REQ_CMD);
+        }
 	}
 
 	sys_timeout(CLI_TICK_MS, cli_tick, NULL);

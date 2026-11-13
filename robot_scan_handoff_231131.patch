@@ -1,0 +1,75 @@
+--- a/app_program/app_main.c
++++ b/app_program/app_main.c
+@@ -113,8 +113,26 @@
+ #include "robot_auto_heading.h"
+ 
+ static bool robot_auto_run(const ROBOT_MODE_SM *control);
+ static bool robot_auto_poll(void);
++static bool robot_auto_reap_scanner(void)
++{
++    /* s5_auto_cancel() first requests cancellation, then returns E_BUSY
++     * until Buddy 5's task has actually exited.  Do not transfer motor
++     * ownership to MANUAL while that task can still touch scanner state. */
++    SYSTIM started, now;
++    if (tk_get_otm(&started) != E_OK) return false;
++    for (;;) {
++        ER result = s5_auto_cancel();
++        if (result == E_OK) return true;
++        if (result != E_BUSY || tk_get_otm(&now) != E_OK ||
++            (UW)(now.lo - started.lo) >= 3000U ||
++            tk_dly_tsk(10) != E_OK) {
++            tm_printf((UB*)"[AUTO] Scanner cancellation did not finish; keeping motors disabled\n");
++            return false;
++        }
++    }
++}
+ static bool robot_auto_running;
+ static UW robot_auto_started_ms;
+ #define ROBOT_AUTO_RUN_LIMIT_MS 240000U
+ static bool robot_auto_approaching;
+@@ -215,11 +233,16 @@
+ 
+     for (;;)
+     {
+         UINT stop_requested = 0U;
+-        ER scanner_state = s5_auto_cancel();
+-        if (scanner_state != E_OK && scanner_state != E_BUSY)
++        /* Finish any previous AUTO scan before processing mode commands.
++         * A still-running scanner must never overlap an armed MANUAL owner. */
++        ER scanner_state = robot_auto_reap_scanner() ? E_OK : E_BUSY;
++        if (scanner_state != E_OK) {
+             motor_fault = 1U;
++            robot_mode_disarm(&control);
++            (void)motor_stop_all();
++        }
+ 
+         if (++debug_cycles >= 100U)
+         {
+             debug_cycles = 0U;
+@@ -1906,9 +1929,12 @@
+             tm_printf((UB*)"[AUTO] Obstacle: executing Buddy 5/Buddy 2 bypass\n");
+             if (!robot_auto_bypass(control) ||
+                 !robot_auto_close_scanner() ||
+                 s5_auto_start(robot_auto_poll) != E_OK) {
+-                tm_printf((UB*)"[AUTO] Bypass/return incomplete; stopping\n");
++                if (robot_auto_pending)
++                    tm_printf((UB*)"[AUTO] Navigation cancelled by control command\n");
++                else
++                    tm_printf((UB*)"[AUTO] Bypass/return incomplete; stopping\n");
+                 break;
+             }
+             tm_printf((UB*)"[AUTO] Back on path; continuing forward\n");
+         }
+@@ -1918,9 +1944,11 @@
+     motion_stop();
+     if ((motion_get_feedback().faults & MOTION_FAULT_MOTOR_IO) ||
+         motor_stop_all() != E_OK)
+         robot_auto_control_fault = true;
+-    (void)s5_auto_cancel();
++    /* Wait until Buddy 5 has exited before the main task can consume a
++     * pending SET_MODE(MANUAL) and rearm the handheld-drive path. */
++    if (!robot_auto_reap_scanner()) robot_auto_control_fault = true;
+     robot_auto_running = false;
+     return completed && !robot_auto_control_fault;
+ }
+ #endif

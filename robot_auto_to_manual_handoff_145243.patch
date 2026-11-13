@@ -1,0 +1,64 @@
+diff --git a/app_program/app_main.c b/app_program/app_main.c
+index 5415bed..43c5557 100644
+--- a/app_program/app_main.c
++++ b/app_program/app_main.c
+@@ -519,8 +519,25 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
+                 motor_fault = 1U;
+             applied_left_duty = 0;
+             applied_right_duty = 0;
+-            tm_printf((UB*)"[AUTO] %s; DISARMED\n",
+-                      completed ? "run complete" : "run stopped");
++            desired_mode = WIFI_DRIVE_MODE_STOP;
++            desired_throttle = 0U;
++            have_command = 0U; /* Never replay pre-bypass IMU movement. */
++
++            /* A completed bypass is a one-shot AUTO takeover. Subsystem 5
++             * has already exited and the motors are stopped. Transfer to
++             * MANUAL only after a clean completion, with no STOP/ESTOP/mode
++             * command waiting to be replayed and no motor/control fault. */
++            if (completed && !motor_fault && !robot_auto_pending &&
++                wifi_get_state() == WIFI_LINK_CONNECTED &&
++                robot_mode_request(&control, ROBOT_OWNER_MANUAL) &&
++                robot_mode_switch_completed(&control) &&
++                robot_mode_arm_manual(&control)) {
++                tm_printf((UB*)"[AUTO] Obstacle bypass complete; motors stopped; owner=MANUAL; ARMED\n");
++                tm_printf((UB*)"[CONTROL] Pico #1 may resume with a fresh DRIVE command\n");
++            } else {
++                tm_printf((UB*)"[AUTO] %s; DISARMED\n",
++                          completed ? "handoff unavailable" : "run stopped");
++            }
+             continue;
+         }
+ 
+@@ -1979,7 +1996,7 @@ static bool robot_auto_run(const ROBOT_MODE_SM *control)
+                 break;
+             }
+             if ((UW)(now.lo - robot_auto_started_ms) >= ROBOT_AUTO_RUN_LIMIT_MS) {
+-                completed = true;
++                /* A timeout is not a successful bypass: remain disarmed. */
+                 tm_printf((UB*)"[AUTO] run time limit reached\n");
+                 break;
+             }
+@@ -1993,15 +2010,19 @@ static bool robot_auto_run(const ROBOT_MODE_SM *control)
+ 
+             tm_printf((UB*)"[AUTO] Obstacle: executing Buddy 5/Buddy 2 bypass\n");
+             if (!robot_auto_bypass(control) ||
+-                !robot_auto_close_scanner() ||
+-                s5_auto_start(robot_auto_poll) != E_OK) {
++                !robot_auto_close_scanner()) {
+                 if (robot_auto_pending)
+                     tm_printf((UB*)"[AUTO] Navigation cancelled by control command\n");
+                 else
+                     tm_printf((UB*)"[AUTO] Bypass/return incomplete; stopping\n");
+                 break;
+             }
+-            tm_printf((UB*)"[AUTO] Back on path; continuing forward\n");
++            /* One obstacle is one AUTO takeover. Do not re-start the scanner
++             * or drive another approach segment: return to the main task
++             * for safe, stopped MANUAL handoff. */
++            completed = true;
++            tm_printf((UB*)"[AUTO] Back on path; handing control to MANUAL\n");
++            break;
+         }
+     } else {
+         tm_printf((UB*)"[AUTO] Cannot start Buddy 5 scanner\n");
