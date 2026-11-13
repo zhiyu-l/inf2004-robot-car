@@ -21,6 +21,7 @@ config/wifi_secrets.h
 *.webm
 *.avi
 *.mkv
+*.patch
 
 # macOS
 .DS_Store
