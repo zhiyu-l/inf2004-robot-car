@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../app_program/robot_imu_pinmap.h"
+#include "../../../app_program/robot_imu_pinmap.h"
 
 int main(void)
 {

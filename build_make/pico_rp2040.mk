@@ -178,7 +178,7 @@ endif
 # a live hazard: an SMP=1 build was once flashed in place of an SMP=0 one and
 # only the banner in the log revealed it.
 #
-EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(REMOTE_DRIVE_SUFFIX)$(CRASH_SUFFIX)
+EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(REMOTE_DRIVE_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
 
 GCC := arm-none-eabi-gcc
 AS := arm-none-eabi-gcc

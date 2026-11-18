@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "../app_program/robot_heading_tracker.h"
+#include "../../../app_program/robot_heading_tracker.h"
 
 int main(void)
 {

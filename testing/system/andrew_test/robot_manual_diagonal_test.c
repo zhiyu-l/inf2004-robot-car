@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../app_program/robot_manual_diagonal.h"
+#include "../../../app_program/robot_manual_diagonal.h"
 
 int main(void)
 {

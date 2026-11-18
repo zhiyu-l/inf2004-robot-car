@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../app_program/robot_auto_dryrun.h"
+#include "../../../app_program/robot_auto_dryrun.h"
 
 static void select_auto(ROBOT_MODE_SM *sm)
 {

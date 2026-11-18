@@ -26,3 +26,6 @@ config/wifi_secrets.h
 
 # macOS
 .DS_Store
+
+# Local handoff notes (not for the repo)
+esp-integration-handoff.md
