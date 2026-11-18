@@ -28,7 +28,9 @@ REST mode (make NET=lwip REST=server on the car; standard library only).
 The laptop acts as the REST client, so the car can be tested on its own
 before the second Pico is involved:
     python tools/wifi_mqtt_tool.py rest-cmd stop --arg 7 --host <car-ip>
-    python tools/wifi_mqtt_tool.py rest-cmd drive --move forward --steer left --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-cmd start --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-cmd drive --mode forward_left --throttle 8 --host <car-ip>
+    python tools/wifi_mqtt_tool.py rest-cmd set_mode --to auto --host <car-ip>
     python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
     python tools/wifi_mqtt_tool.py rest-status --host <car-ip>
 
@@ -67,6 +69,9 @@ FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 9
 TOPIC_NAMES = ["state", "distance_mm", "hump_peak_mm",
                "obstacle_cm_x10", "obstacle_status", "fault"]
 
+# STATE field = car's motor owner (WIFI_CAR_MODE_* in subsystem1.h).
+STATE_NAMES = ["UNKNOWN", "MANUAL", "AUTO"]
+
 OBSTACLE_STATUS_NAMES = [
     "IDLE", "STOPPED", "OFFSET", "SIDE_PRESENT",
     "SIDE_UNOBSERVED", "VERIFYING", "RETURNING", "CLEARANCE_CLEAR",
@@ -78,22 +83,50 @@ LINK_NAMES = ["INIT", "JOINING", "WAIT_IP", "CONNECTING",
 FAULT_WIFI_LOSS = 1 << 15                           # WIFI_FAULT_WIFI_LOSS
 
 # ---- Commands: byte 0 = id (bits 0-2) | seq (bits 3-7) -------------------
-CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4, "drive": 5}  # WIFI_CMD_*
+CMD_IDS = {"stop": 1, "start": 2, "ping": 3, "estop": 4, "drive": 5,
+           "set_mode": 6}                                 # WIFI_CMD_*
 
-# DRIVE arg (WIFI_DRIVE_ARG in subsystem1.h): bit 0 movement, bits 1-2 steering.
-DRIVE_MOVE = {"stop": 0, "forward": 1}
-DRIVE_STEER = {"straight": 0, "left": 1, "right": 2}
+# DRIVE arg (WIFI_DRIVE_ARG in subsystem1.h): bits 0-2 mode, bits 3-6
+# throttle 0..15, bit 7 zero.  STOP needs throttle 0, every other mode 1..15.
+DRIVE_MODES = {"stop": 0, "forward": 1, "spin_left": 2, "forward_left": 3,
+               "spin_right": 4, "forward_right": 5, "reverse": 6}
+THROTTLE_MAX = 15
+
+# SET_MODE arg (WIFI_CONTROL_* in subsystem1.h).
+SET_MODES = {"manual": 0, "auto": 1, "arm": 2}
 
 
-def drive_arg(move="stop", steer="straight"):
-    return DRIVE_MOVE[move] | (DRIVE_STEER[steer] << 1)
+def drive_arg(mode="stop", throttle=0):
+    """Pack a DRIVE argument; raises ValueError for what the car rejects."""
+    m = DRIVE_MODES[mode]
+    if not 0 <= throttle <= THROTTLE_MAX:
+        raise ValueError(f"throttle must be 0..{THROTTLE_MAX}")
+    if m == 0 and throttle != 0:
+        raise ValueError("drive stop needs throttle 0")
+    if m != 0 and throttle == 0:
+        raise ValueError(f"drive {mode} needs throttle 1..{THROTTLE_MAX}")
+    return m | (throttle << 3)
+
+
+def set_mode_arg(to):
+    return SET_MODES[to]
 
 
 def command_arg(a):
-    """--arg as given; for drive, built from --move/--steer unless --arg is set."""
-    if a.name == "drive" and a.arg is None:
-        return drive_arg(a.move, a.steer)
-    return a.arg
+    """--arg as given; for drive/set_mode, built from --mode/--throttle or
+    --to unless --arg is set."""
+    if a.arg is not None:
+        return a.arg
+    if a.name == "drive":
+        throttle = a.throttle
+        if throttle is None:
+            throttle = 0 if a.mode == "stop" else 8
+        return drive_arg(a.mode, throttle)
+    if a.name == "set_mode":
+        if a.to is None:
+            raise ValueError("set_mode needs --to manual|auto|arm")
+        return set_mode_arg(a.to)
+    return None
 
 
 def pack_bits(values, fields):
@@ -146,6 +179,9 @@ def describe_frame(data):
             value = f[name]
             if name == "obstacle_status":
                 value = f"{OBSTACLE_STATUS_NAMES[value]}({value})"
+            elif name == "state":
+                label = STATE_NAMES[value] if value < len(STATE_NAMES) else "?"
+                value = f"{label}({value})"
             parts.append(f"{name}={value}")
         else:
             parts.append(f"{name}=-")          # never published yet
@@ -298,8 +334,27 @@ def cmd_selftest(_a):
     assert pack_command("stop", 9, 7) == bytes([0x49, 7, 0])
     assert pack_command("start", 31, -1) == bytes([0xFA, 0xFF, 0xFF])
     assert pack_command("estop") == bytes([0x04])
-    assert pack_command("drive", 12, drive_arg("forward", "left")) == bytes([0x65, 3, 0])
-    print("selftest: OK (frame 72 bits = 9 bytes; commands match the C tests)")
+    # S1-U27: DRIVE FORWARD_LEFT throttle 9, seq 12.
+    assert drive_arg("forward_left", 9) == 0x4B
+    assert pack_command("drive", 12, drive_arg("forward_left", 9)) == bytes([0x65, 0x4B, 0])
+    assert drive_arg("stop", 0) == 0
+    assert drive_arg("reverse", 15) == 0x7E
+    for bad in (("stop", 3), ("forward", 0), ("forward", 16)):
+        try:
+            drive_arg(*bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"drive_arg{bad} should be rejected")
+    # S1-U32: SET_MODE 0/1/2, id 6.
+    assert pack_command("set_mode", 17, set_mode_arg("manual")) == bytes([0x8E, 0, 0])
+    assert pack_command("set_mode", 18, set_mode_arg("auto")) == bytes([0x96, 1, 0])
+    assert pack_command("set_mode", 19, set_mode_arg("arm")) == bytes([0x9E, 2, 0])
+    state_frame = pack_bits({"present": 1 << TOPIC_NAMES.index("state"),
+                             "state": 1}, FRAME_FIELDS)
+    assert "state=MANUAL(1)" in describe_frame(state_frame)
+    assert len(state_frame) == 9 and "barcode" not in describe_frame(state_frame)
+    print("selftest: OK (frame 72 bits = 9 bytes, no barcode; "
+          "commands match the C tests)")
 
 
 def main():
@@ -311,10 +366,12 @@ def main():
         sp.add_argument("name", choices=sorted(CMD_IDS))
         sp.add_argument("--seq", type=int, default=0, help="0..31")
         sp.add_argument("--arg", type=int, default=None, help="signed 16-bit, optional")
-        sp.add_argument("--move", choices=list(DRIVE_MOVE), default="stop",
+        sp.add_argument("--mode", choices=list(DRIVE_MODES), default="stop",
                         help="drive only")
-        sp.add_argument("--steer", choices=list(DRIVE_STEER), default="straight",
-                        help="drive only")
+        sp.add_argument("--throttle", type=int, default=None,
+                        help=f"drive only, 1..{THROTTLE_MAX} (default 8; 0 for stop)")
+        sp.add_argument("--to", choices=list(SET_MODES), default=None,
+                        help="set_mode only: manual, auto (disarmed) or arm (AUTO)")
 
     sp = sub.add_parser("cmd", help="write a binary command file for mosquitto_pub -f")
     add_cmd_args(sp)

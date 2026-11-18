@@ -12,7 +12,9 @@ editing config/wifi_secrets.h and guessing which Pico is where:
   * IP check banner: red when the remote is talking to an address that is
     not the car, with the fix (and copy buttons) in plain words.
   * Laptop -> car controls: status, telemetry (once or live), STOP, START,
-    PING, ESTOP and DRIVE, decoded the same way as wifi_mqtt_tool.py.
+    PING, ESTOP, MANUAL / AUTO / ARM AUTO (SET_MODE) and DRIVE (mode +
+    throttle 1-15, once or "hold to drive"), decoded the same way as
+    wifi_mqtt_tool.py.  Copy buttons for the official remote and car builds.
   * Console: both Picos' output merged, colour-coded and filterable, plus a
     line for everything the dashboard itself sends.  Save to a file.
   * Layout: drag the bars between the sections (and between Car|Remote,
@@ -70,7 +72,14 @@ REST_PORT = 8080                # REST_PORT in wifi_secrets.h
 STALE_S = 3.0                   # "last heard" older than this = offline
 REST_TIMEOUT_S = 3.0
 SECRETS_PATH = os.path.join(TOOL_DIR, "..", "config", "wifi_secrets.h")
-REMOTE_BUILD = "make clean; make NET=lwip REST=client WIFI_ONLY=1"
+# Official builds (README section 4).  PICO_SDK_PATH comes from your shell.
+REMOTE_BUILD = ("make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=client WIFI_ONLY=1 "
+                "REMOTE_DRIVE_TEST=0 TEST=0 SMP=0")
+CAR_BUILD = ("make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 "
+             "REMOTE_DRIVE_TEST=1 TEST=0 SMP=0")
+# The car stops if no DRIVE arrives for 700 ms (ROBOT_CMD_TIMEOUT_MS), so
+# "hold to drive" resends well inside that.
+DRIVE_RESEND_MS = 250
 MAX_CONSOLE_LINES = 5000
 # Window size and divider positions, saved on close and restored next run.
 # Kept in your home folder, not the repo, so git never sees it.
@@ -141,7 +150,12 @@ RE_FOUND = re.compile(r"^rest: found car at ([\d.]+)")
 RE_REACH = re.compile(r"^rest: server ([\d.]+) (reachable|unreachable)")
 RE_TXCMD = re.compile(r"^rest: TX POST /cmd (\S+) seq=(\d+) -> (.*)")
 RE_TXFAIL = re.compile(r"^rest: TX request to \S+ (failed|timed out)")
+# The per-poll telemetry print is disabled (#if 0 in subsystem1.c), so
+# RE_TXTEL no longer matches today's firmware; it is kept for builds that
+# turn it back on.  RE_CARMODE is what the remote prints instead, when the
+# car's reported owner changes.
 RE_TXTEL = re.compile(r"^rest: TX GET /telemetry -> car replied 200: (.*)")
+RE_CARMODE = re.compile(r"^\[IMU MODE\] car=(\S+); (.*)")
 RE_NOTE_RESTART = re.compile(r"\*\*\* \S+ restarted \*\*\*")
 RE_NOTE_LOST = re.compile(r"\*\*\* (\d+) packet\(s\) lost")
 RE_NOTE_DROP = re.compile(r"dropped (\d+) byte\(s\)")
@@ -212,6 +226,10 @@ def apply_line(p, text, car):
     if m:
         p.last_tel = m.group(1)
         p.reachable = True
+        return
+    m = RE_CARMODE.match(text)
+    if m:
+        p.last_tel = f"car {m.group(1)} ({m.group(2)})"
         return
 
 
@@ -632,6 +650,7 @@ class Dashboard:
         self.secrets_mtime = None
         self.my_ip = None
         self.cmd_seq = 0
+        self.hold_job = None        # root.after id while "hold to drive" runs
         self.tel_pending = False
         self.tel_time = None
         self.copy_payloads = ("", "")
@@ -790,16 +809,39 @@ class Dashboard:
         flow.add(g)
 
         g = ttk.Frame(flow)
-        ttk.Label(g, text="DRIVE  move").pack(side="left")
-        self.move = tk.StringVar(value="forward")
-        ttk.Combobox(g, textvariable=self.move, values=list(wt.DRIVE_MOVE),
-                     width=8, state="readonly").pack(side="left", padx=4)
-        ttk.Label(g, text="steer").pack(side="left")
-        self.steer = tk.StringVar(value="straight")
-        ttk.Combobox(g, textvariable=self.steer, values=list(wt.DRIVE_STEER),
-                     width=9, state="readonly").pack(side="left", padx=4)
-        ttk.Button(g, text="Send DRIVE", command=lambda: self.do_cmd("drive")).pack(
+        ttk.Label(g, text="Owner").pack(side="left", padx=(0, 4))
+        for label, to in (("MANUAL", "manual"), ("AUTO", "auto"),
+                          ("ARM AUTO", "arm")):
+            ttk.Button(g, text=label, width=9,
+                       command=lambda t=to: self.do_cmd("set_mode", to=t)).pack(
+                side="left", padx=(0, 6))
+        flow.add(g)
+
+        g = ttk.Frame(flow)
+        ttk.Label(g, text="DRIVE  mode").pack(side="left")
+        self.mode = tk.StringVar(value="forward")
+        ttk.Combobox(g, textvariable=self.mode,
+                     values=[m for m in wt.DRIVE_MODES if m != "stop"],
+                     width=13, state="readonly").pack(side="left", padx=4)
+        ttk.Label(g, text="throttle").pack(side="left")
+        self.throttle = tk.IntVar(value=8)
+        ttk.Spinbox(g, from_=1, to=wt.THROTTLE_MAX, textvariable=self.throttle,
+                    width=4, state="readonly").pack(side="left", padx=4)
+        ttk.Button(g, text="Send once", command=lambda: self.do_cmd("drive")).pack(
             side="left", padx=4)
+        hold = ttk.Button(g, text="Hold to drive")
+        hold.pack(side="left", padx=4)
+        hold.bind("<ButtonPress-1>", self.hold_start)
+        hold.bind("<ButtonRelease-1>", self.hold_stop)
+        hold.bind("<Leave>", self.hold_stop)
+        flow.add(g)
+
+        g = ttk.Frame(flow)
+        ttk.Label(g, text="Builds").pack(side="left", padx=(0, 4))
+        ttk.Button(g, text="Copy remote build",
+                   command=lambda: self.copy(REMOTE_BUILD)).pack(side="left", padx=(0, 6))
+        ttk.Button(g, text="Copy car build",
+                   command=lambda: self.copy(CAR_BUILD)).pack(side="left")
         flow.add(g)
 
         self.reply = ttk.Label(flow, text="Last reply: -", anchor="w",
@@ -1017,22 +1059,56 @@ class Dashboard:
             self.do_tel_once()
         self.root.after(1000, self.watch_tick)
 
-    def do_cmd(self, name):
+    def do_cmd(self, name, to=None, stop=False, quiet=False):
+        """POST one command.  drive uses the mode/throttle controls (or
+        STOP when stop=True); set_mode needs to = manual/auto/arm.
+        quiet skips the console line (hold-to-drive resends)."""
         h = self.car_host()
         if not h:
             return
-        arg = wt.drive_arg(self.move.get(), self.steer.get()) if name == "drive" else None
-        seq = self.cmd_seq
-        self.cmd_seq = (self.cmd_seq + 1) % 32
         try:
+            if name == "drive":
+                mode = "stop" if stop else self.mode.get()
+                throttle = 0 if stop else int(self.throttle.get())
+                arg = wt.drive_arg(mode, throttle)
+                extra = f" {mode} throttle={throttle}"
+            elif name == "set_mode":
+                arg = wt.set_mode_arg(to)
+                extra = f" {to.upper()}"
+            else:
+                arg, extra = None, ""
+            seq = self.cmd_seq
             payload = wt.pack_command(name, seq, arg)
-        except ValueError as e:
-            self.reply.configure(text=f"Last reply: {e}")
+        except (ValueError, KeyError, tk.TclError) as e:
+            self.reply.configure(text=f"Last reply: {e}", foreground=COL["bad"])
             return
-        info = name.upper() + (f" {self.move.get()}/{self.steer.get()}"
-                               if name == "drive" else "") + f" seq={seq}"
-        self.log("dash", f"POST /cmd {info} ({payload.hex()}) -> {h}")
+        self.cmd_seq = (self.cmd_seq + 1) % 32
+        info = name.upper() + extra + f" seq={seq}"
+        if not quiet:
+            self.log("dash", f"POST /cmd {info} ({payload.hex()}) -> {h}")
         self.jobs.put(("cmd", h, "POST", "/cmd", payload, info))
+
+    # Hold to drive: resend DRIVE every DRIVE_RESEND_MS while the button is
+    # held, then one DRIVE STOP.  (The car also stops by itself 700 ms after
+    # the last DRIVE.)  Needs MANUAL armed with START first.
+    def hold_start(self, _event=None):
+        if self.hold_job is not None:
+            return
+        self.log("dash", f"hold to drive: {self.mode.get()} "
+                         f"throttle={self.throttle.get()}, every {DRIVE_RESEND_MS} ms")
+        self.do_cmd("drive")
+        self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
+
+    def hold_tick(self):
+        self.do_cmd("drive", quiet=True)
+        self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
+
+    def hold_stop(self, _event=None):
+        if self.hold_job is None:
+            return
+        self.root.after_cancel(self.hold_job)
+        self.hold_job = None
+        self.do_cmd("drive", stop=True)
 
     def on_rest(self, kind, host, method, path, info, status, body, err):
         what = f"{method} {path}" + (f" {info}" if info else "")
@@ -1078,7 +1154,8 @@ class Dashboard:
         self.tel.set("seq", str(f["seq"]))
         self.tel.set("link", wt.LINK_NAMES[link]
                      if link < len(wt.LINK_NAMES) else str(link))
-        self.tel.set("state", val("state", str))
+        self.tel.set("state", val("state", lambda v: (
+            f"{wt.STATE_NAMES[v]} ({v})" if v < len(wt.STATE_NAMES) else f"? ({v})")))
         self.tel.set("distance_mm", val("distance_mm", lambda v: f"{v} mm"))
         self.tel.set("hump_peak_mm", val("hump_peak_mm", lambda v: f"{v} mm"))
         self.tel.set("obstacle_cm_x10",
