@@ -55,14 +55,6 @@ extern void rest_utk_app_cmd_done(const UB *cmd, int len,
 extern void rest_utk_app_telemetry(const UB *frame, int len) __attribute__((weak));
 extern int  rest_utk_app_cmd_is_stream(const UB *cmd, int len) __attribute__((weak));
 
-/* 1 if the held command is part of a continuous stream (DRIVE), which
- * may give way to a due telemetry poll.  Subsystem 1 owns the ids. */
-static int cmd_is_stream(void)
-{
-	return (rest_utk_app_cmd_is_stream != NULL &&
-		rest_utk_app_cmd_is_stream(cli.cmd, cli.cmd_len)) ? 1 : 0;
-}
-
 #define CLI_TICK_MS        100
 #define CLI_TIMEOUT_TICKS   30	/* 3 s for a whole request       */
 #define CLI_CMD_TRIES        3	/* then the command is dropped   */
@@ -99,6 +91,14 @@ static struct {
  * ipaddr_ntoa() reuses one static buffer: fine, as only this task calls
  * it, but use the result before calling it again. */
 #define CAR_IP() ipaddr_ntoa(&cli.server)
+
+/* 1 if the held command is part of a continuous stream (DRIVE), which
+ * may give way to a due telemetry poll.  Subsystem 1 owns the ids. */
+static int cmd_is_stream(void)
+{
+	return (rest_utk_app_cmd_is_stream != NULL &&
+		rest_utk_app_cmd_is_stream(cli.cmd, cli.cmd_len)) ? 1 : 0;
+}
 
 static int link_ok(void)
 {
