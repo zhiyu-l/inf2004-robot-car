@@ -380,16 +380,40 @@ EXPORT void subsystem1_test(void)
 		/* Knock the WiFi-loss bit to the wrong value, as a race in
 		   wifi_attach_fault_flag could; wifi_task (100 ms period) must
 		   put it right.  300 ms gives it three passes. */
-		if (wifi_get_state() == WIFI_LINK_CONNECTED) {
-			(void)tk_set_flg(flg, WIFI_FAULT_WIFI_LOSS);
-		} else {
-			(void)tk_clr_flg(flg, ~(UINT)WIFI_FAULT_WIFI_LOSS);
+		{
+			WIFI_LINK_STATE before = wifi_get_state();
+			WIFI_LINK_STATE after;
+			INT waited;
+
+			if (before == WIFI_LINK_CONNECTED) {
+				(void)tk_set_flg(flg, WIFI_FAULT_WIFI_LOSS);
+			} else {
+				(void)tk_clr_flg(flg, ~(UINT)WIFI_FAULT_WIFI_LOSS);
+			}
+			(void)tk_dly_tsk(300);
+			(void)tk_ref_flg(flg, &rflg);
+			after = wifi_get_state();
+			ok = ((rflg.flgptn & WIFI_FAULT_WIFI_LOSS) != 0) ==
+			     (after != WIFI_LINK_CONNECTED);
+			if (!ok) {
+				/* Diagnose: did the link change, or was wifi_task
+				   late?  Keep watching up to 2 s more. */
+				for (waited = 300; waited < 2300; waited += 50) {
+					(void)tk_ref_flg(flg, &rflg);
+					if (((rflg.flgptn & WIFI_FAULT_WIFI_LOSS) != 0) ==
+					    (wifi_get_state() != WIFI_LINK_CONNECTED)) {
+						break;
+					}
+					(void)tk_dly_tsk(50);
+				}
+				tm_printf((UB*)"[TEST] S1-U25 info: link %d -> %d,"
+					  " loss bit fixed after %s%d ms\n",
+					  (int)before, (int)after,
+					  (waited >= 2300) ? ">" : "", (int)waited);
+			}
+			TEST_CHECK("S1-U25", ok,
+				   "a wrong WiFi-loss bit is corrected by wifi_task");
 		}
-		(void)tk_dly_tsk(300);
-		(void)tk_ref_flg(flg, &rflg);
-		TEST_CHECK("S1-U25", ((rflg.flgptn & WIFI_FAULT_WIFI_LOSS) != 0) ==
-			   (wifi_get_state() != WIFI_LINK_CONNECTED),
-			   "a wrong WiFi-loss bit is corrected by wifi_task");
 
 		/* Detach with the loss bit set: WiFi removes its own bit and
 		   leaves the other subsystem's bit 0 alone. */
