@@ -6,6 +6,9 @@
  *	S1-U05..S1-U07 tested the old text commands and are retired (IDs are
  *	never reused).  S1-U08 onwards test the minimum-bit change requirement:
  *	binary commands, range limits, frame packing and the fault flag.
+ *	S1-U27..S1-U29 were rewritten for the mode + throttle DRIVE format
+ *	(Andrew's MANUAL/AUTO work); S1-U31..S1-U34 cover DRIVE modes,
+ *	SET_MODE, car-mode freshness and the barcode-free frame.
  *
  *	Until 2026-10-28 this code lived in subsystem_wifi/ and the IDs were
  *	W-U01..., W-I01...; each S1- ID keeps the number of its W- ID.
@@ -22,6 +25,7 @@
    across files. */
 IMPORT void mqtt_utk_app_rx(const char *topic, const UB *data, int len);
 IMPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo);
+IMPORT UB wifi_car_mode_fresh(UB mode, UW age_ms);
 #if TM_REST_SERVER
 /* Normally called by rest_utk_server.c for POST /cmd and GET /telemetry. */
 IMPORT int rest_utk_app_cmd(const UB *data, int len, UB *reply, int reply_max);
@@ -59,7 +63,9 @@ static UW get_bits(const UB *buf, UH *pos, UB nbits)
 }
 
 typedef struct {
-	UW seq, link, present, state, distance, hump, obstacle, obstacle_status;
+	UW seq, link, present, state, distance, hump, obstacle, obstacle_status,
+	   fault;
+	UH bits;		/* bits read: must be the whole frame */
 } FRAME_FIELDS;
 
 static void unpack(const UB *f, FRAME_FIELDS *o)
@@ -75,6 +81,18 @@ static void unpack(const UB *f, FRAME_FIELDS *o)
 	o->obstacle = get_bits(f, &pos, WIFI_BITS_OBSTACLE_CM_X10);
 	o->obstacle_status = get_bits(f, &pos, WIFI_BITS_OBSTACLE_STATUS);
 	o->fault    = get_bits(f, &pos, WIFI_BITS_FAULT);
+	o->bits     = pos;
+}
+
+/* Inject one command (1 byte if arg is 0, else 3) as the laptop sends it. */
+static void inject(WIFI_CMD_ID id, UB seq, H arg)
+{
+	UB m[3];
+
+	m[0] = CMD_BYTE(id, seq);
+	m[1] = (UB)((UH)arg & 0xFFU);
+	m[2] = (UB)((UH)arg >> 8);
+	mqtt_utk_app_rx(CMD_TOPIC, m, (arg != 0) ? 3 : 1);
 }
 
 /* Publish one value for every field, build a frame, unpack it and
@@ -183,38 +201,82 @@ EXPORT void subsystem1_test(void)
 		   (UH)(after.commands_rejected - before.commands_rejected) == 4U,
 		   "bad length/empty/bad id rejected and counted; other topics ignored");
 
-	/* ---- DRIVE: the tilt remote's movement + steering ------------- */
+	/* ---- DRIVE: mode (bits 0-2) + throttle (bits 3-6) ------------ */
 
 	drain_commands();
 	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 12);
-	cmd[1] = (UB)WIFI_DRIVE_ARG(WIFI_DRIVE_MOVE_FORWARD, WIFI_DRIVE_STEER_LEFT);
+	cmd[1] = (UB)WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_FORWARD_LEFT, 9);
 	cmd[2] = 0;
 	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
 	er = wifi_command_poll(&c);
 	ok = (er == E_OK && c.id == WIFI_CMD_DRIVE && c.seq == 12 &&
-	      WIFI_DRIVE_MOVE(c.arg) == WIFI_DRIVE_MOVE_FORWARD &&
-	      WIFI_DRIVE_STEER(c.arg) == WIFI_DRIVE_STEER_LEFT);
-	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 13);		/* 1 byte: stop, straight */
+	      WIFI_DRIVE_MODE(c.arg) == WIFI_DRIVE_MODE_FORWARD_LEFT &&
+	      WIFI_DRIVE_THROTTLE(c.arg) == 9U);
+	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 13);		/* 1 byte: arg 0 = STOP */
 	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
 	er = wifi_command_poll(&c);
 	TEST_CHECK("S1-U27", ok && er == E_OK && c.id == WIFI_CMD_DRIVE &&
-		   WIFI_DRIVE_MOVE(c.arg) == WIFI_DRIVE_MOVE_STOP &&
-		   WIFI_DRIVE_STEER(c.arg) == WIFI_DRIVE_STEER_STRAIGHT,
-		   "DRIVE forward+left (3 bytes) and stop+straight (1 byte) decoded");
+		   WIFI_DRIVE_MODE(c.arg) == WIFI_DRIVE_MODE_STOP &&
+		   WIFI_DRIVE_THROTTLE(c.arg) == 0U,
+		   "DRIVE FORWARD_LEFT throttle 9 (3 bytes) and STOP (1 byte) decoded");
 
 	drain_commands();
 	wifi_get_stats(&before);
-	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 14);
-	cmd[1] = 0x06; cmd[2] = 0x00;			/* steering 3: invalid */
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
-	cmd[1] = 0x08; cmd[2] = 0x00;			/* outside 3 bits */
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
-	cmd[1] = 0xFF; cmd[2] = 0xFF;			/* -1 */
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	inject(WIFI_CMD_DRIVE, 14, WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_STOP, 3));
+	inject(WIFI_CMD_DRIVE, 14, WIFI_DRIVE_ARG(7, 5));	/* mode 7 */
+	inject(WIFI_CMD_DRIVE, 14, WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_FORWARD, 0));
+	inject(WIFI_CMD_DRIVE, 14, 0x80 | WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_FORWARD, 1));
+	inject(WIFI_CMD_DRIVE, 14, -1);
 	wifi_get_stats(&after);
 	TEST_CHECK("S1-U28", wifi_command_poll(&c) == E_TMOUT &&
-		   (UH)(after.commands_rejected - before.commands_rejected) == 3U,
-		   "DRIVE with steering 3, arg 8 or arg -1 rejected and counted");
+		   (UH)(after.commands_rejected - before.commands_rejected) == 5U,
+		   "DRIVE rejects STOP+throttle, mode 7, moving with throttle 0, bit 7, -1");
+
+	/* Every moving mode at the lowest and highest throttle. */
+	ok = TRUE;
+	for (i = WIFI_DRIVE_MODE_FORWARD; i <= (INT)WIFI_DRIVE_MODE_REVERSE; i++) {
+		drain_commands();
+		inject(WIFI_CMD_DRIVE, 15, WIFI_DRIVE_ARG(i, 1));
+		inject(WIFI_CMD_DRIVE, 16, WIFI_DRIVE_ARG(i, 15));
+		if (wifi_command_poll(&c) != E_OK ||
+		    WIFI_DRIVE_MODE(c.arg) != (UB)i ||
+		    WIFI_DRIVE_THROTTLE(c.arg) != 1U ||
+		    wifi_command_poll(&c) != E_OK ||
+		    WIFI_DRIVE_MODE(c.arg) != (UB)i ||
+		    WIFI_DRIVE_THROTTLE(c.arg) != 15U) {
+			ok = FALSE;
+		}
+	}
+	TEST_CHECK("S1-U31", ok, "DRIVE modes 1-6 accepted at throttle 1 and 15");
+
+	/* ---- SET_MODE: 0 MANUAL, 1 AUTO, 2 arm AUTO -------------------- */
+
+	drain_commands();
+	wifi_get_stats(&before);
+	inject(WIFI_CMD_SET_MODE, 17, WIFI_CONTROL_MODE_MANUAL);
+	inject(WIFI_CMD_SET_MODE, 18, WIFI_CONTROL_MODE_AUTO);
+	inject(WIFI_CMD_SET_MODE, 19, WIFI_CONTROL_AUTO_ARM);
+	inject(WIFI_CMD_SET_MODE, 20, 3);			/* invalid */
+	inject(WIFI_CMD_SET_MODE, 20, -1);			/* invalid */
+	wifi_get_stats(&after);
+	ok = (wifi_command_poll(&c) == E_OK && c.id == WIFI_CMD_SET_MODE &&
+	      c.arg == (H)WIFI_CONTROL_MODE_MANUAL);
+	ok = ok && wifi_command_poll(&c) == E_OK &&
+	     c.arg == (H)WIFI_CONTROL_MODE_AUTO;
+	ok = ok && wifi_command_poll(&c) == E_OK &&
+	     c.arg == (H)WIFI_CONTROL_AUTO_ARM;
+	TEST_CHECK("S1-U32", ok && wifi_command_poll(&c) == E_TMOUT &&
+		   (UH)(after.commands_rejected - before.commands_rejected) == 2U,
+		   "SET_MODE 0/1/2 accepted in order; 3 and -1 rejected and counted");
+
+	/* ---- Car mode reported to the handheld expires after 3 s ------- */
+
+	TEST_CHECK("S1-U33",
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 0) == WIFI_CAR_MODE_MANUAL &&
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_AUTO, 3000) == WIFI_CAR_MODE_AUTO &&
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 3001) == WIFI_CAR_MODE_UNKNOWN &&
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 0xFFFFFFFFU) == WIFI_CAR_MODE_UNKNOWN,
+		   "car mode is kept up to 3000 ms old, UNKNOWN after");
 
 	TEST_CHECK("S1-U11", sizeof(WIFI_COMMAND) == 4U,
 		   "WIFI_COMMAND queue message is 4 bytes (was 12)");
@@ -237,6 +299,15 @@ EXPORT void subsystem1_test(void)
 	   S1-U23 (79 bits) retired: barcode field removed (no Buddy 3). */
 	TEST_CHECK("S1-U30", WIFI_FRAME_BITS == 72 && WIFI_FRAME_BYTES == 9,
 		   "telemetry frame is 72 bits = 9 bytes");
+
+	/* No barcode: 6 topics, FAULT is the last, and the fault field
+	   ends exactly at the end of the 9-byte frame. */
+	ok = (wifi_build_frame(f, (INT)sizeof(f), TMO_FEVR) == WIFI_FRAME_BYTES);
+	unpack(f, &o);
+	TEST_CHECK("S1-U34", ok && WIFI_TOPIC_COUNT == 6 &&
+		   WIFI_TOPIC_FAULT == WIFI_TOPIC_COUNT - 1 &&
+		   o.bits == WIFI_FRAME_BITS && sizeof(f) == 9U,
+		   "frame has no barcode field: 6 topics, fault ends at bit 71");
 
 	TEST_CHECK("S1-U14", frame_round_trip(WIFI_MAX_STATE, WIFI_MAX_DISTANCE_MM,
 					     WIFI_MAX_HUMP_PEAK_MM,
@@ -370,12 +441,18 @@ EXPORT void subsystem1_test(void)
 		   wifi_command_send(WIFI_CMD_PING, 0) == E_OK,
 		   "wifi_command_send rejects bad ids, queues a valid one");
 
-	TEST_CHECK("S1-U29", wifi_command_send(WIFI_CMD_DRIVE, 6) == E_PAR &&
-		   wifi_command_send(WIFI_CMD_DRIVE, 8) == E_PAR &&
+	/* The accepted command really goes to the car, so it is a STOP. */
+	TEST_CHECK("S1-U29",
 		   wifi_command_send(WIFI_CMD_DRIVE,
-			WIFI_DRIVE_ARG(WIFI_DRIVE_MOVE_FORWARD,
-				       WIFI_DRIVE_STEER_RIGHT)) == E_OK,
-		   "wifi_command_send checks the DRIVE arg, queues a valid one");
+			WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_STOP, 1)) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE, WIFI_DRIVE_ARG(7, 1)) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE,
+			WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_FORWARD, 0)) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE, 0x80) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_SET_MODE, 3) == E_PAR &&
+		   wifi_command_send(WIFI_CMD_DRIVE,
+			WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_STOP, 0)) == E_OK,
+		   "wifi_command_send checks DRIVE/SET_MODE args, queues a DRIVE STOP");
 #else
 	TEST_CHECK("S1-U22", wifi_command_send(WIFI_CMD_STOP, 0) == E_NOSPT,
 		   "wifi_command_send is refused outside the REST client image");

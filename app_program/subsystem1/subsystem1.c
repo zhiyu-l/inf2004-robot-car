@@ -93,12 +93,12 @@ extern int rest_utk_is_connected(void) __attribute__((weak));
 static ID mbf_wifi_tx;		/* wifi_task (and PING) -> MQTT, frames */
 static ID mbf_wifi_rx;		/* MQTT/REST -> controller, WIFI_COMMAND */
 static ID mtx_wifi_data;	/* guards latest, frame_seq, stats, cmd_seq */
+#define WIFI_CAR_MODE_MAX_AGE_MS 3000U	/* older car-mode reports = UNKNOWN */
 #if TM_REST_CLIENT
 /* Only the REST telemetry reply may grant MANUAL transmit permission.
  * Atomic 8/32-bit reads on RP2040; mode=0 is deliberately fail-closed. */
 static volatile UB car_reported_mode = WIFI_CAR_MODE_UNKNOWN;
 static volatile UW car_reported_at_ms;
-#define WIFI_CAR_MODE_MAX_AGE_MS 3000U
 static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
 static UB cmd_seq;		/* next 5-bit command sequence number   */
 #endif
@@ -179,6 +179,24 @@ static BOOL drive_arg_ok(H arg)
     return (throttle > 0U) ? TRUE : FALSE;
 }
 
+/* SET_MODE argument: MANUAL, AUTO (disarmed) or arm AUTO, nothing else. */
+static BOOL set_mode_arg_ok(H arg)
+{
+    return (arg == (H)WIFI_CONTROL_MODE_MANUAL ||
+            arg == (H)WIFI_CONTROL_MODE_AUTO ||
+            arg == (H)WIFI_CONTROL_AUTO_ARM) ? TRUE : FALSE;
+}
+
+/* A car-mode report is trusted for WIFI_CAR_MODE_MAX_AGE_MS; after that
+   it reads UNKNOWN.  age_ms is (now - time of report), modulo 2^32.
+   Pure helper, not in the header: wifi_car_reported_mode() and
+   subsystem1_test.c call it. */
+EXPORT UB wifi_car_mode_fresh(UB mode, UW age_ms)
+{
+    return (age_ms > WIFI_CAR_MODE_MAX_AGE_MS) ? (UB)WIFI_CAR_MODE_UNKNOWN
+                                              : mode;
+}
+
 
 /* ------------------------------------------------------------------ *
  *  Public interface (subsystem1.h)
@@ -246,6 +264,9 @@ EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
 		return E_PAR;
 	}
 	if (id == WIFI_CMD_DRIVE && !drive_arg_ok(arg)) {
+		return E_PAR;
+	}
+	if (id == WIFI_CMD_SET_MODE && !set_mode_arg_ok(arg)) {
 		return E_PAR;
 	}
 	if (mbf_cmd_out <= 0) {
@@ -588,7 +609,8 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 	if (len == 3) {
 		cmd.arg = (H)((UH)data[1] | ((UH)data[2] << 8));
 	}
-	if (id == WIFI_CMD_DRIVE && !drive_arg_ok(cmd.arg)) {
+	if ((id == WIFI_CMD_DRIVE && !drive_arg_ok(cmd.arg)) ||
+	    (id == WIFI_CMD_SET_MODE && !set_mode_arg_ok(cmd.arg))) {
 		STAT_INC(commands_rejected);
 		return E_PAR;
 	}
@@ -784,10 +806,10 @@ EXPORT UB wifi_car_reported_mode(void)
 {
     SYSTIM now;
     if (wifi_get_state() != WIFI_LINK_CONNECTED ||
-        tk_get_otm(&now) != E_OK ||
-        (UW)(now.lo - car_reported_at_ms) > WIFI_CAR_MODE_MAX_AGE_MS)
+        tk_get_otm(&now) != E_OK)
         return WIFI_CAR_MODE_UNKNOWN;
-    return car_reported_mode;
+    return wifi_car_mode_fresh(car_reported_mode,
+                               (UW)(now.lo - car_reported_at_ms));
 }
 
 EXPORT BOOL wifi_car_manual_selected(void)
@@ -797,9 +819,10 @@ EXPORT BOOL wifi_car_manual_selected(void)
         car_reported_mode = WIFI_CAR_MODE_UNKNOWN;
         return FALSE;
     }
-    if (car_reported_mode != WIFI_CAR_MODE_MANUAL ||
-        tk_get_otm(&now) != E_OK ||
-        (UW)(now.lo - car_reported_at_ms) > WIFI_CAR_MODE_MAX_AGE_MS) {
+    if (tk_get_otm(&now) != E_OK ||
+        wifi_car_mode_fresh(car_reported_mode,
+                            (UW)(now.lo - car_reported_at_ms)) !=
+        WIFI_CAR_MODE_MANUAL) {
         return FALSE;
     }
     return TRUE;
