@@ -3,6 +3,7 @@
 #include "../robot_manual_diagonal.h"
 #include "../robot_manual_imu_stable.h"
 #include "drv_imu.h"
+#include "../robot_imu_pinmap.h"
 #include "../subsystem1/subsystem1.h"
 
 
@@ -92,6 +93,17 @@ EXPORT void imu_task(INT stacd, void *exinf)
         tm_printf((UB*)"[RGB] Maker Pi Pico GP28 ready\n");
     else
         tm_printf((UB*)"[RGB] PIO unavailable; indicator disabled\n");
+#if IMU_MAG_DIAGNOSTIC
+    {
+        uint8_t sda_level = 0U;
+        uint8_t scl_level = 0U;
+        imu_bus_line_levels(&sda_level, &scl_level);
+        tm_printf((UB*)"[I2C CHECK] SDA(GP%u)=%u SCL(GP%u)=%u  (1 = OK idle,"
+                  " 0 = held low: module unpowered/short/wrong pin)\n",
+                  (unsigned)ROBOT_IMU_SDA_PIN, (unsigned)sda_level,
+                  (unsigned)ROBOT_IMU_SCL_PIN, (unsigned)scl_level);
+    }
+#endif
     drv_imu_init();
 
     tm_printf((UB*)"[IMU] Initialization completed\n");

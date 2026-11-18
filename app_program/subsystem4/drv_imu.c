@@ -70,6 +70,21 @@ bool imu_magn_begin(void)
     return imu_magn_init();
 }
 
+void imu_bus_line_levels(uint8_t *sda, uint8_t *scl)
+{
+    gpio_init(I2C_SDA);
+    gpio_init(I2C_SCL);
+    gpio_set_dir(I2C_SDA, GPIO_IN);
+    gpio_set_dir(I2C_SCL, GPIO_IN);
+    gpio_pull_up(I2C_SDA);
+    gpio_pull_up(I2C_SCL);
+    /* Let the pull-ups settle (~100 us; SDK timer lib is not linked). */
+    for (volatile uint32_t i = 0U; i < 5000U; i++) {
+    }
+    *sda = gpio_get(I2C_SDA) ? 1U : 0U;
+    *scl = gpio_get(I2C_SCL) ? 1U : 0U;
+}
+
 void drv_imu_init(void)
 {
     imu_bus_init();
