@@ -29,3 +29,6 @@ config/wifi_secrets.h
 
 # Local handoff notes (not for the repo)
 esp-integration-handoff.md
+
+# Python bytecode cache (created automatically when tools import each other)
+__pycache__/
