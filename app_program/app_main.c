@@ -2763,7 +2763,12 @@ EXPORT INT usermain(void)
     if (er != E_OK) goto wifi_stopped;
 
 
-    #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+    #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST && APP_TEST
+    /* TEST=1: subsystem1_test() injects START, DRIVE and SET_MODE (incl.
+     * AUTO arm) into the command queue.  The drive task must not consume
+     * them: it would steal the tests' commands and could move the car. */
+    tm_printf((UB*)"[ROBOT] TEST build: drive task not started (motors idle)\n");
+    #elif TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
     T_CFLG wifi_fault_config = {0};
     wifi_fault_config.flgatr = TA_TFIFO | TA_WMUL;
