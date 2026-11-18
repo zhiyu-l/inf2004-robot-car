@@ -2827,6 +2827,20 @@ EXPORT INT usermain(void)
 
 #if APP_TEST
     tk_dly_tsk(2000);
+    /* Give WiFi up to 20 s to connect, so S1-U18/S1-U25 test the
+     * CONNECTED case when a hotspot (and, for the remote, the car) is
+     * available.  Without one, the tests run anyway, offline. */
+    {
+        INT waited_ms = 0;
+        while (wifi_get_state() != WIFI_LINK_CONNECTED && waited_ms < 20000) {
+            (void)tk_dly_tsk(100);
+            waited_ms += 100;
+        }
+        tm_printf((UB *)"[TEST] link %s after %d ms wait\n",
+                  (wifi_get_state() == WIFI_LINK_CONNECTED) ?
+                  "CONNECTED" : "NOT connected (offline tests)",
+                  (int)waited_ms);
+    }
     tm_printf((UB *)"[TEST] === test run start ===\n");
     subsystem1_test();
     tm_printf((UB *)"[TEST] === test run end ===\n");
