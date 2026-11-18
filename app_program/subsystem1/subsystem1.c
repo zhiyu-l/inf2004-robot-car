@@ -4,7 +4,7 @@
  *
  *	Data flow
  *	  any task --wifi_telemetry_publish()--> latest (packed, mtx_wifi_data)
- *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (10 bytes)
+ *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (9 bytes)
  *	           --mqtt_utk_app_tx_take()----> MQTT  car22/telemetry
  *	  MQTT car22/cmd (binary) --mqtt_utk_app_rx()--> mbf_wifi_rx
  *	           --wifi_command_poll()-------> Vehicle Controller
@@ -73,7 +73,6 @@ static const UH field_max[WIFI_TOPIC_COUNT] = {
 	WIFI_MAX_HUMP_PEAK_MM,
 	WIFI_MAX_OBSTACLE_CM_X10,
 	WIFI_MAX_OBSTACLE_STATUS,
-	WIFI_MAX_BARCODE,
 	WIFI_MAX_FAULT,
 };
 
@@ -104,21 +103,23 @@ static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
 static UB cmd_seq;		/* next 5-bit command sequence number   */
 #endif
 
-/* Latest values are packed into three 32-bit words in memory. The wire order
-   is fixed separately by wifi_build_frame(). */
+/* Latest value of each field, packed to its range: two 32-bit words
+   (3+7+16+3 = 29 bits and 14+12+6 = 32 bits).  A field that does not
+   fit the rest of a word starts a new one, which would silently add a
+   third word.  This is memory only; the wire order is
+   fixed separately by wifi_build_frame(). */
 static struct {
 	UW state           : WIFI_BITS_STATE;
 	UW hump_peak_mm    : WIFI_BITS_HUMP_PEAK_MM;
-	UW barcode         : WIFI_BITS_BARCODE;
-	UW fault           : WIFI_BITS_FAULT;		/* = 32 bits */
+	UW fault           : WIFI_BITS_FAULT;
+	UW obstacle_status : WIFI_BITS_OBSTACLE_STATUS;	/* = 29 bits */
 	UW distance_mm     : WIFI_BITS_DISTANCE_MM;
 	UW obstacle_cm_x10 : WIFI_BITS_OBSTACLE_CM_X10;
-	UW obstacle_status : WIFI_BITS_OBSTACLE_STATUS;
-	UW present         : WIFI_TOPIC_COUNT;
+	UW present         : WIFI_TOPIC_COUNT;		/* = 32 bits */
 } latest;
 
-/* Build fails if a field change unexpectedly grows the telemetry cache. */
-typedef char latest_must_be_three_words[(sizeof(latest) == 12) ? 1 : -1];
+/* Build fails here if a field change pushes latest past two words. */
+typedef char latest_must_be_two_words[(sizeof(latest) == 8) ? 1 : -1];
 
 static UB frame_seq;
 static WIFI_STATS stats;
@@ -210,7 +211,6 @@ EXPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value)
 	case WIFI_TOPIC_HUMP_PEAK_MM:    latest.hump_peak_mm = v;    break;
 	case WIFI_TOPIC_OBSTACLE_CM_X10: latest.obstacle_cm_x10 = v; break;
 	case WIFI_TOPIC_OBSTACLE_STATUS: latest.obstacle_status = v; break;
-	case WIFI_TOPIC_BARCODE:         latest.barcode = v;         break;
 	default:                         latest.fault = v;           break;
 	}
 	latest.present |= (UW)(1U << topic);
@@ -433,7 +433,7 @@ static void put_bits(UB *buf, UH *pos, UW value, UB nbits)
    header: only this file and subsystem1_test.c call it. */
 EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 {
-	UW state, distance, hump, obstacle, obstacle_status, barcode, fault, present;
+	UW state, distance, hump, obstacle, obstacle_status, fault, present;
 	WIFI_LINK_STATE link;
 	UB seq;
 	UH pos = 0;
@@ -454,7 +454,6 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	hump     = latest.hump_peak_mm;
 	obstacle = latest.obstacle_cm_x10;
 	obstacle_status = latest.obstacle_status;
-	barcode  = latest.barcode;
 	fault    = latest.fault;
 	present  = latest.present;
 	seq      = frame_seq++;
@@ -479,7 +478,6 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	put_bits(buf, &pos, hump,     WIFI_BITS_HUMP_PEAK_MM);
 	put_bits(buf, &pos, obstacle, WIFI_BITS_OBSTACLE_CM_X10);
 	put_bits(buf, &pos, obstacle_status, WIFI_BITS_OBSTACLE_STATUS);
-	put_bits(buf, &pos, barcode,  WIFI_BITS_BARCODE);
 	put_bits(buf, &pos, fault,    WIFI_BITS_FAULT);
 
 	return WIFI_FRAME_BYTES;
@@ -802,7 +800,7 @@ EXPORT BOOL wifi_car_manual_selected(void)
 void rest_utk_app_telemetry(const UB *frame, int len)
 {
 	UW seq, link, present, state, distance, hump, obstacle, obstacle_status,
-		barcode, fault;
+		fault;
 	UH pos = 0;
 
 	if (frame == NULL || len != WIFI_FRAME_BYTES) {
@@ -819,7 +817,6 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	hump     = get_bits(frame, &pos, WIFI_BITS_HUMP_PEAK_MM);
 	obstacle = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_CM_X10);
 	obstacle_status = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_STATUS);
-	barcode  = get_bits(frame, &pos, WIFI_BITS_BARCODE);
 	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
 
     /* State is valid only if the car included the STATE present bit.
@@ -849,13 +846,12 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 	tm_printf((UB*)"rest: TX GET /telemetry -> car replied 200:"
 		  " seq=%u link=%s present=0x%02x state=%u"
 		  " dist=%umm hump=%umm obst=%u.%ucm obst_status=%u"
-		  " barcode=%u fault=0x%04x\n",
+		  " fault=0x%04x\n",
 		  (unsigned)seq,
 		  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
 		  (unsigned)present, (unsigned)state, (unsigned)distance,
 		  (unsigned)hump, (unsigned)(obstacle / 10U),
 		  (unsigned)(obstacle % 10U), (unsigned)obstacle_status,
-		  (unsigned)barcode,
 		  (unsigned)fault);
 	#endif
 

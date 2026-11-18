@@ -35,7 +35,6 @@ enum {
    WIFI_TOPIC_HUMP_PEAK_MM,	/* highest hump peak, whole mm         */
    WIFI_TOPIC_OBSTACLE_CM_X10,	/* nearest obstacle, tenths of a cm    */
    WIFI_TOPIC_OBSTACLE_STATUS,	/* Buddy 5 bypass phase/status         */
-   WIFI_TOPIC_BARCODE,		/* last decoded barcode symbol         */
    WIFI_TOPIC_FAULT,		/* system fault bitmask                */
    WIFI_TOPIC_COUNT
 };
@@ -47,7 +46,7 @@ enum {
 
 /* Existing 3-bit telemetry STATE: car's current motor owner.
  * 0 = unknown/no owner, 1 = MANUAL selected, 2 = AUTO selected.
- * This uses the existing 10-byte frame; no wire-format change. */
+ * Same 3-bit field and position as before; no wire-format change. */
 #define WIFI_CAR_MODE_UNKNOWN       0U
 #define WIFI_CAR_MODE_MANUAL        1U
 #define WIFI_CAR_MODE_AUTO          2U
@@ -59,8 +58,6 @@ enum {
 #define WIFI_MAX_OBSTACLE_CM_X10   4000
 #define WIFI_BITS_OBSTACLE_STATUS  3	/* Buddy 5 status: 0..7              */
 #define WIFI_MAX_OBSTACLE_STATUS   7
-#define WIFI_BITS_BARCODE          6	/* PROVISIONAL (Buddy 3): 64 symbols */
-#define WIFI_MAX_BARCODE           63
 #define WIFI_BITS_FAULT           16	/* PROVISIONAL (team): fault word    */
 #define WIFI_MAX_FAULT             0xFFFF
 
@@ -82,14 +79,13 @@ enum {
  *  bit n of the frame is bit (n % 8) of byte (n / 8).
  *    bits  0- 7  seq              frame counter, wraps at 255
  *    bits  8-10  link             WIFI_LINK_STATE
- *    bits 11-17  present          1 bit per WIFI_TOPIC: value received
- *    bits 18-20  state
- *    bits 21-34  distance_mm
- *    bits 35-41  hump_peak_mm
- *    bits 42-53  obstacle_cm_x10
- *    bits 54-56  obstacle_status (Buddy 5 phase)
- *    bits 57-62  barcode
- *    bits 63-78  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
+ *    bits 11-16  present          1 bit per WIFI_TOPIC: value received
+ *    bits 17-19  state
+ *    bits 20-33  distance_mm
+ *    bits 34-40  hump_peak_mm
+ *    bits 41-52  obstacle_cm_x10
+ *    bits 53-55  obstacle_status (Buddy 5 phase)
+ *    bits 56-71  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
  *  tools/wifi_mqtt_tool.py decodes it.  Change both together.
  * ------------------------------------------------------------------ */
 #define WIFI_BITS_SEQ    8
@@ -97,9 +93,8 @@ enum {
 #define WIFI_FRAME_BITS  (WIFI_BITS_SEQ + WIFI_BITS_LINK + WIFI_TOPIC_COUNT + \
 			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_MM +        \
 			  WIFI_BITS_HUMP_PEAK_MM + WIFI_BITS_OBSTACLE_CM_X10 + \
-			  WIFI_BITS_OBSTACLE_STATUS + \
-			  WIFI_BITS_BARCODE + WIFI_BITS_FAULT)
-#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 79 bits -> 10 */
+			  WIFI_BITS_OBSTACLE_STATUS + WIFI_BITS_FAULT)
+#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 72 bits -> 9 */
 
 /* ------------------------------------------------------------------ *
  *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)

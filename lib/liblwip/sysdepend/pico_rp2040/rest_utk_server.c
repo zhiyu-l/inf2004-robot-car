@@ -26,9 +26,17 @@
  *	  - bodies are the compact binary payloads of subsystem 1, not text
  *
  *	Shared helpers (header parsing, safe close) are in rest_utk_internal.h.
+ *
+ *	Discovery beacon (REST_DISC, rest_utk.h): once the listener is up,
+ *	every REST_DISC_MS the car broadcasts one byte, REST_DISC_ID, to UDP
+ *	REST_DISC_PORT on its subnet.  The remote reads the sender address off
+ *	that packet, so it never needs the car's IP compiled in.
  */
 
 #include "rest_utk_internal.h"
+#if REST_DISC
+#include "lwip/udp.h"
+#endif
 
 /* Hooks provided by app_program/subsystem1/subsystem1.c.  Weak, so an image
  * without that subsystem still links; each is checked for NULL. */
@@ -334,12 +342,80 @@ static err_t srv_accept(void *arg, struct tcp_pcb *pcb, err_t err)
 	return ERR_OK;
 }
 
+#if REST_DISC
+static struct udp_pcb	*beacon_pcb;
+static u32_t		beacon_last_ms;
+static u8_t		beacon_running;		/* beacon_last_ms is valid  */
+static u8_t		beacon_announced;	/* "beacon ..." line printed */
+static u8_t		beacon_warned;		/* "failed" line printed     */
+
+/* Send the 1-byte beacon if REST_DISC_MS has passed.  Called on every
+ * poll (every 2 ms), so most calls just compare two numbers and return. */
+static void srv_beacon(void)
+{
+	u32_t		now = sys_now();
+	u32_t		ip, mask;
+	ip_addr_t	dest;
+	struct pbuf	*p;
+	u8_t		id = REST_DISC_ID;
+
+	if (beacon_running &&
+	    (u32_t)(now - beacon_last_ms) < (u32_t)REST_DISC_MS) {
+		return;
+	}
+	if (netif_default == NULL) {
+		return;
+	}
+	ip   = ip4_addr_get_u32(netif_ip4_addr(netif_default));
+	mask = ip4_addr_get_u32(netif_ip4_netmask(netif_default));
+	if (ip == 0U) {
+		return;				/* no DHCP address yet */
+	}
+	beacon_last_ms = now;
+	beacon_running = 1;
+
+	if (beacon_pcb == NULL) {
+		beacon_pcb = udp_new();
+		if (beacon_pcb == NULL) {
+			return;			/* try again next period */
+		}
+		ip_set_option(beacon_pcb, SOF_BROADCAST);
+	}
+
+	/* Subnet broadcast, e.g. 10.140.224.165 / 255.255.255.0 ->
+	 * 10.140.224.255: every device on the hotspot receives it. */
+	ip_addr_set_ip4_u32(&dest, (mask == 0U) ? IPADDR_BROADCAST
+						: ((ip & mask) | ~mask));
+
+	p = pbuf_alloc(PBUF_TRANSPORT, 1, PBUF_RAM);
+	if (p == NULL) {
+		return;
+	}
+	(void)pbuf_take(p, &id, 1);
+	if (udp_sendto(beacon_pcb, p, &dest, REST_DISC_PORT) != ERR_OK) {
+		if (!beacon_warned) {	/* say it once, not every second */
+			beacon_warned = 1;
+			tm_printf((UB*)"rest: beacon send failed\n");
+		}
+	} else if (!beacon_announced) {
+		beacon_announced = 1;
+		tm_printf((UB*)"rest: beacon id=%d to %s:%d every %d ms\n",
+			  REST_DISC_ID, ipaddr_ntoa(&dest), REST_DISC_PORT,
+			  REST_DISC_MS);
+	}
+	pbuf_free(p);
+}
+#endif
+
 void rest_utk_start(void)
 {
 	struct tcp_pcb	*pcb;
 	err_t		err;
 
 	if (srv_listener != NULL) {
+#if REST_DISC
+		srv_beacon();	/* only advertise a server that is listening */
+#endif
 		return;
 	}
 	/* Called on every 2 ms poll: after a failure, wait before retrying
