@@ -53,6 +53,15 @@ extern int  rest_utk_app_cmd_take(UB *buf, int buf_max) __attribute__((weak));
 extern void rest_utk_app_cmd_done(const UB *cmd, int len,
 				  int http_status) __attribute__((weak));
 extern void rest_utk_app_telemetry(const UB *frame, int len) __attribute__((weak));
+extern int  rest_utk_app_cmd_is_stream(const UB *cmd, int len) __attribute__((weak));
+
+/* 1 if the held command is part of a continuous stream (DRIVE), which
+ * may give way to a due telemetry poll.  Subsystem 1 owns the ids. */
+static int cmd_is_stream(void)
+{
+	return (rest_utk_app_cmd_is_stream != NULL &&
+		rest_utk_app_cmd_is_stream(cli.cmd, cli.cmd_len)) ? 1 : 0;
+}
 
 #define CLI_TICK_MS        100
 #define CLI_TIMEOUT_TICKS   30	/* 3 s for a whole request       */
@@ -65,7 +74,7 @@ enum { REQ_CMD, REQ_TEL };
 
 /* WIFI_CMD_* ids (app_program/subsystem1/subsystem1.h), for the log. */
 static const char *const cmd_name[8] = {
-	"NONE", "STOP", "START", "PING", "ESTOP", "DRIVE", "id6", "id7"
+	"NONE", "STOP", "START", "PING", "ESTOP", "DRIVE", "SET_MODE", "id7"
 };
 
 static struct {
@@ -434,7 +443,7 @@ static void cli_tick(void *arg)
         /* Reserve periodic telemetry slots for ownership updates even
          * during a continuous IMU DRIVE stream. Control commands first. */
         if (cli.cmd_len > 0 &&
-            ((cli.cmd[0] & 0x07U) != 5U ||
+            (!cmd_is_stream() ||
              cli.tel_elapsed < REST_TELEMETRY_MS)) {
             cli_start_request(REQ_CMD);
         } else if (cli.tel_elapsed >= REST_TELEMETRY_MS) {

@@ -1,6 +1,7 @@
 /* Pico role-specific IMU pin map. Match the PHYSICAL wiring before flashing.
- * Client/controller: existing accelerometer GY-511 #1 on GP2/GP3, I2C1.
- * Server/robot: compass GY-511 #2 on GP16/GP17, I2C0.
+ * Client/controller: accelerometer GY-511 #1 on GP4 (SDA) / GP5 (SCL), I2C0.
+ * Server/robot: compass GY-511 #2 on GP16 (SDA) / GP17 (SCL), I2C0
+ * (GP16/GP17 still to be confirmed on the car hardware).
  * Pins are compile-time constants, not runtime application state.
  */
 #ifndef ROBOT_IMU_PINMAP_H

@@ -102,7 +102,9 @@ enum {
  *  Payload / body: byte 0 = id (bits 0-2) | seq (bits 3-7);
  *  optional bytes 1-2 = signed 16-bit argument, little-endian.
  *  Any other length, or id NONE / out of range, is rejected.
- *  DRIVE also rejects an argument outside WIFI_DRIVE_ARG's 3 bits.
+ *  DRIVE also rejects a bad argument: mode 7, bit 7 set, STOP with a
+ *  throttle, or a moving mode with throttle 0 (see WIFI_DRIVE_ARG).
+ *  SET_MODE rejects any argument other than 0, 1 or 2.
  * ------------------------------------------------------------------ */
 typedef UB WIFI_CMD_ID;
 enum {
@@ -111,17 +113,17 @@ enum {
    WIFI_CMD_START,
    WIFI_CMD_PING,		/* answered by WiFi itself: sends a frame */
    WIFI_CMD_ESTOP,
-   WIFI_CMD_DRIVE,		/* tilt remote: movement + steering in arg */
+   WIFI_CMD_DRIVE,		/* tilt remote: mode + throttle in arg     */
    WIFI_CMD_SET_MODE,     /* 6: arg 0=MANUAL, 1=AUTO, 2=arm selected AUTO */
    WIFI_CMD_COUNT         /* id 7 remains free */
 };
 
 
 /* WIFI_CMD_SET_MODE argument (one 16-bit argument in existing REST framing):
- * Request only. The car must stop and acknowledge ownership locally.
- * Selecting AUTO (arg 1) always leaves it disarmed. Arg 2 is a separate,
- * explicit arm request accepted ONLY while AUTO owns the stopped car.
- * Arm is LOG-ONLY in Phase 8C: it cannot execute autonomous motor commands.
+ * Request only. The car stops and reports its new owner in the telemetry
+ * STATE field (WIFI_CAR_MODE_*).  Selecting AUTO (arg 1) always leaves it
+ * disarmed.  Arg 2 is a separate, explicit arm request accepted ONLY while
+ * AUTO owns the stopped car; once armed, AUTO drives the motors.
  */
 #define WIFI_CONTROL_MODE_MANUAL 0U
 #define WIFI_CONTROL_MODE_AUTO   1U
@@ -137,12 +139,12 @@ enum {
  * Reverse is straight only.
  */
 
-/* Existing movement values */
+/* Legacy move/steer values from the old 3-bit DRIVE format.  Not used by
+ * the current firmware; kept only so old code still compiles. */
 #define WIFI_DRIVE_MOVE_STOP        0U
 #define WIFI_DRIVE_MOVE_FORWARD     1U
 #define WIFI_DRIVE_MOVE_REVERSE     2U
 
-/* Existing steering values */
 #define WIFI_DRIVE_STEER_STRAIGHT   0U
 #define WIFI_DRIVE_STEER_LEFT       1U
 #define WIFI_DRIVE_STEER_RIGHT      2U
@@ -223,7 +225,7 @@ IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
 /* Remote-control side (REST=client image only): queue a command for the
    car.  WiFi adds the sequence number and POSTs it to the car's /cmd.
    Never waits on the network.  Task context only (takes a mutex).
-   Returns E_OK, E_PAR (bad id, or a DRIVE arg outside its 3 bits),
+   Returns E_OK, E_PAR (bad id, or a bad DRIVE / SET_MODE arg),
    E_TMOUT (WIFI_TX_CMD_DEPTH commands
    already waiting; no sequence number is used up), or E_NOSPT in any
    image that is not a REST client. */

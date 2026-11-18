@@ -34,6 +34,9 @@
 #if defined(TM_WIFI_CYW43) && TM_WIFI_CYW43
 extern int handheld_led_init(void);
 extern void handheld_led_status(unsigned int car_mode, unsigned int blink_cycle);
+/* drv_ultrasonic_pio.c hardcodes MANUAL = 1, AUTO = 2 for the LED. */
+typedef char handheld_led_mode_values_match[
+    (WIFI_CAR_MODE_MANUAL == 1U && WIFI_CAR_MODE_AUTO == 2U) ? 1 : -1];
 #else
 static int handheld_led_init(void) { return 0; }
 static void handheld_led_status(UB car_mode, UINT blink_cycle)

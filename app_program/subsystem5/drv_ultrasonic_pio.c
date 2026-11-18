@@ -192,11 +192,17 @@ static void handheld_led_set(uint8_t red, uint8_t green, uint8_t blue)
     handheld_led_last = grb;
 }
 
+/* Car owner values from the telemetry STATE field.  Must equal
+ * WIFI_CAR_MODE_MANUAL / WIFI_CAR_MODE_AUTO in subsystem1.h (this file
+ * cannot include it; imu.c checks they match at compile time). */
+#define HANDHELD_LED_CAR_MANUAL 1U
+#define HANDHELD_LED_CAR_AUTO   2U
+
 void handheld_led_status(unsigned int car_mode, unsigned int blink_cycle)
 {
-    if (car_mode == 1U)
-        handheld_led_set(0U, 22U, 0U);
-    else if (car_mode == 2U)
+    if (car_mode == HANDHELD_LED_CAR_MANUAL)
+        handheld_led_set(0U, 22U, 0U);      /* green: MANUAL */
+    else if (car_mode == HANDHELD_LED_CAR_AUTO)
         handheld_led_set(0U, 0U, 22U);
     else if ((blink_cycle % 6U) < 3U)
         handheld_led_set(22U, 0U, 0U);

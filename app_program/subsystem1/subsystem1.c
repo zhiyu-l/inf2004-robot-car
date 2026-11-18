@@ -742,6 +742,15 @@ int rest_utk_app_cmd_take(UB *buf, int buf_max)
 	return (int)sz;
 }
 
+/* 1 if cmd is a DRIVE: the handheld resends it every IMU sample, so the
+   REST client lets a due GET /telemetry go first (the car's MANUAL/AUTO
+   report must stay fresh, see wifi_car_manual_selected()). */
+int rest_utk_app_cmd_is_stream(const UB *cmd, int len)
+{
+	return (cmd != NULL && len > 0 &&
+		(cmd[0] & 0x07U) == WIFI_CMD_DRIVE) ? 1 : 0;
+}
+
 /* The car answered a POST /cmd (http_status > 0), or it was dropped
    after the retries (http_status < 0). */
 void rest_utk_app_cmd_done(const UB *cmd, int len, int http_status)
