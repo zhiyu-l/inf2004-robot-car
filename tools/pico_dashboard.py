@@ -636,6 +636,10 @@ class Dashboard:
     def __init__(self, root, args):
         self.root = root
         self.args = args
+        self.live_log = None
+        if getattr(args, "log", None):
+            # buffering=1: line-buffered, each line reaches the file at once.
+            self.live_log = open(args.log, "a", encoding="utf-8", buffering=1)
         self.q = queue.Queue()
         self.jobs = queue.Queue()
         self.stop = threading.Event()
@@ -924,6 +928,11 @@ class Dashboard:
         t.insert("end", stamp + " ", tags + ("time",))
         t.insert("end", f"{label:<6} | ", tags + ("n_" + key,))
         t.insert("end", text + "\n", tags + (("note",) if note else ()))
+        if self.live_log is not None:       # --log FILE: every line, as it arrives
+            try:
+                self.live_log.write(f"{stamp} {label:<6} | {text}\n")
+            except OSError:
+                self.live_log = None
         lines = int(t.index("end-1c").split(".")[0])
         if lines > MAX_CONSOLE_LINES:
             t.delete("1.0", f"{lines - MAX_CONSOLE_LINES + 1}.0")
@@ -1539,6 +1548,9 @@ def main():
                     help=f"car beacon UDP port (default {BEACON_PORT})")
     ap.add_argument("--secrets", default=SECRETS_PATH,
                     help="path to config/wifi_secrets.h")
+    ap.add_argument("--log", metavar="FILE",
+                    help="also append every console line to FILE as it arrives "
+                         "(line-buffered, so another program can follow it)")
     ap.add_argument("--reset-layout", action="store_true",
                     help="ignore the saved window size and divider positions")
     args = ap.parse_args()
