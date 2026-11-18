@@ -29,6 +29,14 @@
 /* Handheld #1 uses the accelerometer for MANUAL. Its compass is not used. */
 #define IMU_MAG_DIAGNOSTIC 1
 
+/* 1 = print every 200 ms sample ([IMU RAW], compass [MAG RAW]/[MAG HEADING
+ * RAW]/[CAR YAW]) and every mode/throttle change ([PROTO TEST]).
+ * 0 = quiet console: only boot lines, errors, link/DRIVE pause messages
+ * and one [PROTO TEST] line per MODE change. */
+#ifndef IMU_VERBOSE
+#define IMU_VERBOSE 0
+#endif
+
 
 /* LED driver lives in drv_ultrasonic_pio.c so Pico SDK headers never
  * conflict with microT-Kernel types/macros in this translation unit. */
@@ -203,6 +211,7 @@ EXPORT void imu_task(INT stacd, void *exinf)
             last_active_throttle = throttle;
         }
 
+#if IMU_VERBOSE
         tm_printf(
             (UB*)"[IMU RAW] OK=%u X=%d Y=%d Z=%d mg Mode=%u Throttle=%u\n",
             (unsigned int)imu_ok,
@@ -212,8 +221,9 @@ EXPORT void imu_task(INT stacd, void *exinf)
             (unsigned int)mode,
             (unsigned int)throttle
         );
+#endif
 
-#if IMU_MAG_DIAGNOSTIC
+#if IMU_MAG_DIAGNOSTIC && IMU_VERBOSE
         if (mag_supported)
         {
             float mx = 0.0f, my = 0.0f, mz = 0.0f;
@@ -276,7 +286,12 @@ EXPORT void imu_task(INT stacd, void *exinf)
         // Use Subsystem 1's shared command format.
         // Pack the mode (3 bits) and throttle (4 bits).
         H command = WIFI_DRIVE_ARG(mode, throttle);
+#if IMU_VERBOSE
         if (command != last_logged_command)
+#else
+        /* Quiet: throttle jitters with every hand tremor; log mode only. */
+        if (WIFI_DRIVE_MODE(command) != WIFI_DRIVE_MODE(last_logged_command))
+#endif
         {
             tm_printf(
                 (UB*)"[PROTO TEST] Mode=%u Throttle=%u Packed=%d\n",
