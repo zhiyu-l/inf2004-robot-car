@@ -35,10 +35,13 @@ static void imu_accl_init(void)
     uint8_t reg4[2] = {CTRL_REG4_A, 0X80}; //reg4 because 80 = 1000 0000
     uint8_t reg2[2] = {HPF_REG_A, 0X00}; //no hpf on yet
 
-    uint8_t areg1[2] = {CTRL_REG1_A, 0x47}; 
-    i2c_write_blocking(I2C_PORT, accel, areg1, 2, false);
-    i2c_write_blocking(I2C_PORT, accel, reg2, 2, false);
-    i2c_write_blocking(I2C_PORT, accel, reg4, 2, false);
+    uint8_t areg1[2] = {CTRL_REG1_A, 0x47};
+    /* Timeouts, not i2c_write_blocking(): with the IMU missing or a loose
+     * wire, a blocking write can spin forever and starve every
+     * lower-priority task (wifi_task stopped updating the link state). */
+    (void)i2c_write_timeout_us(I2C_PORT, accel, areg1, 2, false, IMU_I2C_TIMEOUT_US);
+    (void)i2c_write_timeout_us(I2C_PORT, accel, reg2, 2, false, IMU_I2C_TIMEOUT_US);
+    (void)i2c_write_timeout_us(I2C_PORT, accel, reg4, 2, false, IMU_I2C_TIMEOUT_US);
 }
 
 static bool imu_magn_init(void)
