@@ -1675,6 +1675,8 @@ class Dashboard:
         if err:
             msg = f"{what} to {host}: no answer ({err})"
             self.reply.configure(text="Last reply: " + msg, foreground=COL["bad"])
+            if self.pending and self.pending[1] == info:
+                self.pending = None     # never reached the car: nothing to confirm
             if kind == "tel":           # live telemetry: log once per outage
                 if self.tel_failing:
                     return
