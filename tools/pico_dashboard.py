@@ -763,6 +763,7 @@ class Dashboard:
         self.resolved_info = None   # command whose verdict is already shown
         self.auto_arm_by = None     # Go AUTO: send ARM once AUTO is selected
         self.tel_pending = False
+        self.tel_failing = False    # live telemetry timing out (logged once)
         self.tel_time = None
         self.copy_payloads = ("", "")
 
@@ -1674,8 +1675,16 @@ class Dashboard:
         if err:
             msg = f"{what} to {host}: no answer ({err})"
             self.reply.configure(text="Last reply: " + msg, foreground=COL["bad"])
+            if kind == "tel":           # live telemetry: log once per outage
+                if self.tel_failing:
+                    return
+                self.tel_failing = True
+                msg += "; further telemetry timeouts not logged until it answers"
             self.log("dash", msg, note=True)
             return
+        if kind == "tel" and self.tel_failing:
+            self.tel_failing = False
+            self.log("dash", "telemetry answering again")
         meaning = {200: "OK", 204: "accepted", 400: "rejected: bad command",
                    404: "unknown path", 405: "wrong method",
                    503: "car's command queue full"}.get(status, "")
