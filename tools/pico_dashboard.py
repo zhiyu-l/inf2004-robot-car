@@ -215,6 +215,7 @@ CMD_STATE = {
     "set_mode:arm": ("AUTO", True),
 }
 CMD_CONFIRM_S = 4.0
+CAR_SILENT_S = 8.0      # no console line for this long = state unknown
 # Laptop driving pad: (row, column, label, DRIVE mode).
 PAD = [(0, 0, "\u2196", "forward_left"), (0, 1, "\u2191", "forward"),
        (0, 2, "\u2197", "forward_right"), (1, 0, "\u21ba", "spin_left"),
@@ -1448,8 +1449,11 @@ class Dashboard:
         if self.drive_mode and blocked:
             self.drive_stop()
 
-        # The state bar.
-        if self.owner is None:
+        # The state bar.  Car not heard for a while: its last state is
+        # stale (it may have rebooted), so show "?" rather than old news.
+        car_silent = (self.car.last_heard is None or
+                      now - self.car.last_heard > CAR_SILENT_S)
+        if self.owner is None or car_silent:
             self.pill_owner.configure(text="?", bg=COL["offline"])
             self.pill_armed.configure(text="?", bg=COL["offline"])
         else:
@@ -1461,7 +1465,12 @@ class Dashboard:
             self.pill_estop.pack(side="left", padx=(0, 4), before=self.state_hint)
         else:
             self.pill_estop.pack_forget()
-        if self.estop:
+        if car_silent and self.car.last_heard is not None:
+            hint = (f"No word from the car for {now - self.car.last_heard:.0f} s "
+                    f"(last known: {self.owner or '?'}"
+                    f"{', ARMED' if self.armed else ', DISARMED' if self.armed is False else ''}"
+                    "). Rebooting, off, or the laptop left the hotspot?")
+        elif self.estop:
             hint = "ESTOP latched: press the car's reset button (or power-cycle it)."
         elif self.owner is None:
             hint = "Waiting for the car's console (a status line arrives every few s)."
@@ -1477,7 +1486,7 @@ class Dashboard:
             hint = "Disarmed: press START to drive."
         else:
             hint = "Switching owner..."
-        if self.state_event:
+        if self.state_event and not car_silent:
             hint += f"   (last: {self.state_event})"
         if self.state_time and now - self.state_time > 8:
             hint += f"   [state {now - self.state_time:.0f} s old]"
