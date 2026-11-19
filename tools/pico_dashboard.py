@@ -1351,6 +1351,7 @@ class Dashboard:
     def car_state_line(self, text, when):
         """Track owner / armed / ESTOP from the car's console, and settle
         the verdict of the last laptop command."""
+        before = (self.owner, self.armed, self.estop)
         m = RE_DEBUG.match(text)
         if m:
             owner = OWNER_NAMES.get(int(m.group(1)), m.group(1))
@@ -1361,17 +1362,8 @@ class Dashboard:
             self.set_state(owner, m.group(2) == "1", "", estop=estop)
             if owner == "AUTO" and not self.armed:
                 self.maybe_auto_arm()
-            if self.pending:
-                key, info, _ = self.pending
-                want_owner, want_armed = CMD_STATE.get(key, ("?", None))
-                if ((want_owner is None or want_owner == owner) and
-                        (want_armed is None or want_armed == self.armed)):
-                    self.pending = None
-                    self.resolved_info = info
-                    self.verdict(info, True, f"car now {owner}, "
-                                 f"{'ARMED' if self.armed else 'DISARMED'} "
-                                 "(from its status line)")
-                    return
+            if self.confirm_by_state("its status line"):
+                return
         elif "MANUAL armed by START" in text or "owner=MANUAL; ARMED" in text:
             self.set_state("MANUAL", True, "armed in MANUAL")
         elif "Bypass complete; returned to MANUAL" in text:
@@ -1403,6 +1395,25 @@ class Dashboard:
                     self.resolved_info = info
                     self.verdict(info, ok, meaning)
                     break
+        # The command's own line may be lost; a state change seen another
+        # way (e.g. AUTO scan lines after ARM) settles it too.
+        if self.pending and (self.owner, self.armed, self.estop) != before:
+            self.confirm_by_state("what the car is doing")
+
+    def confirm_by_state(self, source):
+        """OK the waiting command if the tracked state is what it leads to."""
+        if not self.pending:
+            return False
+        key, info, _ = self.pending
+        want_owner, want_armed = CMD_STATE.get(key, ("?", None))
+        if ((want_owner is None or want_owner == self.owner) and
+                (want_armed is None or want_armed == self.armed)):
+            self.pending = None
+            self.resolved_info = info
+            self.verdict(info, True, f"car now {self.owner}, "
+                         f"{'ARMED' if self.armed else 'DISARMED'} (from {source})")
+            return True
+        return False
 
     def remote_state_line(self, text):
         """The remote prints the owner it reads from the car's telemetry
