@@ -183,6 +183,13 @@ RE_GOOD = re.compile(r"armed by START|\[AUTO\] ARMED|[Bb]ypass complete"
 # The car's own lines (app_main.c) that tell us who owns the motors.
 RE_DEBUG = re.compile(r"^\[ROBOT DEBUG\] Owner=(\d+) Armed=(\d+)")
 OWNER_NAMES = {0: "NONE", 1: "MANUAL", 2: "AUTO"}
+# Lines the car prints only while an AUTO run is moving or scanning.  The
+# car sends no [ROBOT DEBUG] status during a run, and one lost UDP packet
+# can drop its single "takeover" line, so these keep the state bar right.
+RE_AUTO_ACTIVE = re.compile(
+    r"^\[(S5 SCAN|S5 SCAN REFINE|S5 SCAN RESCAN|S5 PLAN|S5 CLEARANCE|S5 CLEAR SCAN"
+    r"|S5 TIMING|S5 TURN|S5 PREFERENCE|S5 ROUTE SELECT|S5 EDGE SELECT|BENCH"
+    r"|AUTO HEADING)\]")
 # What the car prints when it acts on (or ignores) each laptop command:
 # (text in the line, acted on?, what to tell the user).
 CMD_EXPECT = {
@@ -199,7 +206,15 @@ CMD_EXPECT = {
                      ("ARM ignored", False, "car ignored ARM (needs AUTO selected, "
                                             "not armed, no fault)")],
 }
-CMD_CONFIRM_S = 3.0
+# Console lines travel as UDP and can be lost, so the car's periodic
+# "[ROBOT DEBUG] Owner= Armed=" line (every ~3 s) also confirms a command
+# when it shows the state the command leads to: (owner, armed); None = any.
+CMD_STATE = {
+    "start": ("MANUAL", True), "stop": (None, False), "estop": ("NONE", False),
+    "set_mode:manual": ("MANUAL", None), "set_mode:auto": ("AUTO", None),
+    "set_mode:arm": ("AUTO", True),
+}
+CMD_CONFIRM_S = 4.0
 # Laptop driving pad: (row, column, label, DRIVE mode).
 PAD = [(0, 0, "\u2196", "forward_left"), (0, 1, "\u2191", "forward"),
        (0, 2, "\u2197", "forward_right"), (1, 0, "\u21ba", "spin_left"),
@@ -1169,6 +1184,8 @@ class Dashboard:
                     apply_line(p, text, self.car)
                     if p is self.car:
                         self.car_state_line(text, when)
+                    elif p is self.remote:
+                        self.remote_state_line(text)
                     if p is self.car and getattr(self.car, "rx_from", None):
                         self.car_saw_request(self.car.rx_from)
                         self.car.rx_from = None
@@ -1308,6 +1325,19 @@ class Dashboard:
             estop = (False if owner != "NONE" else
                      True if self.owner == "NONE" else None)
             self.set_state(owner, m.group(2) == "1", "", estop=estop)
+            if owner == "AUTO" and not self.armed:
+                self.maybe_auto_arm()
+            if self.pending:
+                key, info, _ = self.pending
+                want_owner, want_armed = CMD_STATE.get(key, ("?", None))
+                if ((want_owner is None or want_owner == owner) and
+                        (want_armed is None or want_armed == self.armed)):
+                    self.pending = None
+                    self.resolved_info = info
+                    self.verdict(info, True, f"car now {owner}, "
+                                 f"{'ARMED' if self.armed else 'DISARMED'} "
+                                 "(from its status line)")
+                    return
         elif "MANUAL armed by START" in text or "owner=MANUAL; ARMED" in text:
             self.set_state("MANUAL", True, "armed in MANUAL")
         elif "Bypass complete; returned to MANUAL" in text:
@@ -1320,15 +1350,16 @@ class Dashboard:
             self.set_state("MANUAL", False, "MANUAL, disarmed", estop=False)
         elif "owner=AUTO; DISARMED" in text:
             self.set_state("AUTO", False, "AUTO selected")
-            if self.auto_arm_by and time.time() < self.auto_arm_by:
-                self.auto_arm_by = None
-                self.do_cmd("set_mode", to="arm")
+            self.maybe_auto_arm()
         elif text.startswith("[AUTO] ARMED") or "MANUAL -> AUTO takeover" in text:
             self.set_state("AUTO", True, "AUTO running")
         elif "Incomplete; motors stopped; owner=MANUAL" in text:
             self.set_state("MANUAL", False, "AUTO bypass did NOT finish")
         elif "staying DISARMED" in text or text.endswith("; DISARMED"):
             self.set_state(None, False, "")
+        elif (RE_AUTO_ACTIVE.match(text) and not self.estop and
+              not (self.owner == "AUTO" and self.armed)):
+            self.set_state("AUTO", True, "AUTO running")
 
         if self.pending:
             key, info, _ = self.pending
@@ -1339,11 +1370,30 @@ class Dashboard:
                     self.verdict(info, ok, meaning)
                     break
 
+    def remote_state_line(self, text):
+        """The remote prints the owner it reads from the car's telemetry
+        ([IMU MODE] car=...), a second path besides the car's own log."""
+        m = RE_CARMODE.match(text)
+        if not m or self.estop:
+            return
+        owner = m.group(1)
+        if owner == "AUTO" and self.owner != "AUTO":
+            self.set_state("AUTO", None, "AUTO (reported by the remote)")
+        elif owner == "MANUAL" and self.owner != "MANUAL":
+            self.set_state("MANUAL", None, "MANUAL (reported by the remote)")
+
     def verdict(self, info, ok, meaning):
         msg = f"{'OK' if ok else 'IGNORED'}: {info} -> {meaning}"
         self.reply.configure(text="Last reply: " + msg,
                              foreground=COL["ok"] if ok else COL["bad"])
         self.log("dash", msg)
+
+    def maybe_auto_arm(self):
+        """Go AUTO's second step: ARM once the car reports AUTO selected
+        (from its [CONTROL] line, or its status line if that was lost)."""
+        if self.auto_arm_by and time.time() < self.auto_arm_by:
+            self.auto_arm_by = None
+            self.do_cmd("set_mode", to="arm")
 
     def go_auto(self):
         """SET_MODE AUTO, then ARM as soon as the car says AUTO is selected
@@ -1351,7 +1401,7 @@ class Dashboard:
         if self.owner == "AUTO" and self.armed is False:
             self.do_cmd("set_mode", to="arm")
             return
-        self.auto_arm_by = time.time() + 4.0
+        self.auto_arm_by = time.time() + 8.0    # status line comes every ~3 s
         self.do_cmd("set_mode", to="auto")
 
     def blocked_reason(self):
@@ -1471,7 +1521,11 @@ class Dashboard:
     def hold_tick(self):
         self.hold_job = None
         if self.drive_mode:
-            self.do_cmd("drive", mode=self.drive_mode, quiet=True)
+            # Skip this resend while earlier requests are still queued (a
+            # slow or lost one holds the queue for up to REST_TIMEOUT_S):
+            # piling DRIVEs up would replay stale ones after you let go.
+            if self.jobs.qsize() == 0:
+                self.do_cmd("drive", mode=self.drive_mode, quiet=True)
             self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
 
     def drive_stop(self):
