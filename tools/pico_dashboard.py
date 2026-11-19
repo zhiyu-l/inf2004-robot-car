@@ -1310,7 +1310,9 @@ class Dashboard:
             self.log("dash", f"POST /cmd {info} ({payload.hex()}) -> {h}")
         key = name + (f":{to}" if to else "")
         if key in CMD_EXPECT:
-            self.pending = (key, info, time.time() + CMD_CONFIRM_S)
+            # Deadline set when the car's 204 arrives (a request can wait
+            # behind slow ones for several seconds before it even goes out).
+            self.pending = (key, info, None)
             self.resolved_info = None
         job = ("cmd", h, "POST", "/cmd", payload, info)
         if name == "drive":
@@ -1538,7 +1540,7 @@ class Dashboard:
         if self.state_hint.cget("text") != hint:
             self.state_hint.configure(text=hint)
 
-        if self.pending and now > self.pending[2]:
+        if self.pending and self.pending[2] is not None and now > self.pending[2]:
             key, info, _ = self.pending
             self.pending = None
             msg = (f"NOT CONFIRMED: {info} was accepted, but the car didn't say it "
@@ -1708,6 +1710,7 @@ class Dashboard:
             if (status in (200, 204) and self.pending
                     and self.pending[1] == info):
                 text += "; waiting for the car to confirm..."
+                self.pending = (self.pending[0], info, time.time() + CMD_CONFIRM_S)
                 colour = COL["wait"]
             elif status not in (200, 204) and self.pending \
                     and self.pending[1] == info:
