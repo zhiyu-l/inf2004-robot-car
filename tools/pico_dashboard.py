@@ -11,12 +11,20 @@ editing config/wifi_secrets.h and guessing which Pico is where:
     beacon (UDP 5141).
   * IP check banner: red when the remote is talking to an address that is
     not the car, with the fix (and copy buttons) in plain words.
-  * Laptop -> car controls: status, telemetry (once or live), STOP, START,
-    PING, ESTOP, MANUAL / AUTO / ARM AUTO (SET_MODE) and DRIVE (mode +
-    throttle 1-15, once or "hold to drive"), decoded the same way as
-    wifi_mqtt_tool.py.  Copy buttons for the official remote and car builds.
+  * Car state bar: owner (MANUAL / AUTO), ARMED / DISARMED, ESTOP and what
+    to press next, read from the car's own console lines.
+  * Laptop -> car controls: START, STOP [Space], ESTOP [Esc], Go AUTO
+    (SET_MODE AUTO then ARM) and Back to MANUAL.  Buttons that the car
+    would ignore right now are greyed out, and every command reports
+    whether the car actually acted on it (204 only means "queued").
+    Laptop driving: hold a pad button or the arrow / WASD keys; release
+    stops.  The remote must be off: the car obeys the latest DRIVE.
+    "Show advanced": status, telemetry (once or live), PING, AUTO / ARM
+    on their own and copy buttons for the official builds.
   * Console: both Picos' output merged, colour-coded and filterable, plus a
-    line for everything the dashboard itself sends.  Save to a file.
+    line for everything the dashboard itself sends.  Routine chatter is
+    hidden by default; "key events only" leaves mode changes, AUTO runs
+    and errors (errors in red).  Save to a file.
   * Layout: drag the bars between the sections (and between Car|Remote,
     Controls|Telemetry) to resize them.  Each section re-arranges itself
     to fit: one column, then side-by-side columns, then wrapped, and a
@@ -45,6 +53,7 @@ wifi_mqtt_tool.py, so there is still only one copy of each.
 """
 
 import argparse
+import collections
 import datetime
 import json
 import os
@@ -156,6 +165,49 @@ RE_TXFAIL = re.compile(r"^rest: TX request to \S+ (failed|timed out)")
 # car's reported owner changes.
 RE_TXTEL = re.compile(r"^rest: TX GET /telemetry -> car replied 200: (.*)")
 RE_CARMODE = re.compile(r"^\[IMU MODE\] car=(\S+); (.*)")
+# Console filters.  ROUTINE = high-rate chatter hidden by default;
+# KEY = what "key events only" keeps; ALERT / GOOD = red / green text.
+RE_ROUTINE = re.compile(
+    r"^(rest: (TX|RX) GET /telemetry|rest: RX POST /cmd|rest: TX POST /cmd DRIVE"
+    r"|\[ROBOT DEBUG\]|\[ROBOT\] Mode=|\[CONTROL\] Mode:|\[PROTO TEST\]"
+    r"|\[S5 SCAN\] pulse=|wifi: CONNECTED published=|\*\*\* \d+ packet\(s\) lost)")
+RE_KEY = re.compile(
+    r"\[(AUTO|AUTO HEADING|IMU MODE|S5 MANUAL|S5 PLAN)\]|\[CONTROL\] (?!Mode:)"
+    r"|\[IMU\] (Car confirmed|Implausible)|heading correction|compass correction"
+    r"|restarted|first packet")
+RE_ALERT = re.compile(r"(?i)incomplete|ignored|rejected|failed(?!=)|ESTOP latched"
+                      r"|implausible|no answer|unavailable|error(?!=)|didn't")
+RE_GOOD = re.compile(r"armed by START|\[AUTO\] ARMED|[Bb]ypass complete"
+                     r"|owner=MANUAL; ARMED|DRIVE resumed|^OK:")
+
+# The car's own lines (app_main.c) that tell us who owns the motors.
+RE_DEBUG = re.compile(r"^\[ROBOT DEBUG\] Owner=(\d+) Armed=(\d+)")
+OWNER_NAMES = {0: "NONE", 1: "MANUAL", 2: "AUTO"}
+# What the car prints when it acts on (or ignores) each laptop command:
+# (text in the line, acted on?, what to tell the user).
+CMD_EXPECT = {
+    "start": [("MANUAL armed by START", True, "car is MANUAL and ARMED"),
+              ("START ignored", False, "car ignored START (not MANUAL, ESTOP, "
+                                       "fault or WiFi down)")],
+    "stop": [("STOP: disarmed", True, "car stopped and DISARMED")],
+    "estop": [("ESTOP latched", True, "ESTOP latched; reset the car to clear it")],
+    "set_mode:manual": [("owner=MANUAL; ARMED", True, "car is MANUAL and ARMED"),
+                        ("MANUAL selected but DISARMED", True,
+                         "car is MANUAL but DISARMED; press START")],
+    "set_mode:auto": [("owner=AUTO; DISARMED", True, "car is AUTO, not armed yet")],
+    "set_mode:arm": [("[AUTO] ARMED", True, "AUTO armed; navigation started"),
+                     ("ARM ignored", False, "car ignored ARM (needs AUTO selected, "
+                                            "not armed, no fault)")],
+}
+CMD_CONFIRM_S = 3.0
+# Laptop driving pad: (row, column, label, DRIVE mode).
+PAD = [(0, 0, "\u2196", "forward_left"), (0, 1, "\u2191", "forward"),
+       (0, 2, "\u2197", "forward_right"), (1, 0, "\u21ba", "spin_left"),
+       (1, 1, "\u25a0", "stop"), (1, 2, "\u21bb", "spin_right"),
+       (2, 1, "\u2193", "reverse")]
+DRIVE_KEYS = {"Up": "f", "w": "f", "Down": "b", "s": "b",
+              "Left": "l", "a": "l", "Right": "r", "d": "r"}
+
 RE_NOTE_RESTART = re.compile(r"\*\*\* \S+ restarted \*\*\*")
 RE_NOTE_LOST = re.compile(r"\*\*\* (\d+) packet\(s\) lost")
 RE_NOTE_DROP = re.compile(r"dropped (\d+) byte\(s\)")
@@ -564,6 +616,7 @@ class Flow(_Scrolls, ttk.Frame):
         super().__init__(parent)
         self.items = []             # (widget, fill)
         self.right = set()          # widgets pushed to the right edge
+        self.hidden = set()         # widgets not shown (see hide())
         self.auto_height = auto_height  # grow/shrink to fit (no scrollbar)
         self._init_scroll()
         self.bind("<Configure>", lambda e: self.relayout())
@@ -574,10 +627,20 @@ class Flow(_Scrolls, ttk.Frame):
             self.right.add(widget)
         self._bind_wheel(widget)
 
+    def hide(self, widget, hidden=True):
+        if hidden:
+            self.hidden.add(widget)
+            widget.place_forget()
+        else:
+            self.hidden.discard(widget)
+        self.relayout()
+
     def _plan(self, width):
         x = y = line_h = 0
         out = []
         for w, fill in self.items:
+            if w in self.hidden:
+                continue
             if fill:
                 if x > 0:
                     x, y, line_h = 0, y + line_h + self.GAP_Y, 0
@@ -599,7 +662,8 @@ class Flow(_Scrolls, ttk.Frame):
         return self._plan(max(width, 50))[1]
 
     def min_width(self):
-        return max(w.winfo_reqwidth() for w, fill in self.items if not fill)
+        return max(w.winfo_reqwidth() for w, fill in self.items
+                   if not fill and w not in self.hidden)
 
     def relayout(self):
         width = self.winfo_width()
@@ -654,7 +718,24 @@ class Dashboard:
         self.secrets_mtime = None
         self.my_ip = None
         self.cmd_seq = 0
-        self.hold_job = None        # root.after id while "hold to drive" runs
+        self.hold_job = None        # root.after id while laptop driving runs
+        self.drive_mode = None      # DRIVE mode being held, or None
+        self.scroll_due = False     # console has new lines to scroll to
+        # Every console line (shown or not): (stamp, label, key, text,
+        # routine, plain, colour tags).  Filters rebuild the view from it,
+        # so hidden lines are never in the Text widget (elided text makes
+        # Tk's scrolling very slow).
+        self.lines = collections.deque(maxlen=MAX_CONSOLE_LINES)
+        self.keys_down = set()      # f / b / l / r from the arrow / WASD keys
+        # Car state, from its console (None = not seen yet).
+        self.owner = None           # "MANUAL" / "AUTO" / "NONE"
+        self.armed = None
+        self.estop = False
+        self.state_time = None
+        self.state_event = ""       # last state-changing line, shown in the bar
+        self.pending = None         # (key, info, deadline) awaiting the car's line
+        self.resolved_info = None   # command whose verdict is already shown
+        self.auto_arm_by = None     # Go AUTO: send ARM once AUTO is selected
         self.tel_pending = False
         self.tel_time = None
         self.copy_payloads = ("", "")
@@ -674,6 +755,9 @@ class Dashboard:
 
         self.log("dash", f"dashboard started; NETLOG on UDP {args.port}, "
                          f"car beacon on UDP {args.beacon_port}")
+        root.bind("<KeyPress>", self.on_key)
+        root.bind("<KeyRelease>", self.on_key_up)
+        root.bind("<FocusOut>", lambda e: self.root.after(50, self.focus_check))
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self.drain)
         root.after(500, self.refresh)
@@ -710,6 +794,27 @@ class Dashboard:
                                       command=lambda: self.copy(self.copy_payloads[0]))
         self.banner_text.pack(side="left", fill="x", expand=True)
         self.banner_text.bind("<Configure>", lambda e: self.banner_text.configure(
+            wraplength=max(200, e.width - 8)))
+
+        # Car state bar: who owns the motors, armed or not, and what to do.
+        bold = (("Segoe UI", 11, "bold") if os.name == "nt"
+                else ("DejaVu Sans", 11, "bold"))
+        self.statebar = tk.Frame(outer, bg="#eceff1", padx=8, pady=5)
+        self.statebar.pack(fill="x", pady=(4, 0))
+        tk.Label(self.statebar, text="CAR", bg="#eceff1", fg="#555",
+                 font=bold).pack(side="left", padx=(0, 8))
+        self.pill_owner = tk.Label(self.statebar, text="?", width=8, font=bold,
+                                   fg="white", bg=COL["offline"])
+        self.pill_owner.pack(side="left", padx=(0, 4))
+        self.pill_armed = tk.Label(self.statebar, text="?", width=10, font=bold,
+                                   fg="white", bg=COL["offline"])
+        self.pill_armed.pack(side="left", padx=(0, 4))
+        self.pill_estop = tk.Label(self.statebar, text="ESTOP LATCHED", font=bold,
+                                   fg="white", bg=COL["bad"], padx=6)
+        self.state_hint = tk.Label(self.statebar, bg="#eceff1", anchor="w",
+                                   justify="left", font=bold)
+        self.state_hint.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.state_hint.bind("<Configure>", lambda e: self.state_hint.configure(
             wraplength=max(200, e.width - 8)))
         # Warnings under the banner: only shown while there is one, so an
         # empty line never pushes the cards down.
@@ -782,76 +887,121 @@ class Dashboard:
         flow = Flow(f)
         flow.pack(fill="both", expand=True)
         self.controls_flow = flow
+        self.gated = {}         # buttons greyed out by update_controls()
 
         g = ttk.Frame(flow)
         ttk.Label(g, text="Car IP").pack(side="left")
         self.host = tk.StringVar()
         ttk.Entry(g, textvariable=self.host, width=16).pack(side="left", padx=6)
         self.follow = tk.BooleanVar(value=True)
-        ttk.Checkbutton(g, text="follow the car automatically",
+        ttk.Checkbutton(g, text="follow the car automatically", takefocus=False,
                         variable=self.follow).pack(side="left")
         flow.add(g)
 
+        # The everyday buttons.
         g = ttk.Frame(flow)
-        ttk.Button(g, text="Status  GET /", command=self.do_status).pack(side="left")
-        ttk.Button(g, text="Telemetry once", command=self.do_tel_once).pack(
-            side="left", padx=6)
-        self.watch = tk.BooleanVar(value=False)
-        ttk.Checkbutton(g, text="live telemetry (1 s)", variable=self.watch,
-                        command=self.watch_tick).pack(side="left")
-        flow.add(g)
-
-        g = ttk.Frame(flow)
-        for name in ("stop", "start", "ping"):
-            ttk.Button(g, text=name.upper(), width=8,
-                       command=lambda n=name: self.do_cmd(n)).pack(side="left",
-                                                                   padx=(0, 6))
-        tk.Button(g, text="ESTOP", width=8, bg="#c62828", fg="white",
+        b = ttk.Button(g, text="START", width=8, takefocus=False,
+                       command=lambda: self.do_cmd("start"))
+        b.pack(side="left", padx=(0, 6))
+        self.gated["start"] = b
+        ttk.Button(g, text="STOP [Space]", takefocus=False,
+                   command=lambda: self.do_cmd("stop")).pack(side="left", padx=(0, 6))
+        tk.Button(g, text="ESTOP [Esc]", bg=COL["bad"], fg="white", takefocus=0,
                   activebackground="#b71c1c", activeforeground="white",
-                  relief="flat", command=lambda: self.do_cmd("estop")).pack(
-            side="left", padx=(6, 0))
+                  relief="flat", padx=8,
+                  command=lambda: self.do_cmd("estop")).pack(side="left")
         flow.add(g)
 
         g = ttk.Frame(flow)
-        ttk.Label(g, text="Owner").pack(side="left", padx=(0, 4))
-        for label, to in (("MANUAL", "manual"), ("AUTO", "auto"),
-                          ("ARM AUTO", "arm")):
-            ttk.Button(g, text=label, width=9,
-                       command=lambda t=to: self.do_cmd("set_mode", to=t)).pack(
-                side="left", padx=(0, 6))
+        b = ttk.Button(g, text="Go AUTO", width=10, takefocus=False,
+                       command=self.go_auto)
+        b.pack(side="left", padx=(0, 6))
+        self.gated["go_auto"] = b
+        b = ttk.Button(g, text="Back to MANUAL", takefocus=False,
+                       command=lambda: self.do_cmd("set_mode", to="manual"))
+        b.pack(side="left")
+        self.gated["manual"] = b
         flow.add(g)
 
+        # Laptop driving: pad + throttle + what is stopping it.
         g = ttk.Frame(flow)
-        ttk.Label(g, text="DRIVE  mode").pack(side="left")
-        self.mode = tk.StringVar(value="forward")
-        ttk.Combobox(g, textvariable=self.mode,
-                     values=[m for m in wt.DRIVE_MODES if m != "stop"],
-                     width=13, state="readonly").pack(side="left", padx=4)
-        ttk.Label(g, text="throttle").pack(side="left")
+        self.laptop_drive = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text="Laptop driving (hold a button, or arrow / WASD keys)",
+                        variable=self.laptop_drive, takefocus=False,
+                        command=self.on_laptop_drive).pack(anchor="w")
+        row = ttk.Frame(g)
+        row.pack(anchor="w", pady=(4, 0))
+        pad = ttk.Frame(row)
+        pad.pack(side="left")
+        self.pad_buttons = []
+        for r, c, label, mode in PAD:
+            b = ttk.Button(pad, text=label, width=3, takefocus=False)
+            b.grid(row=r, column=c, padx=1, pady=1)
+            if mode == "stop":
+                b.configure(command=self.drive_stop_once)
+            else:
+                b.bind("<ButtonPress-1>", lambda e, m=mode: self.pad_press(e, m))
+                b.bind("<ButtonRelease-1>", self.pad_release)
+            self.pad_buttons.append(b)
         self.throttle = tk.IntVar(value=8)
-        ttk.Spinbox(g, from_=1, to=wt.THROTTLE_MAX, textvariable=self.throttle,
-                    width=4, state="readonly").pack(side="left", padx=4)
-        ttk.Button(g, text="Send once", command=lambda: self.do_cmd("drive")).pack(
-            side="left", padx=4)
-        hold = ttk.Button(g, text="Hold to drive")
-        hold.pack(side="left", padx=4)
-        hold.bind("<ButtonPress-1>", self.hold_start)
-        hold.bind("<ButtonRelease-1>", self.hold_stop)
-        hold.bind("<Leave>", self.hold_stop)
-        flow.add(g)
-
-        g = ttk.Frame(flow)
-        ttk.Label(g, text="Builds").pack(side="left", padx=(0, 4))
-        ttk.Button(g, text="Copy remote build",
-                   command=lambda: self.copy(REMOTE_BUILD)).pack(side="left", padx=(0, 6))
-        ttk.Button(g, text="Copy car build",
-                   command=lambda: self.copy(CAR_BUILD)).pack(side="left")
+        tk.Scale(row, from_=1, to=wt.THROTTLE_MAX, orient="horizontal",
+                 variable=self.throttle, label="throttle", length=140,
+                 takefocus=0, highlightthickness=0).pack(side="left", padx=(12, 0))
+        self.drive_hint = ttk.Label(g, anchor="w", justify="left", wraplength=360)
+        self.drive_hint.pack(anchor="w", pady=(4, 0))
         flow.add(g)
 
         self.reply = ttk.Label(flow, text="Last reply: -", anchor="w",
                                justify="left")
         flow.add(self.reply, fill=True)
+
+        g = ttk.Frame(flow)
+        self.show_adv = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text="Show advanced", variable=self.show_adv,
+                        takefocus=False, command=self.toggle_advanced).pack(side="left")
+        flow.add(g)
+
+        # Advanced: hidden until "Show advanced" is ticked.
+        self.adv = []
+        g = ttk.Frame(flow)
+        ttk.Button(g, text="Status  GET /", takefocus=False,
+                   command=self.do_status).pack(side="left")
+        ttk.Button(g, text="Telemetry once", takefocus=False,
+                   command=self.do_tel_once).pack(side="left", padx=6)
+        self.watch = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text="live telemetry (1 s)", variable=self.watch,
+                        takefocus=False, command=self.watch_tick).pack(side="left")
+        ttk.Button(g, text="PING", width=6, takefocus=False,
+                   command=lambda: self.do_cmd("ping")).pack(side="left", padx=(6, 0))
+        self.adv.append(g)
+        g = ttk.Frame(flow)
+        ttk.Label(g, text="SET_MODE").pack(side="left", padx=(0, 4))
+        b = ttk.Button(g, text="AUTO only", takefocus=False,
+                       command=lambda: self.do_cmd("set_mode", to="auto"))
+        b.pack(side="left", padx=(0, 6))
+        self.gated["auto_only"] = b
+        b = ttk.Button(g, text="ARM AUTO", takefocus=False,
+                       command=lambda: self.do_cmd("set_mode", to="arm"))
+        b.pack(side="left")
+        self.gated["arm"] = b
+        self.adv.append(g)
+        g = ttk.Frame(flow)
+        ttk.Label(g, text="Builds").pack(side="left", padx=(0, 4))
+        ttk.Button(g, text="Copy remote build", takefocus=False,
+                   command=lambda: self.copy(REMOTE_BUILD)).pack(side="left", padx=(0, 6))
+        ttk.Button(g, text="Copy car build", takefocus=False,
+                   command=lambda: self.copy(CAR_BUILD)).pack(side="left")
+        self.adv.append(g)
+        for g in self.adv:
+            flow.add(g)
+            flow.hidden.add(g)
         return f
+
+    def toggle_advanced(self):
+        for g in self.adv:
+            self.controls_flow.hide(g, not self.show_adv.get())
+        self.update_min_sizes()
+
     def _telemetry(self, parent):
         f = ttk.LabelFrame(parent, text="Car telemetry (9-byte frame, decoded)",
                            padding=8)
@@ -875,9 +1025,13 @@ class Dashboard:
             self.show[key] = v
         bar.add(g)
         g = ttk.Frame(bar)
-        self.hide_tel = tk.BooleanVar(value=False)
-        ttk.Checkbutton(g, text="hide routine telemetry lines",
+        self.hide_tel = tk.BooleanVar(value=True)
+        ttk.Checkbutton(g, text="hide routine chatter", takefocus=False,
                         variable=self.hide_tel,
+                        command=self.apply_filter).pack(side="left", padx=(0, 8))
+        self.key_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(g, text="key events only", takefocus=False,
+                        variable=self.key_only,
                         command=self.apply_filter).pack(side="left", padx=(0, 8))
         self.autoscroll = tk.BooleanVar(value=True)
         ttk.Checkbutton(g, text="auto-scroll",
@@ -907,10 +1061,10 @@ class Dashboard:
         body.columnconfigure(0, weight=1)
         for key in ("car", "remote", "other", "dash"):
             self.text.tag_configure("n_" + key, foreground=COL[key])
-            self.text.tag_configure("s_" + key)          # for hiding
         self.text.tag_configure("time", foreground=COL["time"])
         self.text.tag_configure("note", foreground=COL["note"])
-        self.text.tag_configure("routine")
+        self.text.tag_configure("alert", foreground="#ff8a80")
+        self.text.tag_configure("good", foreground="#81c784")
         return f
 
     # ---- console -----------------------------------------------------------
@@ -920,45 +1074,67 @@ class Dashboard:
         stamp = datetime.datetime.fromtimestamp(when or time.time()).strftime(
             "%H:%M:%S.%f")[:-3]
         label = {"dash": "laptop"}.get(source, source)
-        tags = ("s_" + key,)
-        if RE_TXTEL.match(text) or text.startswith("rest: RX GET /telemetry"):
-            tags = tags + ("routine",)
-        t = self.text
-        t.configure(state="normal")
-        t.insert("end", stamp + " ", tags + ("time",))
-        t.insert("end", f"{label:<6} | ", tags + ("n_" + key,))
-        t.insert("end", text + "\n", tags + (("note",) if note else ()))
+        routine = bool(RE_ROUTINE.search(text))
+        plain = routine or not (source == "dash" or RE_KEY.search(text) or
+                                (note and not RE_NOTE_LOST.search(text)))
+        colour = (("alert",) if RE_ALERT.search(text) else
+                  ("good",) if RE_GOOD.search(text) else
+                  ("note",) if note else ())
+        entry = (stamp, label, key, text, routine, plain, colour)
+        self.lines.append(entry)
         if self.live_log is not None:       # --log FILE: every line, as it arrives
             try:
                 self.live_log.write(f"{stamp} {label:<6} | {text}\n")
             except OSError:
                 self.live_log = None
-        lines = int(t.index("end-1c").split(".")[0])
-        if lines > MAX_CONSOLE_LINES:
-            t.delete("1.0", f"{lines - MAX_CONSOLE_LINES + 1}.0")
-        t.configure(state="disabled")
-        if self.autoscroll.get():
-            t.see("end")
+        if self.visible(entry):
+            t = self.text
+            t.configure(state="normal")
+            self._insert(entry)
+            lines = int(t.index("end-1c").split(".")[0])
+            if lines > MAX_CONSOLE_LINES:
+                t.delete("1.0", f"{lines - MAX_CONSOLE_LINES + 1}.0")
+            t.configure(state="disabled")
+            self.scroll_due = True  # scrolled once per drain tick, not per line
+
+    def visible(self, entry):
+        _, _, key, _, routine, plain, _ = entry
+        return (self.show[key].get()
+                and not (routine and self.hide_tel.get())
+                and not (plain and self.key_only.get()))
+
+    def _insert(self, entry):
+        stamp, label, key, text, _, _, colour = entry
+        t = self.text
+        t.insert("end", stamp + " ", ("time",))
+        t.insert("end", f"{label:<6} | ", ("n_" + key,))
+        t.insert("end", text + "\n", colour)
 
     def apply_filter(self):
-        # Tk uses the highest-priority tag that *sets* elide.  "routine" is
-        # raised above the source tags, so it only sets elide while hiding
-        # ("" = unset), or it would un-hide lines of a hidden source.
-        for key, var in self.show.items():
-            self.text.tag_configure("s_" + key, elide=not var.get())
-        self.text.tag_configure("routine", elide=True if self.hide_tel.get() else "")
-        self.text.tag_raise("routine")
+        """Rebuild the console from every kept line, showing only those the
+        checkboxes allow."""
+        t = self.text
+        t.configure(state="normal")
+        t.delete("1.0", "end")
+        for entry in self.lines:
+            if self.visible(entry):
+                self._insert(entry)
+        t.configure(state="disabled")
+        t.see("end")
 
     def save_log(self):
+        """Saves every kept line, including the ones hidden by the filters."""
         name = filedialog.asksaveasfilename(
             defaultextension=".log", initialfile=time.strftime("picos_%H%M%S.log"),
             filetypes=[("Log files", "*.log"), ("All files", "*.*")])
         if name:
             with open(name, "w", encoding="utf-8") as fh:
-                fh.write(self.text.get("1.0", "end-1c"))
+                for stamp, label, _, text, _, _, _ in self.lines:
+                    fh.write(f"{stamp} {label:<6} | {text}\n")
             self.log("dash", f"console saved to {name}")
 
     def clear_log(self):
+        self.lines.clear()
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         self.text.configure(state="disabled")
@@ -991,6 +1167,8 @@ class Dashboard:
                     self.on_note(p, text)
                 else:
                     apply_line(p, text, self.car)
+                    if p is self.car:
+                        self.car_state_line(text, when)
                     if p is self.car and getattr(self.car, "rx_from", None):
                         self.car_saw_request(self.car.rx_from)
                         self.car.rx_from = None
@@ -1016,6 +1194,9 @@ class Dashboard:
                     self.log("dash", f"cannot listen: {err}", note=True)
             elif kind == "rest":
                 self.on_rest(*msg[1:])
+        if self.scroll_due and self.autoscroll.get():
+            self.text.see("end")    # see() is slow with many hidden lines
+        self.scroll_due = False
         self.root.after(100, self.drain)
 
     def beacon_fresh(self, now):
@@ -1025,6 +1206,8 @@ class Dashboard:
         if RE_NOTE_RESTART.search(text):
             p.restarts += 1
             p.reset_boot()
+            if p is self.car:           # a reset clears ESTOP; boots disarmed
+                self.set_state("MANUAL", False, "car restarted", estop=False)
         m = RE_NOTE_LOST.search(text)
         if m:
             p.lost_packets += int(m.group(1))
@@ -1068,17 +1251,17 @@ class Dashboard:
             self.do_tel_once()
         self.root.after(1000, self.watch_tick)
 
-    def do_cmd(self, name, to=None, stop=False, quiet=False):
-        """POST one command.  drive uses the mode/throttle controls (or
-        STOP when stop=True); set_mode needs to = manual/auto/arm.
-        quiet skips the console line (hold-to-drive resends)."""
+    def do_cmd(self, name, to=None, mode=None, quiet=False):
+        """POST one command.  drive sends `mode` (default stop) at the
+        throttle slider; set_mode needs to = manual/auto/arm.  quiet skips
+        the console line (laptop-driving resends)."""
         h = self.car_host()
         if not h:
             return
         try:
             if name == "drive":
-                mode = "stop" if stop else self.mode.get()
-                throttle = 0 if stop else int(self.throttle.get())
+                mode = mode or "stop"
+                throttle = 0 if mode == "stop" else int(self.throttle.get())
                 arg = wt.drive_arg(mode, throttle)
                 extra = f" {mode} throttle={throttle}"
             elif name == "set_mode":
@@ -1095,29 +1278,267 @@ class Dashboard:
         info = name.upper() + extra + f" seq={seq}"
         if not quiet:
             self.log("dash", f"POST /cmd {info} ({payload.hex()}) -> {h}")
+        key = name + (f":{to}" if to else "")
+        if key in CMD_EXPECT:
+            self.pending = (key, info, time.time() + CMD_CONFIRM_S)
+            self.resolved_info = None
         self.jobs.put(("cmd", h, "POST", "/cmd", payload, info))
 
-    # Hold to drive: resend DRIVE every DRIVE_RESEND_MS while the button is
-    # held, then one DRIVE STOP.  (The car also stops by itself 700 ms after
-    # the last DRIVE.)  Needs MANUAL armed with START first.
-    def hold_start(self, _event=None):
-        if self.hold_job is not None:
+    # ---- what the car says about itself ------------------------------------
+
+    def set_state(self, owner, armed, event, estop=None):
+        if owner is not None:
+            self.owner = owner
+        if armed is not None:
+            self.armed = armed
+        if estop is not None:
+            self.estop = estop
+        self.state_time = time.time()
+        if event:
+            self.state_event = event
+
+    def car_state_line(self, text, when):
+        """Track owner / armed / ESTOP from the car's console, and settle
+        the verdict of the last laptop command."""
+        m = RE_DEBUG.match(text)
+        if m:
+            owner = OWNER_NAMES.get(int(m.group(1)), m.group(1))
+            # No owner on two status lines in a row (~6 s) is not a switch
+            # in progress: it is ESTOP (e.g. the dashboard started after it).
+            estop = (False if owner != "NONE" else
+                     True if self.owner == "NONE" else None)
+            self.set_state(owner, m.group(2) == "1", "", estop=estop)
+        elif "MANUAL armed by START" in text or "owner=MANUAL; ARMED" in text:
+            self.set_state("MANUAL", True, "armed in MANUAL")
+        elif "Bypass complete; returned to MANUAL" in text:
+            self.set_state("MANUAL", True, "AUTO bypass finished; back to MANUAL")
+        elif "ESTOP latched" in text:
+            self.set_state("NONE", False, "ESTOP", estop=True)
+        elif "STOP: disarmed" in text:
+            self.set_state(None, False, "STOP pressed")
+        elif "MANUAL selected but DISARMED" in text or "Initial owner=MANUAL" in text:
+            self.set_state("MANUAL", False, "MANUAL, disarmed", estop=False)
+        elif "owner=AUTO; DISARMED" in text:
+            self.set_state("AUTO", False, "AUTO selected")
+            if self.auto_arm_by and time.time() < self.auto_arm_by:
+                self.auto_arm_by = None
+                self.do_cmd("set_mode", to="arm")
+        elif text.startswith("[AUTO] ARMED") or "MANUAL -> AUTO takeover" in text:
+            self.set_state("AUTO", True, "AUTO running")
+        elif "Incomplete; motors stopped; owner=MANUAL" in text:
+            self.set_state("MANUAL", False, "AUTO bypass did NOT finish")
+        elif "staying DISARMED" in text or text.endswith("; DISARMED"):
+            self.set_state(None, False, "")
+
+        if self.pending:
+            key, info, _ = self.pending
+            for needle, ok, meaning in CMD_EXPECT[key]:
+                if needle in text:
+                    self.pending = None
+                    self.resolved_info = info
+                    self.verdict(info, ok, meaning)
+                    break
+
+    def verdict(self, info, ok, meaning):
+        msg = f"{'OK' if ok else 'IGNORED'}: {info} -> {meaning}"
+        self.reply.configure(text="Last reply: " + msg,
+                             foreground=COL["ok"] if ok else COL["bad"])
+        self.log("dash", msg)
+
+    def go_auto(self):
+        """SET_MODE AUTO, then ARM as soon as the car says AUTO is selected
+        (ARM is ignored while the owner switch is still running)."""
+        if self.owner == "AUTO" and self.armed is False:
+            self.do_cmd("set_mode", to="arm")
             return
-        self.log("dash", f"hold to drive: {self.mode.get()} "
-                         f"throttle={self.throttle.get()}, every {DRIVE_RESEND_MS} ms")
-        self.do_cmd("drive")
-        self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
+        self.auto_arm_by = time.time() + 4.0
+        self.do_cmd("set_mode", to="auto")
+
+    def blocked_reason(self):
+        """Why the car would ignore a DRIVE right now, or "" (also "" when
+        the dashboard has not seen the car's state yet)."""
+        if self.estop:
+            return "ESTOP is latched (reset the car)"
+        if self.owner == "AUTO":
+            return "the car is in AUTO (press Back to MANUAL)"
+        if self.owner == "MANUAL" and self.armed is False:
+            return "the car is DISARMED (press START)"
+        return ""
+
+    def update_controls(self, now):
+        known = self.owner is not None
+        busy_auto = self.owner == "AUTO" and self.armed
+        want = {
+            "start": not self.estop and self.owner != "AUTO",
+            "go_auto": not self.estop and not busy_auto,
+            "manual": not self.estop and (not known or self.owner != "MANUAL"),
+            "auto_only": not self.estop and (not known or self.owner != "AUTO"),
+            "arm": not self.estop and (not known or
+                                       (self.owner == "AUTO" and not self.armed)),
+        }
+        for name, ok in want.items():
+            self.gated[name].state(["!disabled"] if ok else ["disabled"])
+        blocked = self.blocked_reason()
+        driving = self.laptop_drive.get()
+        for b in self.pad_buttons:
+            b.state(["!disabled"] if driving and not blocked else ["disabled"])
+        remote_on = self.remote.online(now)
+        if not driving:
+            hint, col = ("Tick to drive from the laptop. Turn the remote off first: "
+                         "the car obeys whichever DRIVE arrived last."), "#555"
+        elif blocked:
+            hint, col = f"The car ignores DRIVE: {blocked}.", COL["bad"]
+        elif remote_on:
+            hint, col = ("The remote is still on and will override the laptop. "
+                         "Switch it off."), COL["warn"]
+        else:
+            hint, col = "Ready: hold a pad button or arrow / WASD keys.", COL["ok"]
+        if self.drive_hint.cget("text") != hint:
+            self.drive_hint.configure(text=hint, foreground=col)
+        if self.drive_mode and blocked:
+            self.drive_stop()
+
+        # The state bar.
+        if self.owner is None:
+            self.pill_owner.configure(text="?", bg=COL["offline"])
+            self.pill_armed.configure(text="?", bg=COL["offline"])
+        else:
+            self.pill_owner.configure(text=self.owner, bg={
+                "MANUAL": COL["ok"], "AUTO": "#1565c0"}.get(self.owner, COL["wait"]))
+            self.pill_armed.configure(text="ARMED" if self.armed else "DISARMED",
+                                      bg=COL["ok"] if self.armed else COL["warn"])
+        if self.estop:
+            self.pill_estop.pack(side="left", padx=(0, 4), before=self.state_hint)
+        else:
+            self.pill_estop.pack_forget()
+        if self.estop:
+            hint = "ESTOP latched: press the car's reset button (or power-cycle it)."
+        elif self.owner is None:
+            hint = "Waiting for the car's console (a status line arrives every few s)."
+        elif self.owner == "AUTO" and self.armed:
+            hint = "AUTO is driving round the obstacle. STOP or ESTOP to abort."
+        elif self.owner == "AUTO":
+            hint = "AUTO selected but not armed: press Go AUTO, or Back to MANUAL."
+        elif self.armed:
+            hint = "Ready: the remote (or laptop driving) can drive."
+        elif "did NOT finish" in self.state_event:
+            hint = "AUTO couldn't finish the bypass, so the car disarmed. Press START."
+        elif self.owner == "MANUAL":
+            hint = "Disarmed: press START to drive."
+        else:
+            hint = "Switching owner..."
+        if self.state_event:
+            hint += f"   (last: {self.state_event})"
+        if self.state_time and now - self.state_time > 8:
+            hint += f"   [state {now - self.state_time:.0f} s old]"
+        if self.state_hint.cget("text") != hint:
+            self.state_hint.configure(text=hint)
+
+        if self.pending and now > self.pending[2]:
+            key, info, _ = self.pending
+            self.pending = None
+            msg = (f"NOT CONFIRMED: {info} was accepted, but the car didn't say it "
+                   f"acted on it within {CMD_CONFIRM_S:.0f} s (probably ignored, "
+                   "e.g. during ESTOP or an owner switch)")
+            self.reply.configure(text="Last reply: " + msg, foreground=COL["warn"])
+            self.log("dash", msg)
+
+    # ---- laptop driving -----------------------------------------------------
+
+    def on_laptop_drive(self):
+        if not self.laptop_drive.get():
+            self.keys_down.clear()
+            self.drive_stop()
+        self.update_controls(time.time())
+
+    def drive_start(self, mode):
+        """Drive `mode` until drive_stop(): resend every DRIVE_RESEND_MS
+        (the car stops 700 ms after the last DRIVE)."""
+        if not self.laptop_drive.get():
+            return
+        blocked = self.blocked_reason()
+        if blocked:
+            self.reply.configure(text=f"Last reply: not sent; {blocked}",
+                                 foreground=COL["bad"])
+            return
+        if mode != self.drive_mode:
+            self.log("dash", f"laptop driving: {mode} throttle={self.throttle.get()}")
+        self.drive_mode = mode
+        self.do_cmd("drive", mode=mode, quiet=True)
+        if self.hold_job is None:
+            self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
 
     def hold_tick(self):
-        self.do_cmd("drive", quiet=True)
-        self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
-
-    def hold_stop(self, _event=None):
-        if self.hold_job is None:
-            return
-        self.root.after_cancel(self.hold_job)
         self.hold_job = None
-        self.do_cmd("drive", stop=True)
+        if self.drive_mode:
+            self.do_cmd("drive", mode=self.drive_mode, quiet=True)
+            self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
+
+    def drive_stop(self):
+        if self.hold_job is not None:
+            self.root.after_cancel(self.hold_job)
+            self.hold_job = None
+        if self.drive_mode:
+            self.drive_mode = None
+            self.do_cmd("drive", mode="stop")
+
+    def drive_stop_once(self):
+        self.keys_down.clear()
+        self.drive_mode = self.drive_mode or "stop"     # always send one stop
+        self.drive_stop()
+
+    def pad_press(self, event, mode):
+        if "disabled" not in event.widget.state():
+            self.drive_start(mode)
+
+    def pad_release(self, _event=None):
+        if not self.keys_down:
+            self.drive_stop()
+
+    def on_key(self, e):
+        if e.keysym == "Escape":            # ESTOP works from anywhere
+            self.do_cmd("estop")
+            return "break"
+        if isinstance(e.widget, (tk.Entry, ttk.Entry, ttk.Spinbox, ttk.Combobox)):
+            return None
+        if e.keysym == "space":
+            self.keys_down.clear()
+            self.drive_stop()
+            self.do_cmd("stop")
+            return "break"
+        k = DRIVE_KEYS.get(e.keysym if len(e.keysym) > 1 else e.keysym.lower())
+        if k and self.laptop_drive.get():
+            if k not in self.keys_down:
+                self.keys_down.add(k)
+                self.keys_changed()
+            return "break"
+        return None
+
+    def on_key_up(self, e):
+        k = DRIVE_KEYS.get(e.keysym if len(e.keysym) > 1 else e.keysym.lower())
+        if k and k in self.keys_down:
+            self.keys_down.discard(k)
+            self.keys_changed()
+
+    def keys_changed(self):
+        d = self.keys_down
+        f, b, l, r = ("f" in d), ("b" in d), ("l" in d), ("r" in d)
+        mode = ("forward_left" if f and l and not r else
+                "forward_right" if f and r and not l else
+                "forward" if f and not b else
+                "reverse" if b and not f else
+                "spin_left" if l and not r else
+                "spin_right" if r and not l else None)
+        if mode:
+            self.drive_start(mode)
+        else:
+            self.drive_stop()
+
+    def focus_check(self):
+        """Window lost focus: release keys (their key-up never arrives)."""
+        if self.root.focus_get() is None and self.keys_down:
+            self.keys_down.clear()
+            self.drive_stop()
 
     def on_rest(self, kind, host, method, path, info, status, body, err):
         what = f"{method} {path}" + (f" {info}" if info else "")
@@ -1143,6 +1564,18 @@ class Dashboard:
             if status == 200 and body:
                 self.show_frame(body)
                 text += " (PING answered with a frame)"
+            if status in (200, 204) and info == self.resolved_info:
+                self.log("dash", text)      # the car already confirmed it
+                return
+            if (status in (200, 204) and self.pending
+                    and self.pending[1] == info):
+                text += "; waiting for the car to confirm..."
+                colour = COL["wait"]
+            elif status not in (200, 204) and self.pending \
+                    and self.pending[1] == info:
+                self.pending = None
+            if path == "/cmd" and info.startswith("DRIVE") and status in (200, 204):
+                return                      # laptop-driving resends: no noise
         self.reply.configure(text="Last reply: " + text, foreground=colour)
         if kind != "tel" or status != 200:
             self.log("dash", text, note=(colour == COL["bad"]))
@@ -1202,6 +1635,7 @@ class Dashboard:
         self.fill_card(self.car_card, self.car, now, self.car_rows(now))
         self.fill_card(self.remote_card, self.remote, now, self.remote_rows(car_ip))
         self.update_banner(car_ip, now)
+        self.update_controls(now)
 
         if self.tel_time:
             self.tel.set("age", f"{now - self.tel_time:.0f} s ago")
