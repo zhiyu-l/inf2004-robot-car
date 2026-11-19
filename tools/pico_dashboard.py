@@ -89,6 +89,7 @@ CAR_BUILD = ("make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 "
 # The car stops if no DRIVE arrives for 700 ms (ROBOT_CMD_TIMEOUT_MS), so
 # "hold to drive" resends well inside that.
 DRIVE_RESEND_MS = 250
+DRIVE_TIMEOUT_S = 0.6   # a DRIVE older than this is useless (car stops at 0.7 s)
 MAX_CONSOLE_LINES = 5000
 # Window size and divider positions, saved on close and restored next run.
 # Kept in your home folder, not the repo, so git never sees it.
@@ -221,6 +222,7 @@ PAD = [(0, 0, "\u2196", "forward_left"), (0, 1, "\u2191", "forward"),
        (0, 2, "\u2197", "forward_right"), (1, 0, "\u21ba", "spin_left"),
        (1, 1, "\u25a0", "stop"), (1, 2, "\u21bb", "spin_right"),
        (2, 1, "\u2193", "reverse")]
+KEY_RELEASE_MS = 80     # ignore auto-repeat release/press pairs
 DRIVE_KEYS = {"Up": "f", "w": "f", "Down": "b", "s": "b",
               "Left": "l", "a": "l", "Right": "r", "d": "r"}
 
@@ -406,20 +408,25 @@ def rest_thread(q, jobs, stop):
             job = jobs.get(timeout=0.5)
         except queue.Empty:
             continue
-        kind, host, method, path, body, info = job
-        url = f"http://{host}:{REST_PORT}{path}"
-        req = urllib.request.Request(url, data=body, method=method)
-        if body is not None:
-            req.add_header("Content-Type", "application/octet-stream")
-        status, reply, err = None, b"", None
-        try:
-            with urllib.request.urlopen(req, timeout=REST_TIMEOUT_S) as r:
-                status, reply = r.status, r.read()
-        except urllib.error.HTTPError as e:     # 4xx / 5xx still answered
-            status, reply = e.code, e.read()
-        except (urllib.error.URLError, OSError) as e:
-            err = str(getattr(e, "reason", e))
-        q.put(("rest", kind, host, method, path, info, status, reply, err))
+        http_request(q, job, REST_TIMEOUT_S)
+
+
+def http_request(q, job, timeout):
+    """One laptop -> car request; the result goes back on q."""
+    kind, host, method, path, body, info = job
+    url = f"http://{host}:{REST_PORT}{path}"
+    req = urllib.request.Request(url, data=body, method=method)
+    if body is not None:
+        req.add_header("Content-Type", "application/octet-stream")
+    status, reply, err = None, b"", None
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            status, reply = r.status, r.read()
+    except urllib.error.HTTPError as e:     # 4xx / 5xx still answered
+        status, reply = e.code, e.read()
+    except (urllib.error.URLError, OSError) as e:
+        err = str(getattr(e, "reason", e))
+    q.put(("rest", kind, host, method, path, info, status, reply, err))
 
 
 # ---------------------------------------------------------------------------
@@ -722,6 +729,8 @@ class Dashboard:
             self.live_log = open(args.log, "a", encoding="utf-8", buffering=1)
         self.q = queue.Queue()
         self.jobs = queue.Queue()
+        self.drive_inflight = 0             # DRIVE requests still in the air
+        self.drive_lock = threading.Lock()
         self.stop = threading.Event()
         self.car = Pico("car")
         self.remote = Pico("remote")
@@ -743,6 +752,7 @@ class Dashboard:
         # Tk's scrolling very slow).
         self.lines = collections.deque(maxlen=MAX_CONSOLE_LINES)
         self.keys_down = set()      # f / b / l / r from the arrow / WASD keys
+        self.key_release_jobs = {}  # key -> after() id of a pending release
         # Car state, from its console (None = not seen yet).
         self.owner = None           # "MANUAL" / "AUTO" / "NONE"
         self.armed = None
@@ -768,6 +778,7 @@ class Dashboard:
                              daemon=True).start()
         threading.Thread(target=rest_thread, args=(self.q, self.jobs, self.stop),
                          daemon=True).start()
+
 
         self.log("dash", f"dashboard started; NETLOG on UDP {args.port}, "
                          f"car beacon on UDP {args.beacon_port}")
@@ -1300,7 +1311,29 @@ class Dashboard:
         if key in CMD_EXPECT:
             self.pending = (key, info, time.time() + CMD_CONFIRM_S)
             self.resolved_info = None
-        self.jobs.put(("cmd", h, "POST", "/cmd", payload, info))
+        job = ("cmd", h, "POST", "/cmd", payload, info)
+        if name == "drive":
+            self.send_drive(job, must=(mode == "stop"))
+        else:
+            self.jobs.put(job)
+
+    def send_drive(self, job, must=False):
+        """Laptop driving: each DRIVE goes out on its own short-lived
+        thread with a short timeout, so one slow request (seen live on the
+        hotspot) can't hold up the next and trip the car's 700 ms stop.
+        Resends are skipped while 3 are already in the air; stops never."""
+        with self.drive_lock:
+            if self.drive_inflight >= 3 and not must:
+                return
+            self.drive_inflight += 1
+
+        def run():
+            try:
+                http_request(self.q, job, DRIVE_TIMEOUT_S)
+            finally:
+                with self.drive_lock:
+                    self.drive_inflight -= 1
+        threading.Thread(target=run, daemon=True).start()
 
     # ---- what the car says about itself ------------------------------------
 
@@ -1530,11 +1563,9 @@ class Dashboard:
     def hold_tick(self):
         self.hold_job = None
         if self.drive_mode:
-            # Skip this resend while earlier requests are still queued (a
-            # slow or lost one holds the queue for up to REST_TIMEOUT_S):
-            # piling DRIVEs up would replay stale ones after you let go.
-            if self.jobs.qsize() == 0:
-                self.do_cmd("drive", mode=self.drive_mode, quiet=True)
+            # The drive sender keeps only the newest request, so resends
+            # can't pile up behind a slow one.
+            self.do_cmd("drive", mode=self.drive_mode, quiet=True)
             self.hold_job = self.root.after(DRIVE_RESEND_MS, self.hold_tick)
 
     def drive_stop(self):
@@ -1544,6 +1575,14 @@ class Dashboard:
         if self.drive_mode:
             self.drive_mode = None
             self.do_cmd("drive", mode="stop")
+            # A slow earlier DRIVE can still land after this stop, so say
+            # stop again once every earlier request has timed out.
+            for ms in (300, int(DRIVE_TIMEOUT_S * 1000) + 100):
+                self.root.after(ms, self.repeat_stop)
+
+    def repeat_stop(self):
+        if self.drive_mode is None:     # not driving again since
+            self.do_cmd("drive", mode="stop", quiet=True)
 
     def drive_stop_once(self):
         self.keys_down.clear()
@@ -1571,6 +1610,9 @@ class Dashboard:
             return "break"
         k = DRIVE_KEYS.get(e.keysym if len(e.keysym) > 1 else e.keysym.lower())
         if k and self.laptop_drive.get():
+            job = self.key_release_jobs.pop(k, None)
+            if job is not None:             # auto-repeat: the key never went up
+                self.root.after_cancel(job)
             if k not in self.keys_down:
                 self.keys_down.add(k)
                 self.keys_changed()
@@ -1578,8 +1620,17 @@ class Dashboard:
         return None
 
     def on_key_up(self, e):
+        """Holding a key makes Windows send release/press pairs (auto-
+        repeat), so a release only counts once no press follows within
+        KEY_RELEASE_MS; otherwise the car would stutter."""
         k = DRIVE_KEYS.get(e.keysym if len(e.keysym) > 1 else e.keysym.lower())
-        if k and k in self.keys_down:
+        if k and k in self.keys_down and k not in self.key_release_jobs:
+            self.key_release_jobs[k] = self.root.after(
+                KEY_RELEASE_MS, lambda: self.key_released(k))
+
+    def key_released(self, k):
+        self.key_release_jobs.pop(k, None)
+        if k in self.keys_down:
             self.keys_down.discard(k)
             self.keys_changed()
 
@@ -1607,6 +1658,8 @@ class Dashboard:
         what = f"{method} {path}" + (f" {info}" if info else "")
         if kind == "tel":
             self.tel_pending = False
+        if err and info.startswith("DRIVE") and "stop" not in info:
+            return      # a lost driving resend: the next one follows in 250 ms
         if err:
             msg = f"{what} to {host}: no answer ({err})"
             self.reply.configure(text="Last reply: " + msg, foreground=COL["bad"])
