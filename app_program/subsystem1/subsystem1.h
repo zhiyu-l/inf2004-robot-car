@@ -26,16 +26,25 @@
 #define WIFI_FRAME_PERIOD_MS 1000
 
 /* ------------------------------------------------------------------ *
- *  Telemetry fields                                    3-bit topics (<= 8)
+ *  Telemetry fields                         one bit each in "present"
+ *  Hump peak was removed (20 Nov): the IMU does not detect humps.
  * ------------------------------------------------------------------ */
 typedef UB WIFI_TOPIC;
 enum {
-   WIFI_TOPIC_STATE = 0,	/* vehicle/controller state            */
-   WIFI_TOPIC_DISTANCE_MM,	/* distance travelled, whole mm        */
-   WIFI_TOPIC_HUMP_PEAK_MM,	/* highest hump peak, whole mm         */
-   WIFI_TOPIC_OBSTACLE_CM_X10,	/* nearest obstacle, tenths of a cm    */
-   WIFI_TOPIC_OBSTACLE_STATUS,	/* Buddy 5 bypass phase/status         */
-   WIFI_TOPIC_FAULT,		/* system fault bitmask                */
+   WIFI_TOPIC_STATE = 0,	/* car's motor owner (WIFI_CAR_MODE_*)    */
+   WIFI_TOPIC_DISTANCE_MM,	/* session distance: START to STOP, mm    */
+   WIFI_TOPIC_MOVE_MM,		/* distance of the current/last move, mm  */
+   WIFI_TOPIC_BYPASS_MM,	/* distance of the current/last bypass, mm*/
+   WIFI_TOPIC_OBSTACLE_CM_X10,	/* obstacle range at detection, 0.1 cm    */
+   WIFI_TOPIC_OBSTACLE_LIVE_CM_X10, /* latest live ultrasonic range, 0.1 cm */
+   WIFI_TOPIC_OBSTACLE_WIDTH_CM,/* obstacle width from the dense sweep, cm */
+   WIFI_TOPIC_OBSTACLE_EDGES,	/* WIFI_EDGE_* bits: which width edges seen */
+   WIFI_TOPIC_OBSTACLE_STATUS,	/* Buddy 5 bypass phase (S5_TELEMETRY_*)  */
+   WIFI_TOPIC_BYPASS_SIDE,	/* WIFI_SIDE_*                             */
+   WIFI_TOPIC_BYPASS_OFFSET_CM_X10, /* planned sideways offset, 0.1 cm     */
+   WIFI_TOPIC_BYPASS_RESULT,	/* WIFI_BYPASS_*                           */
+   WIFI_TOPIC_HEADING_ERR_X10,	/* compass error, 0.1 deg + WIFI_HEADING_BIAS */
+   WIFI_TOPIC_FAULT,		/* system fault bitmask                    */
    WIFI_TOPIC_COUNT
 };
 
@@ -45,19 +54,48 @@ enum {
 #define WIFI_MAX_STATE             7
 
 /* Existing 3-bit telemetry STATE: car's current motor owner.
- * 0 = unknown/no owner, 1 = MANUAL selected, 2 = AUTO selected.
- * Same 3-bit field and position as before; no wire-format change. */
+ * 0 = unknown/no owner, 1 = MANUAL selected, 2 = AUTO selected. */
 #define WIFI_CAR_MODE_UNKNOWN       0U
 #define WIFI_CAR_MODE_MANUAL        1U
 #define WIFI_CAR_MODE_AUTO          2U
-#define WIFI_BITS_DISTANCE_MM     14	/* Buddy 2 motion_feedback_t.distance_mm */
-#define WIFI_MAX_DISTANCE_MM       16383	/* = MOTION_FEEDBACK_DISTANCE_MAX_MM */
-#define WIFI_BITS_HUMP_PEAK_MM     7	/* PROVISIONAL (Buddy 4): <= 127 mm  */
-#define WIFI_MAX_HUMP_PEAK_MM      127
+#define WIFI_BITS_DISTANCE_MM     14	/* odometer, saturates at 16.383 m   */
+#define WIFI_MAX_DISTANCE_MM       16383
+#define WIFI_BITS_MOVE_MM         14
+#define WIFI_MAX_MOVE_MM           16383
+#define WIFI_BITS_BYPASS_MM       14
+#define WIFI_MAX_BYPASS_MM         16383
 #define WIFI_BITS_OBSTACLE_CM_X10 12	/* Buddy 5 s5_scan_sample_t: 0..4000 */
 #define WIFI_MAX_OBSTACLE_CM_X10   4000
+#define WIFI_BITS_OBSTACLE_LIVE_CM_X10 12
+#define WIFI_MAX_OBSTACLE_LIVE_CM_X10  4000
+#define WIFI_BITS_OBSTACLE_WIDTH_CM 8	/* 0..255 cm; 0 = not measured       */
+#define WIFI_MAX_OBSTACLE_WIDTH_CM  255
+#define WIFI_BITS_OBSTACLE_EDGES   2
+#define WIFI_MAX_OBSTACLE_EDGES    3
+#define WIFI_EDGE_LEFT             1U	/* width is complete only with BOTH  */
+#define WIFI_EDGE_RIGHT            2U	/* edges; otherwise it is a minimum  */
 #define WIFI_BITS_OBSTACLE_STATUS  3	/* Buddy 5 status: 0..7              */
 #define WIFI_MAX_OBSTACLE_STATUS   7
+#define WIFI_BITS_BYPASS_SIDE      2
+#define WIFI_MAX_BYPASS_SIDE       2
+#define WIFI_SIDE_NONE             0U
+#define WIFI_SIDE_LEFT             1U
+#define WIFI_SIDE_RIGHT            2U
+#define WIFI_BITS_BYPASS_OFFSET_CM_X10 10	/* 0..102.3 cm                 */
+#define WIFI_MAX_BYPASS_OFFSET_CM_X10  1023
+#define WIFI_BITS_BYPASS_RESULT    3
+#define WIFI_MAX_BYPASS_RESULT     7
+#define WIFI_BYPASS_NONE           0U	/* no bypass yet this boot           */
+#define WIFI_BYPASS_RUNNING        1U
+#define WIFI_BYPASS_COMPLETE       2U
+#define WIFI_BYPASS_STALL          3U	/* a wheel stopped (encoder inactivity) */
+#define WIFI_BYPASS_HEADING        4U	/* compass could not confirm heading */
+#define WIFI_BYPASS_NO_PLAN        5U	/* scan gave no verified plan        */
+#define WIFI_BYPASS_CANCELLED      6U	/* STOP / ESTOP / mode change / link */
+#define WIFI_BYPASS_OTHER          7U	/* motion fault, time limit, other   */
+#define WIFI_BITS_HEADING_ERR_X10 11	/* signed, sent as value + bias      */
+#define WIFI_MAX_HEADING_ERR_X10   2047
+#define WIFI_HEADING_BIAS          1024	/* sent 1024 = 0.0 deg; +-102.3 deg  */
 #define WIFI_BITS_FAULT           16	/* PROVISIONAL (team): fault word    */
 #define WIFI_MAX_FAULT             0xFFFF
 
@@ -76,25 +114,40 @@ enum {
  *  Telemetry payload: MQTT topic car22/telemetry, or REST GET /telemetry
  *
  *  WIFI_FRAME_BYTES bytes, packed LSB-first with masks and shifts:
- *  bit n of the frame is bit (n % 8) of byte (n / 8).
- *    bits  0- 7  seq              frame counter, wraps at 255
- *    bits  8-10  link             WIFI_LINK_STATE
- *    bits 11-16  present          1 bit per WIFI_TOPIC: value received
- *    bits 17-19  state
- *    bits 20-33  distance_mm
- *    bits 34-40  hump_peak_mm
- *    bits 41-52  obstacle_cm_x10
- *    bits 53-55  obstacle_status (Buddy 5 phase)
- *    bits 56-71  fault            (WIFI_FAULT_WIFI_LOSS set while offline)
- *  tools/wifi_mqtt_tool.py decodes it.  Change both together.
+ *  bit n of the frame is bit (n % 8) of byte (n / 8).  Fields follow the
+ *  WIFI_TOPIC order after the header:
+ *    bits   0-  7  seq                 frame counter, wraps at 255
+ *    bits   8- 10  link                WIFI_LINK_STATE
+ *    bits  11- 24  present             1 bit per WIFI_TOPIC: value received
+ *    bits  25- 27  state
+ *    bits  28- 41  distance_mm         session (START..STOP)
+ *    bits  42- 55  move_mm
+ *    bits  56- 69  bypass_mm
+ *    bits  70- 81  obstacle_cm_x10     at detection
+ *    bits  82- 93  obstacle_live_cm_x10
+ *    bits  94-101  obstacle_width_cm
+ *    bits 102-103  obstacle_edges
+ *    bits 104-106  obstacle_status     (Buddy 5 phase)
+ *    bits 107-108  bypass_side
+ *    bits 109-118  bypass_offset_cm_x10
+ *    bits 119-121  bypass_result
+ *    bits 122-132  heading_err_x10     (+ WIFI_HEADING_BIAS)
+ *    bits 133-148  fault               (WIFI_FAULT_WIFI_LOSS set while offline)
+ *  149 bits -> 19 bytes.  tools/wifi_mqtt_tool.py decodes it: change both
+ *  together, and reflash BOTH Picos (the remote checks the length).
  * ------------------------------------------------------------------ */
 #define WIFI_BITS_SEQ    8
 #define WIFI_BITS_LINK   3
+#define WIFI_FIELD_BITS  (WIFI_BITS_STATE + WIFI_BITS_DISTANCE_MM + \
+			  WIFI_BITS_MOVE_MM + WIFI_BITS_BYPASS_MM + \
+			  WIFI_BITS_OBSTACLE_CM_X10 + WIFI_BITS_OBSTACLE_LIVE_CM_X10 + \
+			  WIFI_BITS_OBSTACLE_WIDTH_CM + WIFI_BITS_OBSTACLE_EDGES + \
+			  WIFI_BITS_OBSTACLE_STATUS + WIFI_BITS_BYPASS_SIDE + \
+			  WIFI_BITS_BYPASS_OFFSET_CM_X10 + WIFI_BITS_BYPASS_RESULT + \
+			  WIFI_BITS_HEADING_ERR_X10 + WIFI_BITS_FAULT)
 #define WIFI_FRAME_BITS  (WIFI_BITS_SEQ + WIFI_BITS_LINK + WIFI_TOPIC_COUNT + \
-			  WIFI_BITS_STATE + WIFI_BITS_DISTANCE_MM +        \
-			  WIFI_BITS_HUMP_PEAK_MM + WIFI_BITS_OBSTACLE_CM_X10 + \
-			  WIFI_BITS_OBSTACLE_STATUS + WIFI_BITS_FAULT)
-#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 72 bits -> 9 */
+			  WIFI_FIELD_BITS)
+#define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 149 bits -> 19 */
 
 /* ------------------------------------------------------------------ *
  *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)

@@ -4,7 +4,7 @@
  *
  *	Data flow
  *	  any task --wifi_telemetry_publish()--> latest (packed, mtx_wifi_data)
- *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (9 bytes)
+ *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (WIFI_FRAME_BYTES)
  *	           --mqtt_utk_app_tx_take()----> MQTT  car22/telemetry
  *	  MQTT car22/cmd (binary) --mqtt_utk_app_rx()--> mbf_wifi_rx
  *	           --wifi_command_poll()-------> Vehicle Controller
@@ -66,14 +66,39 @@ static const char * const state_name[] = {
 	"CONNECTED", "RECOVERING", "RADIO_FAULT"
 };
 
-/* Largest valid value of each field; the smallest is 0 for all. */
+/* Largest valid value and wire width of each field, in WIFI_TOPIC order.
+   The smallest value is 0 for all.  The frame packs fields in this order. */
 static const UH field_max[WIFI_TOPIC_COUNT] = {
 	WIFI_MAX_STATE,
 	WIFI_MAX_DISTANCE_MM,
-	WIFI_MAX_HUMP_PEAK_MM,
+	WIFI_MAX_MOVE_MM,
+	WIFI_MAX_BYPASS_MM,
 	WIFI_MAX_OBSTACLE_CM_X10,
+	WIFI_MAX_OBSTACLE_LIVE_CM_X10,
+	WIFI_MAX_OBSTACLE_WIDTH_CM,
+	WIFI_MAX_OBSTACLE_EDGES,
 	WIFI_MAX_OBSTACLE_STATUS,
+	WIFI_MAX_BYPASS_SIDE,
+	WIFI_MAX_BYPASS_OFFSET_CM_X10,
+	WIFI_MAX_BYPASS_RESULT,
+	WIFI_MAX_HEADING_ERR_X10,
 	WIFI_MAX_FAULT,
+};
+static const UB field_bits[WIFI_TOPIC_COUNT] = {
+	WIFI_BITS_STATE,
+	WIFI_BITS_DISTANCE_MM,
+	WIFI_BITS_MOVE_MM,
+	WIFI_BITS_BYPASS_MM,
+	WIFI_BITS_OBSTACLE_CM_X10,
+	WIFI_BITS_OBSTACLE_LIVE_CM_X10,
+	WIFI_BITS_OBSTACLE_WIDTH_CM,
+	WIFI_BITS_OBSTACLE_EDGES,
+	WIFI_BITS_OBSTACLE_STATUS,
+	WIFI_BITS_BYPASS_SIDE,
+	WIFI_BITS_BYPASS_OFFSET_CM_X10,
+	WIFI_BITS_BYPASS_RESULT,
+	WIFI_BITS_HEADING_ERR_X10,
+	WIFI_BITS_FAULT,
 };
 
 #define CYW43_LINK_UP_VALUE 3	/* CYW43_LINK_UP in cyw43.h */
@@ -93,7 +118,10 @@ extern int rest_utk_is_connected(void) __attribute__((weak));
 static ID mbf_wifi_tx;		/* wifi_task (and PING) -> MQTT, frames */
 static ID mbf_wifi_rx;		/* MQTT/REST -> controller, WIFI_COMMAND */
 static ID mtx_wifi_data;	/* guards latest, frame_seq, stats, cmd_seq */
-#define WIFI_CAR_MODE_MAX_AGE_MS 3000U	/* older car-mode reports = UNKNOWN */
+/* Older car-mode reports = UNKNOWN (handheld DRIVE paused).  5 s rides out
+ * one or two lost telemetry polls on a lossy link; the car itself still
+ * refuses DRIVE unless it is in MANUAL, so this is a second, softer gate. */
+#define WIFI_CAR_MODE_MAX_AGE_MS 5000U
 #if TM_REST_CLIENT
 /* Only the REST telemetry reply may grant MANUAL transmit permission.
  * Atomic 8/32-bit reads on RP2040; mode=0 is deliberately fail-closed. */
@@ -103,23 +131,72 @@ static ID mbf_cmd_out;		/* any task -> REST client, packed cmds */
 static UB cmd_seq;		/* next 5-bit command sequence number   */
 #endif
 
-/* Latest value of each field, packed to its range: two 32-bit words
-   (3+7+16+3 = 29 bits and 14+12+6 = 32 bits).  A field that does not
-   fit the rest of a word starts a new one, which would silently add a
-   third word.  This is memory only; the wire order is
-   fixed separately by wifi_build_frame(). */
+/* Latest value of each field, packed to its range in 32-bit words.
+   Fields are grouped so none straddles a word (a field that does not fit
+   the rest of a word starts a new one, which would silently add a word).
+   This is memory only; the wire order is fixed by wifi_build_frame(). */
 static struct {
-	UW state           : WIFI_BITS_STATE;
-	UW hump_peak_mm    : WIFI_BITS_HUMP_PEAK_MM;
-	UW fault           : WIFI_BITS_FAULT;
-	UW obstacle_status : WIFI_BITS_OBSTACLE_STATUS;	/* = 29 bits */
-	UW distance_mm     : WIFI_BITS_DISTANCE_MM;
-	UW obstacle_cm_x10 : WIFI_BITS_OBSTACLE_CM_X10;
-	UW present         : WIFI_TOPIC_COUNT;		/* = 32 bits */
+	UW distance_mm      : WIFI_BITS_DISTANCE_MM;
+	UW move_mm          : WIFI_BITS_MOVE_MM;
+	UW state            : WIFI_BITS_STATE;		/* = 31 bits */
+	UW bypass_mm        : WIFI_BITS_BYPASS_MM;
+	UW obstacle_cm_x10  : WIFI_BITS_OBSTACLE_CM_X10;
+	UW obstacle_status  : WIFI_BITS_OBSTACLE_STATUS;
+	UW bypass_result    : WIFI_BITS_BYPASS_RESULT;	/* = 32 bits */
+	UW obstacle_live    : WIFI_BITS_OBSTACLE_LIVE_CM_X10;
+	UW heading_err_x10  : WIFI_BITS_HEADING_ERR_X10;
+	UW obstacle_width   : WIFI_BITS_OBSTACLE_WIDTH_CM;	/* = 31 bits */
+	UW fault            : WIFI_BITS_FAULT;
+	UW bypass_offset    : WIFI_BITS_BYPASS_OFFSET_CM_X10;
+	UW bypass_side      : WIFI_BITS_BYPASS_SIDE;
+	UW obstacle_edges   : WIFI_BITS_OBSTACLE_EDGES;	/* = 30 bits */
+	UW present          : WIFI_TOPIC_COUNT;		/* = 14 bits */
 } latest;
 
-/* Build fails here if a field change pushes latest past two words. */
-typedef char latest_must_be_two_words[(sizeof(latest) == 8) ? 1 : -1];
+/* Build fails here if a field change pushes latest past five words. */
+typedef char latest_must_be_five_words[(sizeof(latest) == 20) ? 1 : -1];
+
+/* Caller holds mtx_wifi_data. */
+static void latest_set(WIFI_TOPIC topic, UW v)
+{
+	switch (topic) {
+	case WIFI_TOPIC_STATE:                latest.state = v;           break;
+	case WIFI_TOPIC_DISTANCE_MM:          latest.distance_mm = v;     break;
+	case WIFI_TOPIC_MOVE_MM:              latest.move_mm = v;         break;
+	case WIFI_TOPIC_BYPASS_MM:            latest.bypass_mm = v;       break;
+	case WIFI_TOPIC_OBSTACLE_CM_X10:      latest.obstacle_cm_x10 = v; break;
+	case WIFI_TOPIC_OBSTACLE_LIVE_CM_X10: latest.obstacle_live = v;   break;
+	case WIFI_TOPIC_OBSTACLE_WIDTH_CM:    latest.obstacle_width = v;  break;
+	case WIFI_TOPIC_OBSTACLE_EDGES:       latest.obstacle_edges = v;  break;
+	case WIFI_TOPIC_OBSTACLE_STATUS:      latest.obstacle_status = v; break;
+	case WIFI_TOPIC_BYPASS_SIDE:          latest.bypass_side = v;     break;
+	case WIFI_TOPIC_BYPASS_OFFSET_CM_X10: latest.bypass_offset = v;   break;
+	case WIFI_TOPIC_BYPASS_RESULT:        latest.bypass_result = v;   break;
+	case WIFI_TOPIC_HEADING_ERR_X10:      latest.heading_err_x10 = v; break;
+	default:                              latest.fault = v;           break;
+	}
+}
+
+/* Caller holds mtx_wifi_data. */
+static UW latest_get(WIFI_TOPIC topic)
+{
+	switch (topic) {
+	case WIFI_TOPIC_STATE:                return latest.state;
+	case WIFI_TOPIC_DISTANCE_MM:          return latest.distance_mm;
+	case WIFI_TOPIC_MOVE_MM:              return latest.move_mm;
+	case WIFI_TOPIC_BYPASS_MM:            return latest.bypass_mm;
+	case WIFI_TOPIC_OBSTACLE_CM_X10:      return latest.obstacle_cm_x10;
+	case WIFI_TOPIC_OBSTACLE_LIVE_CM_X10: return latest.obstacle_live;
+	case WIFI_TOPIC_OBSTACLE_WIDTH_CM:    return latest.obstacle_width;
+	case WIFI_TOPIC_OBSTACLE_EDGES:       return latest.obstacle_edges;
+	case WIFI_TOPIC_OBSTACLE_STATUS:      return latest.obstacle_status;
+	case WIFI_TOPIC_BYPASS_SIDE:          return latest.bypass_side;
+	case WIFI_TOPIC_BYPASS_OFFSET_CM_X10: return latest.bypass_offset;
+	case WIFI_TOPIC_BYPASS_RESULT:        return latest.bypass_result;
+	case WIFI_TOPIC_HEADING_ERR_X10:      return latest.heading_err_x10;
+	default:                              return latest.fault;
+	}
+}
 
 static UB frame_seq;
 static WIFI_STATS stats;
@@ -223,14 +300,7 @@ EXPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value)
 	if (er < E_OK) {
 		return er;
 	}
-	switch (topic) {
-	case WIFI_TOPIC_STATE:           latest.state = v;           break;
-	case WIFI_TOPIC_DISTANCE_MM:     latest.distance_mm = v;     break;
-	case WIFI_TOPIC_HUMP_PEAK_MM:    latest.hump_peak_mm = v;    break;
-	case WIFI_TOPIC_OBSTACLE_CM_X10: latest.obstacle_cm_x10 = v; break;
-	case WIFI_TOPIC_OBSTACLE_STATUS: latest.obstacle_status = v; break;
-	default:                         latest.fault = v;           break;
-	}
+	latest_set(topic, v);
 	latest.present |= (UW)(1U << topic);
 	stats.published++;
 	data_unlock();
@@ -454,7 +524,8 @@ static void put_bits(UB *buf, UH *pos, UW value, UB nbits)
    header: only this file and subsystem1_test.c call it. */
 EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 {
-	UW state, distance, hump, obstacle, obstacle_status, fault, present;
+	UW value[WIFI_TOPIC_COUNT];
+	UW present;
 	WIFI_LINK_STATE link;
 	UB seq;
 	UH pos = 0;
@@ -470,22 +541,19 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	if (er < E_OK) {
 		return er;
 	}
-	state    = latest.state;
-	distance = latest.distance_mm;
-	hump     = latest.hump_peak_mm;
-	obstacle = latest.obstacle_cm_x10;
-	obstacle_status = latest.obstacle_status;
-	fault    = latest.fault;
+	for (i = 0; i < WIFI_TOPIC_COUNT; i++) {
+		value[i] = latest_get((WIFI_TOPIC)i);
+	}
 	present  = latest.present;
 	seq      = frame_seq++;
 	data_unlock();
 
 	/* Fault field = value published on WIFI_TOPIC_FAULT, plus the shared
 	   fault flag's word (if attached), plus WiFi's own loss bit. */
-	fault |= fault_flag_word();
+	value[WIFI_TOPIC_FAULT] |= fault_flag_word();
 	link = link_state;
 	if (link != WIFI_LINK_CONNECTED) {
-		fault |= WIFI_FAULT_WIFI_LOSS;
+		value[WIFI_TOPIC_FAULT] |= WIFI_FAULT_WIFI_LOSS;
 	}
 
 	for (i = 0; i < WIFI_FRAME_BYTES; i++) {
@@ -494,12 +562,9 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	put_bits(buf, &pos, seq,      WIFI_BITS_SEQ);
 	put_bits(buf, &pos, link,     WIFI_BITS_LINK);
 	put_bits(buf, &pos, present,  WIFI_TOPIC_COUNT);
-	put_bits(buf, &pos, state,    WIFI_BITS_STATE);
-	put_bits(buf, &pos, distance, WIFI_BITS_DISTANCE_MM);
-	put_bits(buf, &pos, hump,     WIFI_BITS_HUMP_PEAK_MM);
-	put_bits(buf, &pos, obstacle, WIFI_BITS_OBSTACLE_CM_X10);
-	put_bits(buf, &pos, obstacle_status, WIFI_BITS_OBSTACLE_STATUS);
-	put_bits(buf, &pos, fault,    WIFI_BITS_FAULT);
+	for (i = 0; i < WIFI_TOPIC_COUNT; i++) {
+		put_bits(buf, &pos, value[i], field_bits[i]);
+	}
 
 	return WIFI_FRAME_BYTES;
 }
@@ -831,8 +896,7 @@ EXPORT BOOL wifi_car_manual_selected(void)
 /* GET /telemetry answered: decode the car's frame and update ownership. */
 void rest_utk_app_telemetry(const UB *frame, int len)
 {
-	UW seq, link, present, state, distance, hump, obstacle, obstacle_status,
-		fault;
+	UW link, present, state;
 	UH pos = 0;
 
 	if (frame == NULL || len != WIFI_FRAME_BYTES) {
@@ -841,15 +905,12 @@ void rest_utk_app_telemetry(const UB *frame, int len)
 			  len, WIFI_FRAME_BYTES);
 		return;
 	}
-	seq      = get_bits(frame, &pos, WIFI_BITS_SEQ);
+	/* The remote only needs the owner: seq, link, present, then STATE is
+	   the first field.  The dashboard decodes the rest of the frame. */
+	(void)get_bits(frame, &pos, WIFI_BITS_SEQ);
 	link     = get_bits(frame, &pos, WIFI_BITS_LINK);
 	present  = get_bits(frame, &pos, WIFI_TOPIC_COUNT);
 	state    = get_bits(frame, &pos, WIFI_BITS_STATE);
-	distance = get_bits(frame, &pos, WIFI_BITS_DISTANCE_MM);
-	hump     = get_bits(frame, &pos, WIFI_BITS_HUMP_PEAK_MM);
-	obstacle = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_CM_X10);
-	obstacle_status = get_bits(frame, &pos, WIFI_BITS_OBSTACLE_STATUS);
-	fault    = get_bits(frame, &pos, WIFI_BITS_FAULT);
 
     /* State is valid only if the car included the STATE present bit.
      * Preserve every other field, and reject unknown states or link loss. */
@@ -872,20 +933,6 @@ void rest_utk_app_telemetry(const UB *frame, int len)
         car_reported_mode = next_mode;
     }
 
-	/* The controller sent GET /telemetry (TX); this is the car's reply. */
-	#if 0
-
-	tm_printf((UB*)"rest: TX GET /telemetry -> car replied 200:"
-		  " seq=%u link=%s present=0x%02x state=%u"
-		  " dist=%umm hump=%umm obst=%u.%ucm obst_status=%u"
-		  " fault=0x%04x\n",
-		  (unsigned)seq,
-		  (link <= WIFI_LINK_RADIO_FAULT) ? state_name[link] : "?",
-		  (unsigned)present, (unsigned)state, (unsigned)distance,
-		  (unsigned)hump, (unsigned)(obstacle / 10U),
-		  (unsigned)(obstacle % 10U), (unsigned)obstacle_status,
-		  (unsigned)fault);
-	#endif
 
 }
 

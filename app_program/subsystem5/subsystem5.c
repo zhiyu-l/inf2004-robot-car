@@ -1351,15 +1351,74 @@ static void publish_nearest_scan_obstacle(
 	}
 }
 
-static ER s5_publish_obstacle_range(uint16_t distance_cm_x10)
+#define S5_TELEMETRY_ENABLED \
+	(BENCH_WIFI_ENABLE || (TM_REST_SERVER && APP_REMOTE_DRIVE_TEST))
+
+static ER s5_publish(WIFI_TOPIC topic, INT value)
 {
-#if BENCH_WIFI_ENABLE
-	return wifi_telemetry_publish(
-		WIFI_TOPIC_OBSTACLE_CM_X10, (INT)distance_cm_x10);
+#if S5_TELEMETRY_ENABLED
+	return wifi_telemetry_publish(topic, value);
 #else
-	(void)distance_cm_x10;
+	(void)topic;
+	(void)value;
 	return E_OK;
 #endif
+}
+
+/* Live ultrasonic range (scan nearest, clearance checks). The range that
+ * triggered the stop is published separately, once, at detection. */
+static ER s5_publish_obstacle_range(uint16_t distance_cm_x10)
+{
+	if (distance_cm_x10 > WIFI_MAX_OBSTACLE_LIVE_CM_X10)
+		distance_cm_x10 = WIFI_MAX_OBSTACLE_LIVE_CM_X10;
+	return s5_publish(WIFI_TOPIC_OBSTACLE_LIVE_CM_X10,
+			  (INT)distance_cm_x10);
+}
+
+/* First telemetry for a new obstacle: the range that confirmed it. The
+ * width from the previous obstacle is cleared until the sweep measures. */
+static void s5_publish_obstacle_detected(uint16_t distance_cm_x10)
+{
+	if (distance_cm_x10 > WIFI_MAX_OBSTACLE_CM_X10)
+		distance_cm_x10 = WIFI_MAX_OBSTACLE_CM_X10;
+	if (s5_publish(WIFI_TOPIC_OBSTACLE_CM_X10, (INT)distance_cm_x10) != E_OK ||
+	    s5_publish(WIFI_TOPIC_OBSTACLE_WIDTH_CM, 0) != E_OK ||
+	    s5_publish(WIFI_TOPIC_OBSTACLE_EDGES, 0) != E_OK) {
+		tm_printf((UB *)"[S5 TEL] detection publish failed\n");
+	}
+}
+
+/* Width from the dense sweep. Index 0 is the lowest servo pulse, which is
+ * the car's physical RIGHT, so low-index edge -> WIFI_EDGE_RIGHT. */
+static void s5_publish_obstacle_width(
+	const s5_scan_sample_t *samples,
+	const uint8_t *near_counts,
+	const uint8_t *valid_counts)
+{
+	uint16_t width_cm_x10 = 0U;
+	uint8_t index_edges = 0U;
+	UINT edges = 0U;
+	UINT width_cm;
+
+	if (s5_profile_width_from_sweep(samples, near_counts, valid_counts,
+			S5_PROFILE_SWEEP_COUNT, &width_cm_x10,
+			&index_edges) != S5_PROFILE_OK) {
+		tm_printf((UB *)"[S5 WIDTH] unavailable (invalid sweep geometry)\n");
+		return;
+	}
+	if (index_edges & 1U) edges |= WIFI_EDGE_RIGHT;
+	if (index_edges & 2U) edges |= WIFI_EDGE_LEFT;
+	width_cm = ((UINT)width_cm_x10 + 5U) / 10U;
+	if (width_cm > WIFI_MAX_OBSTACLE_WIDTH_CM)
+		width_cm = WIFI_MAX_OBSTACLE_WIDTH_CM;
+	tm_printf((UB *)"[S5 WIDTH] %s%u cm; edges left=%u right=%u\n",
+		(edges == (WIFI_EDGE_LEFT | WIFI_EDGE_RIGHT)) ? "" : ">= ",
+		width_cm, (edges & WIFI_EDGE_LEFT) ? 1U : 0U,
+		(edges & WIFI_EDGE_RIGHT) ? 1U : 0U);
+	if (s5_publish(WIFI_TOPIC_OBSTACLE_WIDTH_CM, (INT)width_cm) != E_OK ||
+	    s5_publish(WIFI_TOPIC_OBSTACLE_EDGES, (INT)edges) != E_OK) {
+		tm_printf((UB *)"[S5 TEL] width publish failed\n");
+	}
 }
 
 EXPORT ER s5_publish_telemetry_status(s5_telemetry_status_t status)
@@ -1368,12 +1427,7 @@ EXPORT ER s5_publish_telemetry_status(s5_telemetry_status_t status)
 		status > S5_TELEMETRY_STATUS_CLEARANCE_CLEAR) {
 		return E_PAR;
 	}
-#if BENCH_WIFI_ENABLE
-	return wifi_telemetry_publish(
-		WIFI_TOPIC_OBSTACLE_STATUS, (INT)status);
-#else
-	return E_OK;
-#endif
+	return s5_publish(WIFI_TOPIC_OBSTACLE_STATUS, (INT)status);
 }
 
 static void publish_obstacle_status(s5_telemetry_status_t status)
@@ -1855,6 +1909,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 			continue;
 		}
 
+		/* First telemetry for this obstacle, before the stop handshake. */
+		s5_publish_obstacle_detected(approach_clearance_cm_x10);
 		{
 			ER stop_error = s5_request_obstacle_stop_and_wait(
 				off_axis_obstacle_detected != 0U
@@ -1926,6 +1982,8 @@ static void subsystem5_task(INT stacd, void *exinf)
 				goto scan_fault;
 			}
 			publish_nearest_scan_obstacle(profile_samples);
+			s5_publish_obstacle_width(profile_samples,
+				profile_near_counts, profile_valid_counts);
 			preferred_direction = print_scan_direction_preference(
 				profile_near_counts,
 				profile_valid_counts,
