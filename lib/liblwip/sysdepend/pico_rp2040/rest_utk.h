@@ -18,17 +18,17 @@
  *	  now optional: if set, the remote uses it until the first beacon.
  *	  REST_DISC 0 turns discovery off on both sides (fixed IP only).
  *
- *	Like mqtt_utk.c, everything here runs on cyw43_utk_task, the single
+ *	Everything here runs on cyw43_utk_task, the single
  *	owner of the radio and lwIP.  Application tasks never call this file;
  *	they go through subsystem 1 (wifi_command_poll, wifi_command_send,
  *	wifi_telemetry_publish), which supplies the rest_utk_app_* hooks.
  *
- *	Endpoints (server).  Bodies are the same compact binary payloads the
- *	MQTT path uses (app_program/subsystem1/subsystem1.h):
+ *	Endpoints (server).  Bodies are compact binary payloads
+ *	(app_program/subsystem1/subsystem1.h):
  *	  POST /cmd        body = 1- or 3-byte command
  *	                   204 queued, 200 + frame for PING,
  *	                   400 bad command, 503 controller queue full
- *	  GET  /telemetry  200 + 10-byte telemetry frame
+ *	  GET  /telemetry  200 + WIFI_FRAME_BYTES (19-byte) telemetry frame
  *	  GET  /           200 + one line of plain-text status
  *	Anything else: 404 (unknown path) or 405 (wrong method).
  */

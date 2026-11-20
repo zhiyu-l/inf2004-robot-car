@@ -248,8 +248,8 @@ Each option goes through the same steps:
 - **Kernel settings** such as the maximum number of tasks, semaphores or
   mailboxes are not make options. They are in `config/config.h` (`CNF_MAX_...`).
 
-The makefile also has `NET=lwip`, `MQTT`, `REST` and `WIFI_ONLY` (TCP/IP,
-MQTT and REST over WiFi). They need the SDK's `lib/lwip` submodule and a
+The makefile also has `NET=lwip`, `REST` and `WIFI_ONLY` (TCP/IP and REST
+over WiFi). They need the SDK's `lib/lwip` submodule and a
 `config/wifi_secrets.h` (copy `config/wifi_secrets.example.h`). With
 `NET=lwip`, `NETLOG` defaults to `1`. Section 4 gives the commands this
 project uses.
@@ -258,7 +258,8 @@ project uses.
 
 ## 4. Robot car: official builds and remote control
 
-The project uses two Pico Ws that talk over REST only (`MQTT=0`): a
+The project uses two Pico Ws that talk over REST (MQTT support was
+removed on 20 Nov; `MQTT=1` now stops the build with an error): a
 handheld **controller** (tilt remote) and the **car**. The car broadcasts a
 UDP beacon, so the controller finds it without a fixed IP.
 
@@ -266,11 +267,11 @@ UDP beacon, so the controller finds it without a fixed IP.
 cd build_make
 
 # Controller (handheld, REST client, WiFi + IMU only)
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=0 SMP=0 PICO_SDK_PATH=...
+make -j8 WIFI=cyw43 NET=lwip REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=0 SMP=0 PICO_SDK_PATH=...
 #  -> mtk3pico_smp0_usb_cdc_wifi_lwip_rest_client_wifionly.uf2
 
 # Car (REST server, all subsystems + drive task)
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=0 SMP=0 PICO_SDK_PATH=...
+make -j8 WIFI=cyw43 NET=lwip REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=0 SMP=0 PICO_SDK_PATH=...
 #  -> mtk3pico_smp0_usb_cdc_wifi_lwip_rest_server_remote_drive.uf2
 ```
 

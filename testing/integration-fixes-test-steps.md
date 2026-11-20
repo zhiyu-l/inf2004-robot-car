@@ -16,7 +16,7 @@ git branch --show-current     # must print: integration-fixes
 ## 1. Tests that don't need a Pico
 
 ```bash
-python3 tools/wifi_mqtt_tool.py selftest
+python3 tools/wifi_tool.py selftest
 
 cd testing/system/andrew_test
 for f in *.c; do
@@ -39,10 +39,10 @@ cd build_make
 SDK=~/pico/pico-sdk
 
 # Car, TEST=1
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=1 SMP=0 PICO_SDK_PATH=$SDK
+make -j8 WIFI=cyw43 NET=lwip REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=1 SMP=0 PICO_SDK_PATH=$SDK
 
 # Controller (handheld), TEST=1
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=1 SMP=0 PICO_SDK_PATH=$SDK
+make -j8 WIFI=cyw43 NET=lwip REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=1 SMP=0 PICO_SDK_PATH=$SDK
 ```
 
 **Output files** (in `build_make/`)
@@ -167,9 +167,9 @@ two normal ones. To rebuild only the normal ones:
 
 ```bash
 # Car
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=0 SMP=0 PICO_SDK_PATH=$SDK
+make -j8 WIFI=cyw43 NET=lwip REST=server WIFI_ONLY=0 REMOTE_DRIVE_TEST=1 TEST=0 SMP=0 PICO_SDK_PATH=$SDK
 # Controller
-make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=0 SMP=0 PICO_SDK_PATH=$SDK
+make -j8 WIFI=cyw43 NET=lwip REST=client WIFI_ONLY=1 REMOTE_DRIVE_TEST=0 TEST=0 SMP=0 PICO_SDK_PATH=$SDK
 ```
 
 - Car: `mtk3pico_smp0_usb_cdc_wifi_lwip_rest_server_remote_drive.uf2`
@@ -252,12 +252,12 @@ Look at the **state bar** first. It says what to press:
 IP is on the car card or in its console):
 
 ```powershell
-python tools/wifi_mqtt_tool.py rest-cmd start --host <car-ip>
-python tools/wifi_mqtt_tool.py rest-cmd stop --host <car-ip>
-python tools/wifi_mqtt_tool.py rest-cmd estop --host <car-ip>
-python tools/wifi_mqtt_tool.py rest-cmd set_mode --to auto --host <car-ip>
-python tools/wifi_mqtt_tool.py rest-cmd drive --mode forward --throttle 5 --host <car-ip>
-python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
+python tools/wifi_tool.py rest-cmd start --host <car-ip>
+python tools/wifi_tool.py rest-cmd stop --host <car-ip>
+python tools/wifi_tool.py rest-cmd estop --host <car-ip>
+python tools/wifi_tool.py rest-cmd set_mode --to auto --host <car-ip>
+python tools/wifi_tool.py rest-cmd drive --mode forward --throttle 5 --host <car-ip>
+python tools/wifi_tool.py rest-telemetry --host <car-ip> --watch
 ```
 
 A single `drive` only moves the car for about 0.7 s: the car stops when

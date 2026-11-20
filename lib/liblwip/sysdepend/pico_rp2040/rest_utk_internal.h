@@ -4,7 +4,7 @@
  *	use outside lib/liblwip/sysdepend/pico_rp2040/: application code goes
  *	through subsystem 1 (rest_utk.h describes the endpoints).
  *
- *	Like mqtt_utk.c, the REST files include no tk/tkernel.h and no pico-sdk
+ *	The REST files include no tk/tkernel.h and no pico-sdk
  *	header: tm/tmonitor.h is the only kernel header, and it is
  *	namespace-safe next to lwIP (LWIP_NO_CTYPE_H in lwipopts.h).
  *	Everything here is static inline, so each file gets its own copy and

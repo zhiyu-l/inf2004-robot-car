@@ -19,11 +19,10 @@
 
 #if APP_TEST
 
-/* Defined in subsystem1.c; normally called by mqtt_utk.c when a
-   message arrives.  Called directly here to inject commands.  The
-   signature must match subsystem1.c exactly: C does not check it
-   across files. */
-IMPORT void mqtt_utk_app_rx(const char *topic, const UB *data, int len);
+/* Defined in subsystem1.c (APP_TEST only): runs one binary command
+   through the same decoder POST /cmd uses.  The signature must match
+   subsystem1.c exactly: C does not check it across files. */
+IMPORT ER wifi_inject_command(const UB *data, int len);
 IMPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo);
 IMPORT UB wifi_car_mode_fresh(UB mode, UW age_ms);
 #if TM_REST_SERVER
@@ -32,7 +31,6 @@ IMPORT int rest_utk_app_cmd(const UB *data, int len, UB *reply, int reply_max);
 IMPORT int rest_utk_app_frame(UB *buf, int buf_max);
 #endif
 
-#define CMD_TOPIC "car22/cmd"
 
 /* Command byte 0, as the laptop tool builds it: id bits 0-2, seq 3-7. */
 #define CMD_BYTE(id, seq) ((UB)(((id) & 0x07U) | (((seq) & 0x1FU) << 3)))
@@ -110,7 +108,7 @@ static void inject(WIFI_CMD_ID id, UB seq, H arg)
 	m[0] = CMD_BYTE(id, seq);
 	m[1] = (UB)((UH)arg & 0xFFU);
 	m[2] = (UB)((UH)arg >> 8);
-	mqtt_utk_app_rx(CMD_TOPIC, m, (arg != 0) ? 3 : 1);
+	(void)wifi_inject_command(m, (arg != 0) ? 3 : 1);
 }
 
 /* Publish one value for every field, build a frame, unpack it and
@@ -199,7 +197,7 @@ EXPORT void subsystem1_test(void)
 	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 9);
 	cmd[1] = 7;
 	cmd[2] = 0;
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	(void)wifi_inject_command(cmd, 3);
 	er = wifi_command_poll(&c);
 	TEST_CHECK("S1-U08", er == E_OK && c.id == WIFI_CMD_STOP &&
 		   c.seq == 9 && c.arg == 7,
@@ -209,7 +207,7 @@ EXPORT void subsystem1_test(void)
 	cmd[0] = CMD_BYTE(WIFI_CMD_START, 31);
 	cmd[1] = 0xFF;
 	cmd[2] = 0xFF;
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	(void)wifi_inject_command(cmd, 3);
 	er = wifi_command_poll(&c);
 	TEST_CHECK("S1-U09", er == E_OK && c.id == WIFI_CMD_START &&
 		   c.seq == 31 && c.arg == -1,
@@ -218,18 +216,16 @@ EXPORT void subsystem1_test(void)
 	drain_commands();
 	wifi_get_stats(&before);
 	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 1);
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 2);		/* bad length    */
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 0);		/* empty payload */
+	(void)wifi_inject_command(cmd, 2);		/* bad length    */
+	(void)wifi_inject_command(cmd, 0);		/* empty payload */
 	cmd[0] = CMD_BYTE(WIFI_CMD_NONE, 1);
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);		/* id NONE       */
+	(void)wifi_inject_command(cmd, 1);		/* id NONE       */
 	cmd[0] = CMD_BYTE(7, 1);
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);		/* id out of range */
-	cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 1);
-	mqtt_utk_app_rx("car22/other", cmd, 1);	/* other topic   */
+	(void)wifi_inject_command(cmd, 1);		/* id out of range */
 	wifi_get_stats(&after);
 	TEST_CHECK("S1-U10", wifi_command_poll(&c) == E_TMOUT &&
 		   (UH)(after.commands_rejected - before.commands_rejected) == 4U,
-		   "bad length/empty/bad id rejected and counted; other topics ignored");
+		   "bad length/empty/bad id rejected and counted");
 
 	/* ---- DRIVE: mode (bits 0-2) + throttle (bits 3-6) ------------ */
 
@@ -237,13 +233,13 @@ EXPORT void subsystem1_test(void)
 	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 12);
 	cmd[1] = (UB)WIFI_DRIVE_ARG(WIFI_DRIVE_MODE_FORWARD_LEFT, 9);
 	cmd[2] = 0;
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 3);
+	(void)wifi_inject_command(cmd, 3);
 	er = wifi_command_poll(&c);
 	ok = (er == E_OK && c.id == WIFI_CMD_DRIVE && c.seq == 12 &&
 	      WIFI_DRIVE_MODE(c.arg) == WIFI_DRIVE_MODE_FORWARD_LEFT &&
 	      WIFI_DRIVE_THROTTLE(c.arg) == 9U);
 	cmd[0] = CMD_BYTE(WIFI_CMD_DRIVE, 13);		/* 1 byte: arg 0 = STOP */
-	mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+	(void)wifi_inject_command(cmd, 1);
 	er = wifi_command_poll(&c);
 	TEST_CHECK("S1-U27", ok && er == E_OK && c.id == WIFI_CMD_DRIVE &&
 		   WIFI_DRIVE_MODE(c.arg) == WIFI_DRIVE_MODE_STOP &&
@@ -368,7 +364,7 @@ EXPORT void subsystem1_test(void)
 		drain_commands();
 		er = wifi_attach_fault_flag(flg);
 		cmd[0] = CMD_BYTE(WIFI_CMD_ESTOP, 2);
-		mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+		(void)wifi_inject_command(cmd, 1);
 		(void)tk_ref_flg(flg, &rflg);
 		TEST_CHECK("S1-U17", er == E_OK &&
 			   (rflg.flgptn & WIFI_EVT_ESTOP_REQ) != 0 &&
@@ -382,7 +378,7 @@ EXPORT void subsystem1_test(void)
 		(void)tk_clr_flg(flg, ~(UINT)WIFI_EVT_ESTOP_REQ);
 		cmd[0] = CMD_BYTE(WIFI_CMD_STOP, 3);
 		for (i = 0; i <= WIFI_RX_DEPTH; i++) {
-			mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+			(void)wifi_inject_command(cmd, 1);
 		}
 		wifi_get_stats(&before);
 		cmd[0] = CMD_BYTE(WIFI_CMD_ESTOP, 4);
@@ -390,7 +386,7 @@ EXPORT void subsystem1_test(void)
 		rr = rest_utk_app_cmd(cmd, 1, rbuf, (int)sizeof(rbuf));
 		ok = (rr == 0);
 #else
-		mqtt_utk_app_rx(CMD_TOPIC, cmd, 1);
+		(void)wifi_inject_command(cmd, 1);
 		ok = TRUE;
 #endif
 		wifi_get_stats(&after);

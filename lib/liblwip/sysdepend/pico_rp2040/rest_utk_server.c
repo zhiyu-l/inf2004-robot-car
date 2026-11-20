@@ -8,7 +8,7 @@
  *	  GET  /telemetry  -> rest_utk_app_frame()
  *	  GET  /           -> rest_utk_app_status()
  *
- *	Threading: like mqtt_utk.c, every function here runs on cyw43_utk_task,
+ *	Threading: every function here runs on cyw43_utk_task,
  *	the single owner of the radio and lwIP (docs/RELEASE.md safety rule 6).
  *	lwIP calls the tcp_* callbacks from cyw43_poll() / sys_check_timeouts()
  *	on that task, and rest_utk_start() is called from its poll loop.  No
