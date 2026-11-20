@@ -56,9 +56,14 @@ extern void rest_utk_app_telemetry(const UB *frame, int len) __attribute__((weak
 extern int  rest_utk_app_cmd_is_stream(const UB *cmd, int len) __attribute__((weak));
 
 #define CLI_TICK_MS        100
-#define CLI_TIMEOUT_TICKS   30	/* 3 s for a whole request       */
-#define CLI_CMD_TRIES        3	/* then the command is dropped   */
-#define CLI_DOWN_AFTER       2	/* failed requests -> "unreachable" */
+/* 1 s for a whole request.  Was 3 s, which equals lwIP's TCP SYN
+ * retransmit time: one lost SYN made the retransmitted SYN reach the car
+ * just as the client gave up, so every lost packet cost a 3 s stall and
+ * paused IMU DRIVE.  Normal replies take ~0.1-0.3 s; on timeout the next
+ * tick opens a fresh connection (new SYN) instead of waiting. */
+#define CLI_TIMEOUT_TICKS   10
+#define CLI_CMD_TRIES        3	/* then the command is dropped (~3 s) */
+#define CLI_DOWN_AFTER       4	/* failed requests (~4 s) -> "unreachable" */
 #define CLI_CMD_MAX          8
 #define CLI_RESP_MAX       256
 

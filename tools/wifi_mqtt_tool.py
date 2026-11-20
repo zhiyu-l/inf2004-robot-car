@@ -50,24 +50,42 @@ CMD_TOPIC = "car22/cmd"
 HB_TOPIC = "mtk3smp-pico/heartbeat"   # MQTT_TOPIC in config/wifi_secrets.h
 
 # ---- Telemetry frame: (name, bits), in wire order, LSB first -------------
-# Mirrors the table in subsystem1.h.  6 "present" bits = WIFI_TOPIC_COUNT.
+# Mirrors the table in subsystem1.h.  14 "present" bits = WIFI_TOPIC_COUNT.  Fields follow WIFI_TOPIC order.
+# 20 Nov: hump_peak_mm removed; distances, live range, width and bypass
+# details added (149 bits = 19 bytes).
 FRAME_FIELDS = [
     ("seq", 8),
     ("link", 3),
-    ("present", 6),
+    ("present", 14),
     ("state", 3),
-    ("distance_mm", 14),
-    ("hump_peak_mm", 7),
-    ("obstacle_cm_x10", 12),
+    ("distance_mm", 14),            # session: START..STOP
+    ("move_mm", 14),                # current/last move
+    ("bypass_mm", 14),              # current/last AUTO bypass
+    ("obstacle_cm_x10", 12),        # range at detection
+    ("obstacle_live_cm_x10", 12),   # latest live ultrasonic range
+    ("obstacle_width_cm", 8),       # 0 = not measured
+    ("obstacle_edges", 2),          # bit0 left edge seen, bit1 right
     ("obstacle_status", 3),
+    ("bypass_side", 2),
+    ("bypass_offset_cm_x10", 10),
+    ("bypass_result", 3),
+    ("heading_err_x10", 11),        # + HEADING_BIAS
     ("fault", 16),
 ]
-FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 72
-FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 9
+FRAME_BITS = sum(b for _, b in FRAME_FIELDS)        # 149
+FRAME_BYTES = (FRAME_BITS + 7) // 8                 # 19
 
 # Order of the "present" bits = WIFI_TOPIC enum order.
-TOPIC_NAMES = ["state", "distance_mm", "hump_peak_mm",
-               "obstacle_cm_x10", "obstacle_status", "fault"]
+TOPIC_NAMES = ["state", "distance_mm", "move_mm", "bypass_mm",
+               "obstacle_cm_x10", "obstacle_live_cm_x10",
+               "obstacle_width_cm", "obstacle_edges", "obstacle_status",
+               "bypass_side", "bypass_offset_cm_x10", "bypass_result",
+               "heading_err_x10", "fault"]
+
+HEADING_BIAS = 1024                                 # WIFI_HEADING_BIAS
+SIDE_NAMES = ["NONE", "LEFT", "RIGHT"]              # WIFI_SIDE_*
+BYPASS_RESULT_NAMES = ["NONE", "RUNNING", "COMPLETE", "STALL", "HEADING",
+                       "NO_PLAN", "CANCELLED", "OTHER"]  # WIFI_BYPASS_*
 
 # STATE field = car's motor owner (WIFI_CAR_MODE_* in subsystem1.h).
 STATE_NAMES = ["UNKNOWN", "MANUAL", "AUTO"]
@@ -179,6 +197,13 @@ def describe_frame(data):
             value = f[name]
             if name == "obstacle_status":
                 value = f"{OBSTACLE_STATUS_NAMES[value]}({value})"
+            elif name == "bypass_side":
+                label = SIDE_NAMES[value] if value < len(SIDE_NAMES) else "?"
+                value = f"{label}({value})"
+            elif name == "bypass_result":
+                value = f"{BYPASS_RESULT_NAMES[value]}({value})"
+            elif name == "heading_err_x10":
+                value = f"{(value - HEADING_BIAS) / 10:+.1f}deg"
             elif name == "state":
                 label = STATE_NAMES[value] if value < len(STATE_NAMES) else "?"
                 value = f"{label}({value})"
@@ -315,13 +340,12 @@ def cmd_rest_status(a):
 
 
 def cmd_selftest(_a):
-    assert FRAME_BITS == 72 and FRAME_BYTES == 9
+    assert FRAME_BITS == 149 and FRAME_BYTES == 19
+    assert len(TOPIC_NAMES) == 14 and TOPIC_NAMES[-1] == "fault"
     cases = [
         {n: (1 << b) - 1 for n, b in FRAME_FIELDS},          # all max
         {n: 0 for n, _ in FRAME_FIELDS},                     # all zero
-        {"seq": 200, "link": 4, "present": 0x3F, "state": 5,
-         "distance_mm": 682, "hump_peak_mm": 85, "obstacle_cm_x10": 2730,
-         "obstacle_status": 5, "fault": 0x2AAA},
+        {n: 0xAAAA & ((1 << b) - 1) for n, b in FRAME_FIELDS},  # 1010...
     ]
     for c in cases:
         assert unpack_bits(pack_bits(c, FRAME_FIELDS), FRAME_FIELDS) == c, c
@@ -331,6 +355,12 @@ def cmd_selftest(_a):
         FRAME_FIELDS,
     )
     assert "obstacle_status=VERIFYING(5)" in describe_frame(status_frame)
+    err_frame = pack_bits(
+        {"present": 1 << TOPIC_NAMES.index("heading_err_x10"),
+         "heading_err_x10": HEADING_BIAS - 53},
+        FRAME_FIELDS,
+    )
+    assert "heading_err_x10=-5.3deg" in describe_frame(err_frame)
     assert pack_command("stop", 9, 7) == bytes([0x49, 7, 0])
     assert pack_command("start", 31, -1) == bytes([0xFA, 0xFF, 0xFF])
     assert pack_command("estop") == bytes([0x04])
@@ -352,8 +382,8 @@ def cmd_selftest(_a):
     state_frame = pack_bits({"present": 1 << TOPIC_NAMES.index("state"),
                              "state": 1}, FRAME_FIELDS)
     assert "state=MANUAL(1)" in describe_frame(state_frame)
-    assert len(state_frame) == 9 and "barcode" not in describe_frame(state_frame)
-    print("selftest: OK (frame 72 bits = 9 bytes, no barcode; "
+    assert len(state_frame) == 19 and "barcode" not in describe_frame(state_frame)
+    print("selftest: OK (frame 149 bits = 19 bytes, no hump peak; "
           "commands match the C tests)")
 
 

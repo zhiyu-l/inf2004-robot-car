@@ -142,6 +142,169 @@ static ID robot_wifi_fault_flag;
 static bool robot_auto_pending;
 static WIFI_COMMAND robot_auto_pending_cmd;
 
+/* Live telemetry for the dashboard. Called from the main control loop and
+ * from robot_auto_poll(), so it keeps updating while AUTO blocks the main
+ * loop. Both run in the motion-owning task (encoder access rule).
+ *
+ * One monotonic odometer (car-centre mm since boot) feeds three distances:
+ *   session: START -> STOP/ESTOP, then held until the next START
+ *   move   : from when the wheels start turning after >= 500 ms still, or
+ *            from the start of each AUTO segment; held when they stop
+ *   bypass : from AUTO's bypass start to its end, then held
+ * Obstacle "live" range = latest fresh forward ultrasonic reading. */
+#define ROBOT_TELEMETRY_PERIOD_MS 250U
+#define ROBOT_MOVE_STILL_MS       500U
+static bool robot_odometer_ready;
+static UW robot_telemetry_last_ms;
+static uint32_t robot_odo_mm;
+static uint32_t robot_session_base_mm;
+static uint32_t robot_session_held_mm;
+static bool robot_session_active;
+static uint32_t robot_move_base_mm;
+static uint32_t robot_move_last_mm;
+static UW robot_move_last_change_ms;
+static uint32_t robot_bypass_base_mm;
+static uint32_t robot_bypass_held_mm;
+static bool robot_bypass_active;
+static bool robot_bypass_seen;
+static UINT robot_bypass_fail_reason;
+
+static INT robot_mm_field(uint32_t mm)
+{
+    return (INT)(mm > WIFI_MAX_DISTANCE_MM ? WIFI_MAX_DISTANCE_MM : mm);
+}
+
+/* Sample every call so reverse/forward within one period cannot cancel. */
+static void robot_odometer_sample(void)
+{
+    SYSTIM now;
+
+    if (!robot_odometer_ready) return;
+    robot_odo_mm = motion_odometer_update();
+    if (tk_get_otm(&now) != E_OK) return;
+    if (robot_odo_mm != robot_move_last_mm) {
+        /* Wheels moved after a still period: a new move starts from the
+         * odometer value at which the car stopped. */
+        if ((UW)(now.lo - robot_move_last_change_ms) >= ROBOT_MOVE_STILL_MS)
+            robot_move_base_mm = robot_move_last_mm;
+        robot_move_last_mm = robot_odo_mm;
+        robot_move_last_change_ms = now.lo;
+    }
+}
+
+static void robot_telemetry_update(bool force)
+{
+    SYSTIM now;
+    uint16_t front_cm_x10;
+
+    if (!robot_odometer_ready) return;
+    robot_odometer_sample();
+    if (tk_get_otm(&now) != E_OK) return;
+    if (!force && (UW)(now.lo - robot_telemetry_last_ms) < ROBOT_TELEMETRY_PERIOD_MS)
+        return;
+    robot_telemetry_last_ms = now.lo;
+
+    (void)wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM, robot_mm_field(
+        robot_session_active ? robot_odo_mm - robot_session_base_mm
+                             : robot_session_held_mm));
+    (void)wifi_telemetry_publish(WIFI_TOPIC_MOVE_MM,
+        robot_mm_field(robot_odo_mm - robot_move_base_mm));
+    if (robot_bypass_seen) {
+        (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_MM, robot_mm_field(
+            robot_bypass_active ? robot_odo_mm - robot_bypass_base_mm
+                                : robot_bypass_held_mm));
+    }
+
+    /* Only while Buddy 5 is scanning; stale readings return an error. */
+    if (s5_get_latest_forward_distance(&front_cm_x10) == E_OK) {
+        if (front_cm_x10 > WIFI_MAX_OBSTACLE_LIVE_CM_X10)
+            front_cm_x10 = WIFI_MAX_OBSTACLE_LIVE_CM_X10;
+        (void)wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_LIVE_CM_X10,
+                                     (INT)front_cm_x10);
+    }
+}
+
+static void robot_session_begin(void)
+{
+    if (!robot_odometer_ready) return;
+    robot_odometer_sample();
+    robot_session_base_mm = robot_odo_mm;
+    robot_session_active = true;
+    robot_telemetry_update(true);
+}
+
+static void robot_session_end(void)
+{
+    if (!robot_odometer_ready || !robot_session_active) return;
+    robot_odometer_sample();
+    robot_session_held_mm = robot_odo_mm - robot_session_base_mm;
+    robot_session_active = false;
+    robot_telemetry_update(true);
+}
+
+/* Each AUTO motion segment (turn, forward step) is its own move. */
+static void robot_move_begin(void)
+{
+    SYSTIM now;
+
+    if (!robot_odometer_ready) return;
+    robot_odometer_sample();
+    robot_move_base_mm = robot_odo_mm;
+    robot_move_last_mm = robot_odo_mm;
+    if (tk_get_otm(&now) == E_OK) robot_move_last_change_ms = now.lo;
+}
+
+static void robot_bypass_begin(void)
+{
+    robot_odometer_sample();
+    robot_bypass_base_mm = robot_odo_mm;
+    robot_bypass_active = true;
+    robot_bypass_seen = true;
+    robot_bypass_fail_reason = WIFI_BYPASS_NONE;
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_RESULT, WIFI_BYPASS_RUNNING);
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_SIDE, WIFI_SIDE_NONE);
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_OFFSET_CM_X10, 0);
+    robot_telemetry_update(true);
+}
+
+/* Record why a bypass failed; the first reason wins. */
+static void robot_bypass_fail(UINT reason)
+{
+    if (robot_bypass_active && robot_bypass_fail_reason == WIFI_BYPASS_NONE)
+        robot_bypass_fail_reason = reason;
+}
+
+static void robot_bypass_end(bool completed)
+{
+    UINT result;
+
+    if (!robot_bypass_active) return;
+    robot_odometer_sample();
+    robot_bypass_held_mm = robot_odo_mm - robot_bypass_base_mm;
+    robot_bypass_active = false;
+    if (completed)
+        result = WIFI_BYPASS_COMPLETE;
+    else if (robot_auto_pending || wifi_get_state() != WIFI_LINK_CONNECTED)
+        result = WIFI_BYPASS_CANCELLED;   /* STOP/ESTOP/MANUAL or link loss */
+    else if (robot_bypass_fail_reason != WIFI_BYPASS_NONE)
+        result = robot_bypass_fail_reason;
+    else
+        result = WIFI_BYPASS_OTHER;
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_RESULT, (INT)result);
+    tm_printf((UB*)"[AUTO TEL] bypass result=%u distance=%u mm\n",
+              (unsigned)result, (unsigned)robot_bypass_held_mm);
+    robot_telemetry_update(true);
+}
+
+/* Compass error, tenths of a degree, sent with WIFI_HEADING_BIAS. */
+static void robot_publish_heading_error(int32_t error_x10)
+{
+    if (error_x10 > WIFI_HEADING_BIAS - 1) error_x10 = WIFI_HEADING_BIAS - 1;
+    if (error_x10 < -(int32_t)WIFI_HEADING_BIAS) error_x10 = -(int32_t)WIFI_HEADING_BIAS;
+    (void)wifi_telemetry_publish(WIFI_TOPIC_HEADING_ERR_X10,
+                                 (INT)(error_x10 + WIFI_HEADING_BIAS));
+}
+
 #define ROBOT_DRIVE_DUTY       30
 #define ROBOT_TURN_DUTY        18
 #define ROBOT_SPIN_DUTY        30
@@ -230,7 +393,13 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
     }
 
     const bool auto_ready = encoder_init() == E_OK;
-    if (auto_ready) motion_init();
+    if (auto_ready) {
+        motion_init();
+        motion_odometer_reset();
+        robot_odometer_ready = true;
+        robot_telemetry_update(true);   /* dashboard shows 0 mm, not "-" */
+        (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_RESULT, WIFI_BYPASS_NONE);
+    }
     tm_printf((UB*)"[ROBOT] MANUAL ready; AUTO encoder ready=%u\n",
               (unsigned)auto_ready);
 
@@ -251,6 +420,8 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
             robot_mode_disarm(&control);
             (void)motor_stop_all();
         }
+
+        robot_telemetry_update(false);
 
         if (++debug_cycles >= 100U)
         {
@@ -313,6 +484,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 {
                     desired_mode = WIFI_DRIVE_MODE_STOP;
                     have_command = 0U;
+                    robot_session_begin();   /* session distance from START */
                     tm_printf((UB*)"[CONTROL] MANUAL armed by START\n");
                 }
                 else
@@ -330,6 +502,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 desired_mode = WIFI_DRIVE_MODE_STOP;
                 desired_throttle = 0U;
                 have_command = 0U;
+                robot_session_end();
                 tm_printf((UB*)"[CONTROL] ESTOP latched; no motor owner\n");
                 break; /* Never execute later DRIVE commands in this pass. */
             }
@@ -340,6 +513,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 desired_mode = WIFI_DRIVE_MODE_STOP;
                 desired_throttle = 0U;
                 have_command = 0U;
+                robot_session_end();
                 tm_printf((UB*)"[CONTROL] STOP: disarmed\n");
                 break;
             }
@@ -1007,6 +1181,8 @@ static bool robot_auto_poll(void)
 {
     WIFI_COMMAND cmd;
 
+    robot_telemetry_update(false);  /* main loop is blocked during AUTO */
+
     if (robot_auto_pending || robot_auto_control_fault ||
         wifi_get_state() != WIFI_LINK_CONNECTED) return false;
 
@@ -1112,6 +1288,9 @@ static motion_status_t bench_execute_bounded_command(
             (UB *)segment_name, (UINT)status, (INT)stop_error);
         return status;
     }
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+    robot_move_begin();   /* each AUTO segment is one "move" */
+#endif
 
     /* motion_execute() resets the encoder counts at the command boundary. */
     start_left = 0;
@@ -1214,10 +1393,29 @@ static motion_status_t bench_execute_bounded_command(
                 BENCH_ENCODER_TIMEOUT_MS ||
             (uint32_t)(now_ms - right_last_progress_ms) >=
                 BENCH_ENCODER_TIMEOUT_MS) {
+            uint32_t left_idle_ms = (uint32_t)(now_ms - left_last_progress_ms);
+            uint32_t right_idle_ms = (uint32_t)(now_ms - right_last_progress_ms);
+#if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
+            robot_bypass_fail(WIFI_BYPASS_STALL);
+#endif
             motion_stop();
             stop_error = motor_stop_all();
+            /* Name the stalled wheel(s) and how far the move got, so a
+             * single log line explains the abort. */
             tm_printf((UB *)"[BENCH] %s aborted: encoder inactivity; "
-                "stop=%d\n", (UB *)segment_name, (INT)stop_error);
+                "stalled=%s idle L=%u R=%u ms; counts L=%d R=%d; "
+                "wheel-avg=%u mm of commanded %u.%u %s; stop=%d\n",
+                (UB *)segment_name,
+                (left_idle_ms >= BENCH_ENCODER_TIMEOUT_MS &&
+                 right_idle_ms >= BENCH_ENCODER_TIMEOUT_MS) ? (UB *)"BOTH" :
+                left_idle_ms >= BENCH_ENCODER_TIMEOUT_MS ? (UB *)"LEFT" :
+                (UB *)"RIGHT",
+                (UINT)left_idle_ms, (UINT)right_idle_ms,
+                (INT)feedback.left_ticks, (INT)feedback.right_ticks,
+                (UINT)feedback.distance_mm,
+                (UINT)(amount_x10 / 10U), (UINT)(amount_x10 % 10U),
+                (UB *)unit_name,
+                (INT)stop_error);
             return MOTION_FAULTED;
         }
         if (tk_dly_tsk(BENCH_UPDATE_DELAY_MS) != E_OK) {
@@ -1972,12 +2170,17 @@ static bool robot_auto_wait(unsigned milliseconds)
 #define ROBOT_HEADING_STEP_X10             (50)  /* 5 degrees */
 #define ROBOT_HEADING_PROBE_X10            (30)  /* 3 degrees */
 #define ROBOT_HEADING_MAX_CORRECTIONS      (10U)
+/* Turns execute in whole mm of wheel arc (1 mm ~= 1.04 deg, rounded to
+ * nearest); below ~0.5 deg the arc is 0 mm and the turn is rejected.
+ * 2.0 deg -> 2 mm -> ~2.1 deg actual. */
+#define ROBOT_HEADING_MIN_STEP_X10         (20)
 
 static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
                                        uint16_t reference)
 {
     int32_t previous_error = -1;
     uint16_t total_turn_x10 = 0U;
+    uint16_t last_step = 0U;
 
     for (unsigned attempt = 0U; attempt <= ROBOT_HEADING_MAX_CORRECTIONS;
          ++attempt) {
@@ -1995,6 +2198,7 @@ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
 
         delta = tracker.cumulative_turn_x10;
         magnitude = delta < 0 ? -delta : delta;
+        robot_publish_heading_error(delta);
         tm_printf((UB*)"[AUTO HEADING] reference=%u measured=%u error=%d (0.1 deg) correction=%u.%u deg\n",
                   (unsigned)reference, (unsigned)sample, (int)delta,
                   (unsigned)(total_turn_x10 / 10U),
@@ -2010,8 +2214,12 @@ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
         }
         /* An actual turn that did not reduce the compass error might mean
          * sign inversion, wheel slip or magnetic interference. Never chain
-         * more motor commands on this evidence. */
-        if (previous_error >= 0 && magnitude >= previous_error) {
+         * more motor commands on this evidence. Skipped after a minimum-size
+         * step: a ~2 deg turn is within compass noise (samples may differ
+         * by up to 5 deg), and the direction is re-derived from the error
+         * sign every pass, so the 35 deg total budget still bounds it. */
+        if (previous_error >= 0 && last_step > ROBOT_HEADING_MIN_STEP_X10 &&
+            magnitude >= previous_error) {
             tm_printf((UB*)"[AUTO HEADING] Error did not improve after turn; STOP (check compass axis/sign)\n");
             return false;
         }
@@ -2026,9 +2234,18 @@ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
             step = ROBOT_HEADING_STEP_X10;
         if (attempt == 0U && step > ROBOT_HEADING_PROBE_X10)
             step = ROBOT_HEADING_PROBE_X10;
+        /* Never request a turn too small to execute: error - tolerance can
+         * be 0.1-0.4 deg, whose wheel arc rounds to 0 mm and turn_left/right
+         * reject it (seen: error=53 -> 0.3 deg -> rejected -> Incomplete). */
+        if (step < ROBOT_HEADING_MIN_STEP_X10)
+            step = ROBOT_HEADING_MIN_STEP_X10;
+        if ((uint16_t)(ROBOT_HEADING_MAX_TOTAL_TURN_X10 - total_turn_x10) <
+                ROBOT_HEADING_MIN_STEP_X10) {
+            tm_printf((UB*)"[AUTO HEADING] Correction budget exhausted; STOP\n");
+            return false;
+        }
         if (step > ROBOT_HEADING_MAX_TOTAL_TURN_X10 - total_turn_x10)
             step = ROBOT_HEADING_MAX_TOTAL_TURN_X10 - total_turn_x10;
-        if (step == 0U) return false;
 
         turn = delta * ROBOT_CAR_MAG_CLOCKWISE_SIGN > 0
             ? CMD_LEFT : CMD_RIGHT;
@@ -2036,6 +2253,7 @@ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
                   (unsigned)(step / 10U), (unsigned)(step % 10U),
                   turn == CMD_LEFT ? (UB*)"LEFT" : (UB*)"RIGHT");
         previous_error = magnitude;
+        last_step = step;
         if (bench_execute_bounded_command(turn, step,
                 "compass correction", true) != MOTION_OK)
             return false;
@@ -2072,6 +2290,9 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
     s5_obstacle_direction_t direction;
     s5_positioning_plan_t plan;
 
+    /* Bypass distance and result are measured from here (the obstacle
+     * stop) to the end of robot_auto_run(). */
+    robot_bypass_begin();
     if (motor_stop_all() != E_OK ||
         tk_set_flg(s5_stop_events, S5_STOP_ACKNOWLEDGED) != E_OK)
         return false;
@@ -2085,12 +2306,14 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
         if (!robot_auto_poll() || tk_get_otm(&now) != E_OK) return false;
         if ((UW)(now.lo - scan_started.lo) >= 60000U) {
             tm_printf((UB*)"[AUTO] Bypass plan wait timed out; remaining stopped\n");
+            robot_bypass_fail(WIFI_BYPASS_NO_PLAN);
             return false;
         }
         ER error = tk_wai_flg(s5_stop_events, ready, TWF_ORW, &flags, 10);
         if (error == E_OK) break;
         if (error != E_TMOUT) {
             tm_printf((UB*)"[AUTO] Bypass plan wait error=%d\n", (int)error);
+            robot_bypass_fail(WIFI_BYPASS_NO_PLAN);
             return false;
         }
     }
@@ -2108,15 +2331,22 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
         !plan.advance_distance_cm_x10 ||
         plan.advance_distance_cm_x10 > BENCH_OBSTACLE_OFFSET_MAX_CM_X10) {
         tm_printf((UB*)"[AUTO] No verified bypass plan; remaining stopped\n");
+        robot_bypass_fail(WIFI_BYPASS_NO_PLAN);
         return false;
     }
 
     if (!robot_auto_poll()) return false;
     tm_printf((UB*)"[AUTO] Accepted %s bypass plan; initializing compass\n",
               direction == S5_DIRECTION_LEFT ? "LEFT" : "RIGHT");
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_SIDE,
+        direction == S5_DIRECTION_LEFT ? WIFI_SIDE_LEFT : WIFI_SIDE_RIGHT);
+    (void)wifi_telemetry_publish(WIFI_TOPIC_BYPASS_OFFSET_CM_X10,
+        (INT)(plan.lateral_offset_cm_x10 > WIFI_MAX_BYPASS_OFFSET_CM_X10
+              ? WIFI_MAX_BYPASS_OFFSET_CM_X10 : plan.lateral_offset_cm_x10));
     if (!imu_magn_begin() || !imu_magn_probe(ids) ||
         ids[0] != 0x48U || ids[1] != 0x34U || ids[2] != 0x33U) {
         tm_printf((UB*)"[AUTO HEADING] Magnetometer init/probe failed; bypass cancelled\n");
+        robot_bypass_fail(WIFI_BYPASS_HEADING);
         return false;
     }
     if (!robot_auto_poll()) return false;
@@ -2125,6 +2355,7 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
     tm_printf((UB*)"[AUTO HEADING] Reading compass reference\n");
     if (!robot_auto_read_heading(&heading)) {
         tm_printf((UB*)"[AUTO HEADING] Invalid compass reading; bypass cancelled\n");
+        robot_bypass_fail(WIFI_BYPASS_HEADING);
         return false;
     }
     if (!robot_auto_poll()) return false;
@@ -2132,8 +2363,14 @@ static bool robot_auto_bypass(const ROBOT_MODE_SM *control)
 
     robot_auto_returned = false;
     motion_set_base_speed(BENCH_BYPASS_SPEED_CMS);
-    return bench_execute_offset_stage(direction, angle, &plan) == MOTION_OK &&
-           robot_auto_returned && robot_auto_restore_heading(control, heading);
+    if (bench_execute_offset_stage(direction, angle, &plan) != MOTION_OK ||
+        !robot_auto_returned)
+        return false;   /* a wheel stall is recorded where it happens */
+    if (!robot_auto_restore_heading(control, heading)) {
+        robot_bypass_fail(WIFI_BYPASS_HEADING);
+        return false;
+    }
+    return true;
 }
 
 static bool robot_auto_close_scanner(void)
@@ -2219,6 +2456,7 @@ static bool robot_auto_run(const ROBOT_MODE_SM *control, bool scanner_inherited)
      * pending SET_MODE(MANUAL) and rearm the handheld-drive path. */
     if (!robot_auto_reap_scanner()) robot_auto_control_fault = true;
     robot_auto_running = false;
+    robot_bypass_end(completed && !robot_auto_control_fault);
     return completed && !robot_auto_control_fault;
 }
 #endif

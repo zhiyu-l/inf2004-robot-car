@@ -210,6 +210,16 @@ bool motion_is_busy(void);
 void motion_reset_encoders(void);
 
 /*
+ * Cumulative odometer (car-centre distance, mm), independent of the
+ * per-command distance above: not cleared by motion_execute() or
+ * motion_reset_encoders(). Reset sets zero at the current position;
+ * update samples the encoders, accumulates, and returns the total.
+ * Call from the motion-owning task, as the rest of this API.
+ */
+void motion_odometer_reset(void);
+uint32_t motion_odometer_update(void);
+
+/*
  * Concurrency contract:
  *
  * One task owns the motion API.

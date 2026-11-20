@@ -62,25 +62,43 @@ static UW get_bits(const UB *buf, UH *pos, UB nbits)
 	return v;
 }
 
+/* Wire width of each field in WIFI_TOPIC order, written out here from the
+   header's WIFI_BITS_* so the test does not reuse subsystem1.c's table. */
+static const UB test_bits[WIFI_TOPIC_COUNT] = {
+	WIFI_BITS_STATE, WIFI_BITS_DISTANCE_MM, WIFI_BITS_MOVE_MM,
+	WIFI_BITS_BYPASS_MM, WIFI_BITS_OBSTACLE_CM_X10,
+	WIFI_BITS_OBSTACLE_LIVE_CM_X10, WIFI_BITS_OBSTACLE_WIDTH_CM,
+	WIFI_BITS_OBSTACLE_EDGES, WIFI_BITS_OBSTACLE_STATUS,
+	WIFI_BITS_BYPASS_SIDE, WIFI_BITS_BYPASS_OFFSET_CM_X10,
+	WIFI_BITS_BYPASS_RESULT, WIFI_BITS_HEADING_ERR_X10, WIFI_BITS_FAULT,
+};
+static const UH test_max[WIFI_TOPIC_COUNT] = {
+	WIFI_MAX_STATE, WIFI_MAX_DISTANCE_MM, WIFI_MAX_MOVE_MM,
+	WIFI_MAX_BYPASS_MM, WIFI_MAX_OBSTACLE_CM_X10,
+	WIFI_MAX_OBSTACLE_LIVE_CM_X10, WIFI_MAX_OBSTACLE_WIDTH_CM,
+	WIFI_MAX_OBSTACLE_EDGES, WIFI_MAX_OBSTACLE_STATUS,
+	WIFI_MAX_BYPASS_SIDE, WIFI_MAX_BYPASS_OFFSET_CM_X10,
+	WIFI_MAX_BYPASS_RESULT, WIFI_MAX_HEADING_ERR_X10, WIFI_MAX_FAULT,
+};
+
 typedef struct {
-	UW seq, link, present, state, distance, hump, obstacle, obstacle_status,
-	   fault;
+	UW seq, link, present, fault;
+	UW v[WIFI_TOPIC_COUNT];
 	UH bits;		/* bits read: must be the whole frame */
 } FRAME_FIELDS;
 
 static void unpack(const UB *f, FRAME_FIELDS *o)
 {
 	UH pos = 0;
+	INT i;
 
 	o->seq      = get_bits(f, &pos, WIFI_BITS_SEQ);
 	o->link     = get_bits(f, &pos, WIFI_BITS_LINK);
 	o->present  = get_bits(f, &pos, WIFI_TOPIC_COUNT);
-	o->state    = get_bits(f, &pos, WIFI_BITS_STATE);
-	o->distance = get_bits(f, &pos, WIFI_BITS_DISTANCE_MM);
-	o->hump     = get_bits(f, &pos, WIFI_BITS_HUMP_PEAK_MM);
-	o->obstacle = get_bits(f, &pos, WIFI_BITS_OBSTACLE_CM_X10);
-	o->obstacle_status = get_bits(f, &pos, WIFI_BITS_OBSTACLE_STATUS);
-	o->fault    = get_bits(f, &pos, WIFI_BITS_FAULT);
+	for (i = 0; i < WIFI_TOPIC_COUNT; i++) {
+		o->v[i] = get_bits(f, &pos, test_bits[i]);
+	}
+	o->fault    = o->v[WIFI_TOPIC_FAULT];
 	o->bits     = pos;
 }
 
@@ -98,36 +116,48 @@ static void inject(WIFI_CMD_ID id, UB seq, H arg)
 /* Publish one value for every field, build a frame, unpack it and
    compare.  The WiFi-loss bit depends on the live link, so it is
    masked out of the fault comparison. */
-static BOOL frame_round_trip(INT state, INT dist, INT hump, INT obst,
-			     INT obst_status, INT fault)
+static BOOL frame_round_trip(const UW *vals)
 {
 	UB f[WIFI_FRAME_BYTES];
 	FRAME_FIELDS o;
+	INT i;
 
-	if (wifi_telemetry_publish(WIFI_TOPIC_STATE, state) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_DISTANCE_MM, dist) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_HUMP_PEAK_MM, hump) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10, obst) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_STATUS,
-				   obst_status) != E_OK ||
-	    wifi_telemetry_publish(WIFI_TOPIC_FAULT, fault) != E_OK) {
-		return FALSE;
+	for (i = 0; i < WIFI_TOPIC_COUNT; i++) {
+		if (wifi_telemetry_publish((WIFI_TOPIC)i, (INT)vals[i]) != E_OK) {
+			return FALSE;
+		}
 	}
 	if (wifi_build_frame(f, (INT)sizeof(f), TMO_FEVR) != WIFI_FRAME_BYTES) {
 		return FALSE;
 	}
 	unpack(f, &o);
-	return (o.present == 0x3FU && o.state == (UW)state &&
-		o.distance == (UW)dist && o.hump == (UW)hump &&
-		o.obstacle == (UW)obst &&
-		o.obstacle_status == (UW)obst_status &&
-		(o.fault & ~(UW)WIFI_FAULT_WIFI_LOSS) ==
-		((UW)fault & ~(UW)WIFI_FAULT_WIFI_LOSS) &&
-		o.link <= (UW)WIFI_LINK_RADIO_FAULT) ? TRUE : FALSE;
+	if (o.present != ((1U << WIFI_TOPIC_COUNT) - 1U) ||
+	    o.link > (UW)WIFI_LINK_RADIO_FAULT) {
+		return FALSE;
+	}
+	for (i = 0; i < WIFI_TOPIC_FAULT; i++) {
+		if (o.v[i] != vals[i]) return FALSE;
+	}
+	return ((o.fault & ~(UW)WIFI_FAULT_WIFI_LOSS) ==
+		(vals[WIFI_TOPIC_FAULT] & ~(UW)WIFI_FAULT_WIFI_LOSS)) ? TRUE : FALSE;
+}
+
+/* Fill vals: 0 = all zero, 1 = all max, 2 = alternating 1010... bits. */
+static void frame_pattern(UW *vals, INT kind)
+{
+	INT i;
+
+	for (i = 0; i < WIFI_TOPIC_COUNT; i++) {
+		vals[i] = (kind == 0) ? 0U :
+			  (kind == 1) ? (UW)test_max[i] :
+			  ((UW)0xAAAAU & (UW)test_max[i]);
+	}
+	vals[WIFI_TOPIC_FAULT] &= ~(UW)WIFI_FAULT_WIFI_LOSS;
 }
 
 EXPORT void subsystem1_test(void)
 {
+	UW vals[WIFI_TOPIC_COUNT];
 	WIFI_COMMAND c = {0};
 	WIFI_STATS before, after;
 	UB cmd[3];
@@ -269,14 +299,14 @@ EXPORT void subsystem1_test(void)
 		   (UH)(after.commands_rejected - before.commands_rejected) == 2U,
 		   "SET_MODE 0/1/2 accepted in order; 3 and -1 rejected and counted");
 
-	/* ---- Car mode reported to the handheld expires after 3 s ------- */
+	/* ---- Car mode reported to the handheld expires after 5 s ------- */
 
 	TEST_CHECK("S1-U33",
 		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 0) == WIFI_CAR_MODE_MANUAL &&
-		   wifi_car_mode_fresh(WIFI_CAR_MODE_AUTO, 3000) == WIFI_CAR_MODE_AUTO &&
-		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 3001) == WIFI_CAR_MODE_UNKNOWN &&
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_AUTO, 5000) == WIFI_CAR_MODE_AUTO &&
+		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 5001) == WIFI_CAR_MODE_UNKNOWN &&
 		   wifi_car_mode_fresh(WIFI_CAR_MODE_MANUAL, 0xFFFFFFFFU) == WIFI_CAR_MODE_UNKNOWN,
-		   "car mode is kept up to 3000 ms old, UNKNOWN after");
+		   "car mode is kept up to 5000 ms old, UNKNOWN after");
 
 	TEST_CHECK("S1-U11", sizeof(WIFI_COMMAND) == 4U,
 		   "WIFI_COMMAND queue message is 4 bytes (was 12)");
@@ -292,35 +322,42 @@ EXPORT void subsystem1_test(void)
 	     wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_CM_X10,
 				    WIFI_MAX_OBSTACLE_CM_X10 + 1) == E_PAR &&
 	     wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_STATUS,
-				    WIFI_MAX_OBSTACLE_STATUS + 1) == E_PAR;
+				    WIFI_MAX_OBSTACLE_STATUS + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_BYPASS_SIDE,
+				    WIFI_MAX_BYPASS_SIDE + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_OBSTACLE_WIDTH_CM,
+				    WIFI_MAX_OBSTACLE_WIDTH_CM + 1) == E_PAR &&
+	     wifi_telemetry_publish(WIFI_TOPIC_HEADING_ERR_X10,
+				    WIFI_MAX_HEADING_ERR_X10 + 1) == E_PAR;
 	TEST_CHECK("S1-U12", ok, "values outside their bit range are rejected");
 
 	/* S1-U13 (71 bits) retired: distance is now Buddy 2's 14-bit mm.
-	   S1-U23 (79 bits) retired: barcode field removed (no Buddy 3). */
-	TEST_CHECK("S1-U30", WIFI_FRAME_BITS == 72 && WIFI_FRAME_BYTES == 9,
-		   "telemetry frame is 72 bits = 9 bytes");
+	   S1-U23 (79 bits) retired: barcode field removed (no Buddy 3).
+	   20 Nov: hump peak removed (IMU does not detect humps); session/
+	   move/bypass distances, live range, width, edges, bypass side/
+	   offset/result and compass error added. */
+	TEST_CHECK("S1-U30", WIFI_FRAME_BITS == 149 && WIFI_FRAME_BYTES == 19,
+		   "telemetry frame is 149 bits = 19 bytes");
 
-	/* No barcode: 6 topics, FAULT is the last, and the fault field
-	   ends exactly at the end of the 9-byte frame. */
+	/* 14 topics, FAULT is the last, and the fault field ends exactly at
+	   the last frame bit. */
 	ok = (wifi_build_frame(f, (INT)sizeof(f), TMO_FEVR) == WIFI_FRAME_BYTES);
 	unpack(f, &o);
-	TEST_CHECK("S1-U34", ok && WIFI_TOPIC_COUNT == 6 &&
+	TEST_CHECK("S1-U34", ok && WIFI_TOPIC_COUNT == 14 &&
 		   WIFI_TOPIC_FAULT == WIFI_TOPIC_COUNT - 1 &&
-		   o.bits == WIFI_FRAME_BITS && sizeof(f) == 9U,
-		   "frame has no barcode field: 6 topics, fault ends at bit 71");
+		   o.bits == WIFI_FRAME_BITS && sizeof(f) == 19U,
+		   "frame: 14 topics, no hump peak, fault ends at bit 148");
 
-	TEST_CHECK("S1-U14", frame_round_trip(WIFI_MAX_STATE, WIFI_MAX_DISTANCE_MM,
-					     WIFI_MAX_HUMP_PEAK_MM,
-					     WIFI_MAX_OBSTACLE_CM_X10,
-					     WIFI_MAX_OBSTACLE_STATUS,
-					     WIFI_MAX_FAULT & ~WIFI_FAULT_WIFI_LOSS),
+	frame_pattern(vals, 1);
+	TEST_CHECK("S1-U14", frame_round_trip(vals),
 		   "frame round trip, every field at its maximum");
 
-	TEST_CHECK("S1-U15", frame_round_trip(0, 0, 0, 0, 0, 0),
+	frame_pattern(vals, 0);
+	TEST_CHECK("S1-U15", frame_round_trip(vals),
 		   "frame round trip, every field at 0 (no bleed between fields)");
 
-	TEST_CHECK("S1-U16", frame_round_trip(
-			5, 0x2AA, 0x55, 0xAAA, 5, 0x2AAA),
+	frame_pattern(vals, 2);
+	TEST_CHECK("S1-U16", frame_round_trip(vals),
 		   "frame round trip, alternating bit patterns");
 
 	/* ---- Change requirement: shared fault bitmask ----------------- */

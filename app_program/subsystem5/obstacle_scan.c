@@ -1111,3 +1111,93 @@ s5_profile_status_t s5_profile_plan_positioning(
     plan->rejection_reason = S5_PLAN_REJECTION_NONE;
     return S5_PROFILE_OK;
 }
+
+/*
+ * Obstacle width from the dense sweep (up to 255 samples, unlike
+ * s5_profile_geometry_from_scan, which takes 17 fully valid samples).
+ *
+ * The obstacle is the run of consecutive NEAR positions (>= 80% of pings
+ * near) around the nearest NEAR sample. Its width is the lateral span of
+ * that run. An edge counts as seen only when the position just beyond the
+ * run is positively FAR; a run that reaches the end of the sweep, or ends
+ * at an unclear position, may continue, so the width is then a minimum.
+ *
+ * edges: bit 0 = edge seen at the low-index (first) end of the run,
+ * bit 1 = edge seen at the high-index end. The caller maps index order
+ * to the physical side (dense sweep: low index = low pulse = RIGHT).
+ * Returns S5_PROFILE_OK with *width_cm_x10 = 0 when nothing is near.
+ */
+s5_profile_status_t s5_profile_width_from_sweep(
+    const s5_scan_sample_t *samples,
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t sample_count,
+    uint16_t *width_cm_x10,
+    uint8_t *edges
+)
+{
+    uint8_t nearest = sample_count;
+    uint8_t first;
+    uint8_t last;
+    uint8_t i;
+    int16_t lateral;
+    int16_t min_lateral;
+    int16_t max_lateral;
+
+    if (samples == 0 || near_counts == 0 || valid_counts == 0 ||
+        width_cm_x10 == 0 || edges == 0 || sample_count == 0U) {
+        return S5_PROFILE_INVALID;
+    }
+    *width_cm_x10 = 0U;
+    *edges = 0U;
+
+    for (i = 0U; i < sample_count; i++) {
+        if (samples[i].valid != 0U &&
+            s5_scan_position_is_near(near_counts[i], valid_counts[i]) &&
+            (nearest == sample_count ||
+             samples[i].distance_cm_x10 < samples[nearest].distance_cm_x10)) {
+            nearest = i;
+        }
+    }
+    if (nearest == sample_count) return S5_PROFILE_OK;
+
+    first = nearest;
+    while (first > 0U && samples[first - 1U].valid != 0U &&
+           s5_scan_position_is_near(near_counts[first - 1U],
+                                    valid_counts[first - 1U])) {
+        first--;
+    }
+    last = nearest;
+    while ((uint8_t)(last + 1U) < sample_count &&
+           samples[last + 1U].valid != 0U &&
+           s5_scan_position_is_near(near_counts[last + 1U],
+                                    valid_counts[last + 1U])) {
+        last++;
+    }
+
+    if (first > 0U &&
+        s5_scan_position_is_far(near_counts[first - 1U],
+                                valid_counts[first - 1U])) {
+        *edges |= 1U;
+    }
+    if ((uint8_t)(last + 1U) < sample_count &&
+        s5_scan_position_is_far(near_counts[last + 1U],
+                                valid_counts[last + 1U])) {
+        *edges |= 2U;
+    }
+
+    if (!s5_scan_lateral_cm_x10(&samples[first], &lateral)) {
+        return S5_PROFILE_INVALID;
+    }
+    min_lateral = lateral;
+    max_lateral = lateral;
+    for (i = first; i <= last; i++) {
+        if (!s5_scan_lateral_cm_x10(&samples[i], &lateral)) {
+            return S5_PROFILE_INVALID;
+        }
+        if (lateral < min_lateral) min_lateral = lateral;
+        if (lateral > max_lateral) max_lateral = lateral;
+    }
+    *width_cm_x10 = (uint16_t)(max_lateral - min_lateral);
+    return S5_PROFILE_OK;
+}

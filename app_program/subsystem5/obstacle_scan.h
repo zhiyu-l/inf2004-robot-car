@@ -237,4 +237,16 @@ s5_profile_status_t s5_profile_plan_positioning(
     s5_positioning_plan_t *plan
 );
 
+/* Obstacle width from the dense sweep: lateral span of the NEAR run around
+ * the nearest NEAR sample. edges bit 0/1 = low-/high-index edge positively seen;
+ * without both edges the width is only a minimum. 0 = nothing near. */
+s5_profile_status_t s5_profile_width_from_sweep(
+    const s5_scan_sample_t *samples,
+    const uint8_t *near_counts,
+    const uint8_t *valid_counts,
+    uint8_t sample_count,
+    uint16_t *width_cm_x10,
+    uint8_t *edges
+);
+
 #endif

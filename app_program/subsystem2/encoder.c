@@ -42,6 +42,15 @@ static volatile int16_t left_count = 0;
 static volatile int16_t right_count = 0;
 
 /*
+ * Odometer counts: signed edge totals since encoder_init().
+ * encoder_reset_counts() does NOT clear these, so a reader can
+ * accumulate distance across motion commands. Only the ISR writes them.
+ * int32 wraps after ~2^31 edges (thousands of km): not a practical limit.
+ */
+static volatile int32_t left_odometer = 0;
+static volatile int32_t right_odometer = 0;
+
+/*
  * Packed application flags:
  * ready  : 1 bit
  * faults : 2 bits
@@ -134,6 +143,7 @@ static void encoder_inthdr(UINT intno)
 
     if ((pending & ENC_LEFT_RISE) != 0U)
     {
+        left_odometer += ((inputs & (1U << ENC_LEFT_B_PIN)) != 0U) ? 1 : -1;
         encoder_update_count(
             &left_count,
             (inputs & (1U << ENC_LEFT_B_PIN)) != 0U,
@@ -143,6 +153,7 @@ static void encoder_inthdr(UINT intno)
 
     if ((pending & ENC_RIGHT_RISE) != 0U)
     {
+        right_odometer += ((inputs & (1U << ENC_RIGHT_B_PIN)) != 0U) ? 1 : -1;
         encoder_update_count(
             &right_count,
             (inputs & (1U << ENC_RIGHT_B_PIN)) != 0U,
@@ -262,6 +273,29 @@ void encoder_get_counts(ENCODER_COUNTS *counts)
     counts->left = left_count;
     counts->right = right_count;
     counts->faults = g_encoder_flags.faults;
+
+    EnableInt(ENC_IRQ_NUMBER, ENC_IRQ_PRIORITY);
+}
+
+void encoder_get_odometer(int32_t *left, int32_t *right)
+{
+    if (left == 0 || right == 0)
+    {
+        return;
+    }
+
+    if (g_encoder_flags.ready == 0U)
+    {
+        *left = 0;
+        *right = 0;
+        return;
+    }
+
+    /* Same-core, single-owner task context, as encoder_get_counts(). */
+    DisableInt(ENC_IRQ_NUMBER);
+
+    *left = left_odometer;
+    *right = right_odometer;
 
     EnableInt(ENC_IRQ_NUMBER, ENC_IRQ_PRIORITY);
 }

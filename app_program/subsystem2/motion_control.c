@@ -276,18 +276,43 @@ static uint32_t motion_turn_target_mm(
     );
 }
 
-static INT motion_turn_approach_duty(INT duty, uint32_t remaining_mm)
+/*
+ * Per-wheel trim for an in-place turn. Each wheel gets the same trim it
+ * gets when driving straight in that direction: in a spin one wheel runs
+ * forward and the other backward. The right motor is weak in reverse
+ * (BACKWARD_RIGHT_TRIM_DUTY), and without this trim it stalled in RIGHT
+ * turns, aborting AUTO with encoder inactivity.
+ *   TURN_LEFT : left backward, right forward
+ *   TURN_RIGHT: left forward,  right backward
+ */
+static INT motion_turn_wheel_trim(motion_state_t state, bool left_wheel)
+{
+    if (state == MOTION_TURN_LEFT)
+    {
+        return left_wheel ? BACKWARD_LEFT_TRIM_DUTY : FORWARD_RIGHT_TRIM_DUTY;
+    }
+    return left_wheel ? FORWARD_LEFT_TRIM_DUTY : BACKWARD_RIGHT_TRIM_DUTY;
+}
+
+/*
+ * Ramp one wheel's turn duty down over the last TURN_SLOWDOWN_REMAINING_MM.
+ * floor = TURN_MIN_APPROACH_DUTY + that wheel's trim, so the ramp never
+ * removes the trim a weak wheel needs to keep moving.
+ */
+static INT motion_turn_approach_duty(INT duty, uint32_t remaining_mm,
+                                     INT trim)
 {
     uint32_t magnitude = (uint32_t)(duty < 0 ? -duty : duty);
+    uint32_t floor_magnitude = TURN_MIN_APPROACH_DUTY + (uint32_t)trim;
     uint32_t ramped_magnitude;
 
     if (remaining_mm >= TURN_SLOWDOWN_REMAINING_MM ||
-        magnitude <= TURN_MIN_APPROACH_DUTY) {
+        magnitude <= floor_magnitude) {
         return duty;
     }
 
-    ramped_magnitude = TURN_MIN_APPROACH_DUTY +
-        ((magnitude - TURN_MIN_APPROACH_DUTY) * remaining_mm) /
+    ramped_magnitude = floor_magnitude +
+        ((magnitude - floor_magnitude) * remaining_mm) /
             TURN_SLOWDOWN_REMAINING_MM;
     return duty < 0 ? -(INT)ramped_magnitude : (INT)ramped_magnitude;
 }
@@ -465,9 +490,11 @@ void motion_update(void)
         remaining_mm = (UINT)g_motion.target_mm -
             (UINT)g_motion.distance_mm;
         turn_left_duty = motion_turn_approach_duty(
-            (INT)g_motion.left_duty, remaining_mm);
+            (INT)g_motion.left_duty, remaining_mm,
+            motion_turn_wheel_trim((motion_state_t)g_motion.state, true));
         turn_right_duty = motion_turn_approach_duty(
-            (INT)g_motion.right_duty, remaining_mm);
+            (INT)g_motion.right_duty, remaining_mm,
+            motion_turn_wheel_trim((motion_state_t)g_motion.state, false));
         error_um =
             (int32_t)motion_ticks_to_um(
                 counts.left,
@@ -590,8 +617,9 @@ motion_status_t turn_left(float angle_deg)
     return motion_begin(
         MOTION_TURN_LEFT,
         target_mm,
-        -(duty + TURN_TRIM_DUTY),
-        duty
+        -(duty + TURN_TRIM_DUTY +
+          motion_turn_wheel_trim(MOTION_TURN_LEFT, true)),
+        duty + motion_turn_wheel_trim(MOTION_TURN_LEFT, false)
     );
 }
 
@@ -626,8 +654,9 @@ motion_status_t turn_right(float angle_deg)
     return motion_begin(
         MOTION_TURN_RIGHT,
         target_mm,
-        duty + TURN_TRIM_DUTY,
-        -duty
+        duty + TURN_TRIM_DUTY +
+            motion_turn_wheel_trim(MOTION_TURN_RIGHT, true),
+        -(duty + motion_turn_wheel_trim(MOTION_TURN_RIGHT, false))
     );
 }
 
@@ -717,12 +746,14 @@ motion_status_t motion_set_base_speed(float speed_cms)
         right_duty = -(duty + BACKWARD_RIGHT_TRIM_DUTY);
         break;
     case MOTION_TURN_LEFT:
-        left_duty = -(duty + TURN_TRIM_DUTY);
-        right_duty = duty;
+        left_duty = -(duty + TURN_TRIM_DUTY +
+                      motion_turn_wheel_trim(MOTION_TURN_LEFT, true));
+        right_duty = duty + motion_turn_wheel_trim(MOTION_TURN_LEFT, false);
         break;
     case MOTION_TURN_RIGHT:
-        left_duty = duty + TURN_TRIM_DUTY;
-        right_duty = -duty;
+        left_duty = duty + TURN_TRIM_DUTY +
+                    motion_turn_wheel_trim(MOTION_TURN_RIGHT, true);
+        right_duty = -(duty + motion_turn_wheel_trim(MOTION_TURN_RIGHT, false));
         break;
     default:
         motion_stop();
@@ -839,4 +870,55 @@ void motion_reset_encoders(void)
     g_motion.state =
         (g_motion.faults != MOTION_FAULT_NONE) ?
         MOTION_FAULT : MOTION_STOPPED;
+}
+
+/*
+ * Odometer: car-centre distance travelled since motion_odometer_reset().
+ *
+ * Built on encoder_get_odometer(), which motion_execute() and
+ * motion_reset_encoders() never clear, so the total survives every
+ * command boundary and also counts MANUAL driving (direct motor duty).
+ *
+ * Wheel sign convention, measured on the car: driving FORWARD makes the
+ * left count fall and the right count rise (e.g. "encoder delta L=-1174
+ * R=1147"). Centre travel per sample is therefore |dR - dL| / 2 edges.
+ * A spin in place moves both counts the same way and adds ~0.
+ * Reverse travel is added as distance too (absolute value per sample),
+ * so sample often (each control-loop pass) to avoid cancellation.
+ */
+#define ODOMETER_LEFT_FORWARD_SIGN   (-1)
+#define ODOMETER_RIGHT_FORWARD_SIGN  (1)
+
+static int32_t g_odometer_last_left;
+static int32_t g_odometer_last_right;
+static uint64_t g_odometer_um;
+
+void motion_odometer_reset(void)
+{
+    encoder_get_odometer(&g_odometer_last_left, &g_odometer_last_right);
+    g_odometer_um = 0U;
+}
+
+uint32_t motion_odometer_update(void)
+{
+    int32_t left;
+    int32_t right;
+    int32_t centre_x2;
+    uint32_t edges_x2;
+
+    encoder_get_odometer(&left, &right);
+
+    centre_x2 =
+        ODOMETER_LEFT_FORWARD_SIGN * (int32_t)(left - g_odometer_last_left) +
+        ODOMETER_RIGHT_FORWARD_SIGN * (int32_t)(right - g_odometer_last_right);
+    g_odometer_last_left = left;
+    g_odometer_last_right = right;
+
+    edges_x2 = (centre_x2 < 0) ? (uint32_t)(-centre_x2) : (uint32_t)centre_x2;
+
+    /* Both wheels share the same counts per revolution today. */
+    g_odometer_um += ((uint64_t)edges_x2 * WHEEL_CIRCUMFERENCE_UM) /
+                     (2U * LEFT_COUNTS_PER_REV);
+
+    return (uint32_t)(g_odometer_um / 1000U);
 }

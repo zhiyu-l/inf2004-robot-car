@@ -77,4 +77,12 @@ void encoder_get_counts(ENCODER_COUNTS *counts);
  */
 void encoder_reset_counts(void);
 
+/*
+ * Signed edge totals per wheel since encoder_init().
+ * Unlike the per-command counts, these are never cleared by
+ * encoder_reset_counts(); callers take differences between samples.
+ * Same-core, single-owner task context, as encoder_get_counts().
+ */
+void encoder_get_odometer(int32_t *left, int32_t *right);
+
 #endif /* ENCODER_H */

@@ -714,9 +714,16 @@ REMOTE_ROWS = [("ip", "IP"), ("heard", "Last heard"), ("wifi", "WiFi"),
                ("reach", "Car answers"), ("disc", "Discovery"),
                ("cmd", "Last command"), ("health", "Restarts / lost")]
 TEL_ROWS = [("seq", "seq"), ("link", "link"), ("state", "state"),
-            ("distance_mm", "distance"), ("hump_peak_mm", "hump peak"),
-            ("obstacle_cm_x10", "obstacle"), ("fault", "fault"),
-            ("age", "received")]
+            ("distance_mm", "session distance"), ("move_mm", "move distance"),
+            ("bypass_mm", "bypass distance"),
+            ("obstacle_cm_x10", "obstacle (detected)"),
+            ("obstacle_live_cm_x10", "obstacle (live)"),
+            ("obstacle_width_cm", "obstacle width"),
+            ("obstacle_status", "bypass phase"),
+            ("bypass_side", "bypass side / offset"),
+            ("bypass_result", "bypass result"),
+            ("heading_err_x10", "compass error"),
+            ("fault", "fault"), ("age", "received")]
 
 
 class Dashboard:
@@ -996,9 +1003,12 @@ class Dashboard:
                    command=self.do_status).pack(side="left")
         ttk.Button(g, text="Telemetry once", takefocus=False,
                    command=self.do_tel_once).pack(side="left", padx=6)
-        self.watch = tk.BooleanVar(value=False)
+        # Live telemetry is on by default; untick to stop polling.
+        self.watch = tk.BooleanVar(value=True)
+        self.watch_running = False
         ttk.Checkbutton(g, text="live telemetry (1 s)", variable=self.watch,
-                        takefocus=False, command=self.watch_tick).pack(side="left")
+                        takefocus=False, command=self.watch_start).pack(side="left")
+        self.root.after(1000, self.watch_start)
         ttk.Button(g, text="PING", width=6, takefocus=False,
                    command=lambda: self.do_cmd("ping")).pack(side="left", padx=(6, 0))
         self.adv.append(g)
@@ -1031,7 +1041,7 @@ class Dashboard:
         self.update_min_sizes()
 
     def _telemetry(self, parent):
-        f = ttk.LabelFrame(parent, text="Car telemetry (9-byte frame, decoded)",
+        f = ttk.LabelFrame(parent, text=f"Car telemetry ({wt.FRAME_BYTES}-byte frame, decoded)",
                            padding=8)
         self.tel = ResponsiveKV(f, TEL_ROWS + [("raw", "raw")])
         self.tel.val_w["raw"].configure(font=FONT_MONO)
@@ -1274,8 +1284,16 @@ class Dashboard:
             self.tel_pending = True
             self.jobs.put(("tel", h, "GET", "/telemetry", None, ""))
 
+    def watch_start(self):
+        """Start the 1 s poll unless one is already running, so ticking the
+        box off and on again quickly cannot start a second loop."""
+        if self.watch.get() and not self.watch_running:
+            self.watch_running = True
+            self.watch_tick()
+
     def watch_tick(self):
         if not self.watch.get():
+            self.watch_running = False
             return
         if self.host.get().strip():
             self.do_tel_once()
@@ -1740,9 +1758,38 @@ class Dashboard:
         self.tel.set("state", val("state", lambda v: (
             f"{wt.STATE_NAMES[v]} ({v})" if v < len(wt.STATE_NAMES) else f"? ({v})")))
         self.tel.set("distance_mm", val("distance_mm", lambda v: f"{v} mm"))
-        self.tel.set("hump_peak_mm", val("hump_peak_mm", lambda v: f"{v} mm"))
-        self.tel.set("obstacle_cm_x10",
-                     val("obstacle_cm_x10", lambda v: f"{v // 10}.{v % 10} cm"))
+        self.tel.set("move_mm", val("move_mm", lambda v: f"{v} mm"))
+        self.tel.set("bypass_mm", val("bypass_mm", lambda v: f"{v} mm"))
+        cm = lambda v: f"{v // 10}.{v % 10} cm"
+        self.tel.set("obstacle_cm_x10", val("obstacle_cm_x10", cm))
+        self.tel.set("obstacle_live_cm_x10", val("obstacle_live_cm_x10", cm))
+
+        def width(v):
+            if v == 0:
+                return "not measured"
+            edges = f["obstacle_edges"] if present.get("obstacle_edges") else 0
+            if edges == 3:
+                return f"{v} cm"
+            seen = {1: "left edge only", 2: "right edge only"}.get(edges, "no edges")
+            return f">= {v} cm ({seen})"
+        self.tel.set("obstacle_width_cm", val("obstacle_width_cm", width))
+        self.tel.set("obstacle_status", val("obstacle_status", lambda v: (
+            f"{wt.OBSTACLE_STATUS_NAMES[v]} ({v})")))
+
+        def side(v):
+            name = wt.SIDE_NAMES[v] if v < len(wt.SIDE_NAMES) else f"? ({v})"
+            if present.get("bypass_offset_cm_x10") and v:
+                o = f["bypass_offset_cm_x10"]
+                return f"{name}, {o // 10}.{o % 10} cm"
+            return name
+        self.tel.set("bypass_side", val("bypass_side", side))
+        res = f["bypass_result"]
+        self.tel.set("bypass_result", val("bypass_result", lambda v: (
+            f"{wt.BYPASS_RESULT_NAMES[v]} ({v})")),
+            COL["ok"] if present.get("bypass_result") and res == 2 else
+            COL["bad"] if present.get("bypass_result") and res >= 3 else "")
+        self.tel.set("heading_err_x10", val("heading_err_x10", lambda v: (
+            f"{(v - wt.HEADING_BIAS) / 10:+.1f} deg (limit 5.0)")))
         fault = f["fault"]
         bits = [("WIFI_LOSS" if b == 15 else f"bit {b}")
                 for b in range(16) if fault & (1 << b)]
