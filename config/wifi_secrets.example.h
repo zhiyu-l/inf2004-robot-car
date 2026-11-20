@@ -15,12 +15,6 @@
 #define WIFI_SSID     "your-network-name"
 #define WIFI_PASSWORD "your-network-password"
 
-/* Only used when built with MQTT=1 (also requires NET=lwip). */
-#define MQTT_BROKER_IP   "192.168.1.10"
-#define MQTT_BROKER_PORT 1883
-#define MQTT_CLIENT_ID   "mtk3smp-pico"
-#define MQTT_TOPIC       "mtk3smp-pico/heartbeat"
-
 /* Only used when built with REST=server or REST=client (also requires
  * NET=lwip).  The remote finds the car by itself: the car broadcasts a
  * 1-byte beacon on UDP 5141 every second and the remote talks to whoever

@@ -17,7 +17,7 @@ subsystem, ask its owner or open a pull request for them to review.
 
 | # | Subsystem (what it does) | Student ID | GitHub username | Code | Tests |
 |---|---|---|---|---|---|
-| 1 | WiFi, MQTT commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
+| 1 | WiFi, REST commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
 | 2 | *example:* Producer: makes a sample every 300 ms | | | `app_program/subsystem2/` | `testing/subsystem2/` |
 | 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
 | 4 | *example:* Monitor: prints reports | | | `app_program/subsystem4/` | `testing/subsystem4/` |
@@ -112,13 +112,13 @@ the drivers have no locking to stop it.
 | SPI1 | | | |
 | ADC | | | GP26–GP28 |
 | PWM slices (list) | | | |
-| WiFi radio, TCP/IP, MQTT | *kernel* | `cyw43_utk_task` (built in) | GP23–25, GP29 |
+| WiFi radio, TCP/IP, REST | *kernel* | `cyw43_utk_task` (built in) | GP23–25, GP29 |
 
-### WiFi and MQTT are special
+### WiFi and REST are special
 
 The radio and the network stack belong to the kernel's built-in WiFi service
 task, `cyw43_utk_task` (`lib/libwifi/sysdepend/pico_rp2040/`). **No student
-task may call `cyw43_...`, lwIP or MQTT functions, not even from a
+task may call `cyw43_...`, lwIP or REST functions, not even from a
 "WiFi subsystem".** The calls are not safe from any other task, on either core.
 
 What students *can* do:
@@ -130,14 +130,13 @@ What students *can* do:
   cyw43_utk_get_status(&st);   /* st.ready, st.link_status, st.ip_addr, ... */
   ```
 - **Send or receive data over the network** by adding code that *runs
-  inside the service task*. The MQTT client is in
-  `lib/liblwip/sysdepend/pico_rp2040/mqtt_utk.c`. It publishes a heartbeat
-  today. A "cloud / reporting" subsystem would add a kernel object
-  (e.g. a message buffer) that application tasks fill. The MQTT code then
-  reads it with `TMO_POL` (never blocking) and publishes it.
+  inside the service task*. The REST server and client are in
+  `lib/liblwip/sysdepend/pico_rp2040/rest_utk_server.c` and
+  `rest_utk_client.c`; they call subsystem 1's `rest_utk_app_*` hooks,
+  which never block (`TMO_POL`). (MQTT was removed on 20 Nov.)
   Because this changes shared library code, **agree it with the team and
   the instructor first**, and record it as an interface in section 5.
-  It needs the `NET=lwip MQTT=1` build (README section 3).
+  It needs the `NET=lwip REST=server|client` build (README section 4).
 
 ## 4. Task priorities
 
@@ -167,8 +166,8 @@ sends to it or waits on it. Agree on the data format before coding.
 | IF-03 | S3 → S4 | message buffer + event flag (owned by S4) | `mbf_summary`, `flg_events` | text line ≤ `S4_SUMMARY_MAX` bytes, then `FLG_BATCH` | *example* |
 | IF-04 | S4 → S3 | shared data under a mutex (owned by S3) | `app_stats`, `mtx_stats` | `APP_STATS`, read only while locked | *example* |
 | IF-05 | — | *removed 2026-10-28* | — | S4 no longer pauses an LED task: subsystem 1 is now WiFi | — |
-| IF-06 | any → S1 | function + mutex (owned by S1) | `wifi_telemetry_publish()` → packed `latest` → 9-byte frame on `car22/telemetry` (MQTT) or `GET /telemetry` (REST) every 1 s | `WIFI_TOPIC` + value within its bit range (`WIFI_MAX_*` in `subsystem1.h`, else `E_PAR`); latest value wins; not from ISRs | zhiyu-l |
-| IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary MQTT `car22/cmd` or REST `POST /cmd`; ids STOP, START, PING, ESTOP, DRIVE (arg = movement bit 0, steering bits 1-2, packed with `WIFI_DRIVE_ARG()`, values `WIFI_DRIVE_MOVE_*` / `WIFI_DRIVE_STEER_*`); `E_TMOUT` = none | zhiyu-l |
+| IF-06 | any → S1 | function + mutex (owned by S1) | `wifi_telemetry_publish()` → packed `latest` → 19-byte frame from `GET /telemetry` (REST) | `WIFI_TOPIC` + value within its bit range (`WIFI_MAX_*` in `subsystem1.h`, else `E_PAR`); latest value wins; not from ISRs | zhiyu-l |
+| IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary REST `POST /cmd`; ids STOP, START, PING, ESTOP, DRIVE (arg = movement bit 0, steering bits 1-2, packed with `WIFI_DRIVE_ARG()`, values `WIFI_DRIVE_MOVE_*` / `WIFI_DRIVE_STEER_*`); `E_TMOUT` = none | zhiyu-l |
 | IF-08 | S1 → Safety Monitor | event flag (owner TBD, team) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP, Safety Monitor clears it; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
 
 Each interface is tested by at least one integration test

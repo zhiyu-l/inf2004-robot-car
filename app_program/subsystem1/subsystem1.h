@@ -20,7 +20,6 @@
    other subsystem (TEAM.md section 4 lists bands 12-21). */
 #define WIFI_PRI_MAIN 22
 
-#define WIFI_FRAME_DEPTH     4	/* telemetry frames held while offline */
 #define WIFI_RX_DEPTH        8	/* commands waiting for the controller  */
 #define WIFI_TX_CMD_DEPTH    8	/* REST client: commands waiting to send */
 #define WIFI_FRAME_PERIOD_MS 1000
@@ -111,7 +110,7 @@ enum {
 #define WIFI_EVT_ESTOP_REQ         (1U << 16)
 
 /* ------------------------------------------------------------------ *
- *  Telemetry payload: MQTT topic car22/telemetry, or REST GET /telemetry
+ *  Telemetry payload: REST GET /telemetry
  *
  *  WIFI_FRAME_BYTES bytes, packed LSB-first with masks and shifts:
  *  bit n of the frame is bit (n % 8) of byte (n / 8).  Fields follow the
@@ -133,7 +132,7 @@ enum {
  *    bits 119-121  bypass_result
  *    bits 122-132  heading_err_x10     (+ WIFI_HEADING_BIAS)
  *    bits 133-148  fault               (WIFI_FAULT_WIFI_LOSS set while offline)
- *  149 bits -> 19 bytes.  tools/wifi_mqtt_tool.py decodes it: change both
+ *  149 bits -> 19 bytes.  tools/wifi_tool.py decodes it: change both
  *  together, and reflash BOTH Picos (the remote checks the length).
  * ------------------------------------------------------------------ */
 #define WIFI_BITS_SEQ    8
@@ -150,7 +149,7 @@ enum {
 #define WIFI_FRAME_BYTES ((WIFI_FRAME_BITS + 7) / 8)	/* 149 bits -> 19 */
 
 /* ------------------------------------------------------------------ *
- *  Commands (MQTT car22/cmd, or REST POST /cmd)        3 bits (<= 8)
+ *  Commands (REST POST /cmd)                          3 bits (<= 8)
  *
  *  Payload / body: byte 0 = id (bits 0-2) | seq (bits 3-7);
  *  optional bytes 1-2 = signed 16-bit argument, little-endian.
@@ -256,8 +255,7 @@ enum {
 typedef struct {
    UH published;		/* telemetry values accepted              */
    UH range_errors;		/* telemetry values rejected (out of range) */
-   UH dropped;			/* frames discarded, queue full (offline) */
-   UH sent;			/* frames sent: MQTT publish, REST reply  */
+   UH sent;			/* frames sent: REST /telemetry replies   */
    UH send_failed;
    UH commands_received;
    UH commands_rejected;	/* bad length or id                       */
@@ -272,7 +270,7 @@ typedef struct {
 IMPORT ER wifi_telemetry_publish(WIFI_TOPIC topic, INT value);
 
 /* Next command for the Vehicle Controller; E_TMOUT if none.  Commands
-   arrive over MQTT (car22/cmd) or REST (POST /cmd), same format. */
+   arrive over REST (POST /cmd). */
 IMPORT ER wifi_command_poll(WIFI_COMMAND *cmd);
 
 /* Remote-control side (REST=client image only): queue a command for the
@@ -296,7 +294,7 @@ IMPORT UB wifi_car_reported_mode(void);
    flag created by its owner (team decision pending).  Call once after
    creating it; 0 detaches.  From then on WiFi:
      - sets WIFI_FAULT_WIFI_LOSS while the link is not CONNECTED (no
-       MQTT broker and no REST peer), clears it when the link is back,
+       REST peer), clears it when the link is back,
        and re-checks it every 100 ms;
      - sets WIFI_EVT_ESTOP_REQ as soon as an ESTOP command arrives
        (the command is still queued for the Vehicle Controller as well;

@@ -49,7 +49,7 @@ First run on Windows: allow Python through the firewall when asked
 ("Private networks"), or no packets will arrive.
 
 The bit layouts and packet parsing are imported from netlog_listen.py and
-wifi_mqtt_tool.py, so there is still only one copy of each.
+wifi_tool.py, so there is still only one copy of each.
 """
 
 import argparse
@@ -72,7 +72,7 @@ from tkinter import filedialog, ttk
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOL_DIR)
 import netlog_listen as nl      # noqa: E402  parse_packet, handle
-import wifi_mqtt_tool as wt     # noqa: E402  pack_command, unpack_bits, ...
+import wifi_tool as wt          # noqa: E402  pack_command, unpack_bits, ...
 
 NETLOG_PORT = nl.DEFAULT_PORT   # NETLOG_PORT in netlog_utk.h
 BEACON_PORT = 5141              # REST_DISC_PORT in rest_utk.h
@@ -82,9 +82,9 @@ STALE_S = 3.0                   # "last heard" older than this = offline
 REST_TIMEOUT_S = 3.0
 SECRETS_PATH = os.path.join(TOOL_DIR, "..", "config", "wifi_secrets.h")
 # Official builds (README section 4).  PICO_SDK_PATH comes from your shell.
-REMOTE_BUILD = ("make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=client WIFI_ONLY=1 "
+REMOTE_BUILD = ("make -j8 WIFI=cyw43 NET=lwip REST=client WIFI_ONLY=1 "
                 "REMOTE_DRIVE_TEST=0 TEST=0 SMP=0")
-CAR_BUILD = ("make -j8 WIFI=cyw43 NET=lwip MQTT=0 REST=server WIFI_ONLY=0 "
+CAR_BUILD = ("make -j8 WIFI=cyw43 NET=lwip REST=server WIFI_ONLY=0 "
              "REMOTE_DRIVE_TEST=1 TEST=0 SMP=0")
 # The car stops if no DRIVE arrives for 700 ms (ROBOT_CMD_TIMEOUT_MS), so
 # "hold to drive" resends well inside that.

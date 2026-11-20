@@ -31,8 +31,8 @@
  * implementation #defines bare _B/_C/_L/_N/_P/_S/_U/_X bitmask macros for
  * its internal character-class table. tk/typedef.h uses those exact names
  * (_B, _H, _W, _D, ...) as volatile-qualified type names, so any file that
- * ends up seeing both (e.g. mqtt_utk.c, which needs lwip/apps/mqtt.h and
- * tm/tmonitor.h together) fails to parse tk/typedef.h with something like
+ * ends up seeing both (an lwIP port file that also includes
+ * tm/tmonitor.h) fails to parse tk/typedef.h with something like
  * "expected identifier ... before numeric constant". LWIP_NO_CTYPE_H makes
  * lwip/arch.h use its own inline lwip_isdigit()-style helpers instead. */
 #define LWIP_NO_CTYPE_H             1
@@ -50,10 +50,9 @@
  * themselves, with nothing spare for anything built on top. Every
  * sys_timeout() user above the stack has to be added here or the pool runs
  * dry and lwip_utk_assert() halts with "pool MEMP_SYS_TIMEOUT is empty":
- * mqtt.c arms its own cyclic keepalive timer per client, and mqtt_utk.c adds
- * the heartbeat chain plus a connect-retry timer; the REST client
- * (rest_utk_client.c) adds its 100 ms tick. Six covers MQTT and REST together with
- * room to spare; each slot is only a few bytes. */
+ * the REST client (rest_utk_client.c) adds its 100 ms tick.  Six (sized
+ * when MQTT was also built; MQTT was removed) leaves room to spare; each
+ * slot is only a few bytes. */
 #define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 6)
 
 #define LWIP_ARP                    1

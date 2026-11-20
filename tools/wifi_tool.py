@@ -1,53 +1,36 @@
 #!/usr/bin/env python3
 """
-wifi_mqtt_tool.py - laptop side of the Buddy 1 WiFi/MQTT link (car22).
+wifi_tool.py - laptop side of the Buddy 1 WiFi link (car22), over REST.
 
-Since the minimum-bit change requirement, the car sends and expects compact
-BINARY payloads, so mosquitto_pub -m "stop" and plain mosquitto_sub no
-longer work on their own.  This tool packs commands and unpacks telemetry
-using the same bit layout as app_program/subsystem1/subsystem1.h.
-If you change a WIFI_BITS_* value there, change FRAME_FIELDS here too.
+The car sends and expects compact BINARY payloads.  This tool packs
+commands and unpacks telemetry using the same bit layout as
+app_program/subsystem1/subsystem1.h.  If you change a WIFI_BITS_* value
+there, change FRAME_FIELDS here too.  pico_dashboard.py imports it.
+(MQTT was removed on 20 Nov; this file used to be the MQTT tool.)
 
-No install needed for the mosquitto workflow (Python 3 standard library):
+Standard library only.  The car runs REST=server on port 8080; the laptop
+acts as the REST client, so the car can be tested on its own before the
+second Pico is involved:
+    python tools/wifi_tool.py rest-cmd stop --arg 7 --host <car-ip>
+    python tools/wifi_tool.py rest-cmd start --host <car-ip>
+    python tools/wifi_tool.py rest-cmd drive --mode forward_left --throttle 8 --host <car-ip>
+    python tools/wifi_tool.py rest-cmd set_mode --to auto --host <car-ip>
+    python tools/wifi_tool.py rest-telemetry --host <car-ip> --watch
+    python tools/wifi_tool.py rest-status --host <car-ip>
 
-  Send a command (writes a binary file, then let mosquitto send it):
-    python tools/wifi_mqtt_tool.py cmd stop --arg 7 --out cmd.bin
-    mosquitto_pub -h <broker> -t car22/cmd -f cmd.bin
-
-  Watch telemetry (mosquitto prints each payload as hex, this decodes it):
-    mosquitto_sub -h <broker> -t car22/telemetry -t mtk3smp-pico/heartbeat -F "%t %x" | python tools/wifi_mqtt_tool.py decode
-
-  Decode one payload by hand:
-    python tools/wifi_mqtt_tool.py decode --hex 0c08...
-
-Optional direct mode (pip install paho-mqtt):
-    python tools/wifi_mqtt_tool.py send estop --host <broker>
-    python tools/wifi_mqtt_tool.py listen --host <broker>
-
-REST mode (make NET=lwip REST=server on the car; standard library only).
-The laptop acts as the REST client, so the car can be tested on its own
-before the second Pico is involved:
-    python tools/wifi_mqtt_tool.py rest-cmd stop --arg 7 --host <car-ip>
-    python tools/wifi_mqtt_tool.py rest-cmd start --host <car-ip>
-    python tools/wifi_mqtt_tool.py rest-cmd drive --mode forward_left --throttle 8 --host <car-ip>
-    python tools/wifi_mqtt_tool.py rest-cmd set_mode --to auto --host <car-ip>
-    python tools/wifi_mqtt_tool.py rest-telemetry --host <car-ip> --watch
-    python tools/wifi_mqtt_tool.py rest-status --host <car-ip>
+Decode one telemetry frame by hand:
+    python tools/wifi_tool.py decode --hex 0c08...
 
 Check the packer and unpacker agree with each other:
-    python tools/wifi_mqtt_tool.py selftest
+    python tools/wifi_tool.py selftest
 """
 
 import argparse
-import re
 import sys
 import time
 import urllib.error
 import urllib.request
 
-TEL_TOPIC = "car22/telemetry"
-CMD_TOPIC = "car22/cmd"
-HB_TOPIC = "mtk3smp-pico/heartbeat"   # MQTT_TOPIC in config/wifi_secrets.h
 
 # ---- Telemetry frame: (name, bits), in wire order, LSB first -------------
 # Mirrors the table in subsystem1.h.  14 "present" bits = WIFI_TOPIC_COUNT.  Fields follow WIFI_TOPIC order.
@@ -218,78 +201,10 @@ def describe_frame(data):
     return "  ".join(parts)
 
 
-def describe(topic, data):
-    if topic == HB_TOPIC and len(data) == 2:
-        return f"heartbeat {int.from_bytes(data, 'little')}"
-    if topic in (TEL_TOPIC, None):
-        return describe_frame(data)
-    return f"{topic}: {data.hex()}"
-
-
 # ---- Commands ---------------------------------------------------------------
 
-def cmd_cmd(a):
-    payload = pack_command(a.name, a.seq, command_arg(a))
-    with open(a.out, "wb") as fh:
-        fh.write(payload)
-    print(f"{a.name}: {len(payload)} byte(s) {payload.hex()} -> {a.out}")
-    print(f"send with: mosquitto_pub -h <broker> -t {CMD_TOPIC} -f {a.out}")
-
-
 def cmd_decode(a):
-    if a.hex:
-        print(describe(None, bytes.fromhex(a.hex)))
-        return
-    # Lines from: mosquitto_sub ... -F "%t %x"
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        m = re.match(r"^(\S+)\s+([0-9a-fA-F]*)$", line)
-        if not m:
-            print(f"? {line}")
-            continue
-        print(describe(m.group(1), bytes.fromhex(m.group(2))), flush=True)
-
-
-def _paho_client():
-    try:
-        import paho.mqtt.client as mqtt
-    except ImportError:
-        sys.exit("paho-mqtt is not installed: pip install paho-mqtt "
-                 "(or use the mosquitto commands in --help)")
-    try:   # paho-mqtt 2.x
-        return mqtt, mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-    except AttributeError:   # paho-mqtt 1.x
-        return mqtt, mqtt.Client()
-
-
-def cmd_send(a):
-    _, client = _paho_client()
-    client.connect(a.host, a.port)
-    client.loop_start()
-    payload = pack_command(a.name, a.seq, command_arg(a))
-    info = client.publish(CMD_TOPIC, payload, qos=1)
-    info.wait_for_publish()
-    client.loop_stop()
-    client.disconnect()
-    print(f"sent {a.name} ({payload.hex()}) to {CMD_TOPIC}")
-
-
-def cmd_listen(a):
-    _, client = _paho_client()
-
-    def on_message(_c, _u, msg):
-        print(describe(msg.topic, msg.payload), flush=True)
-
-    client.on_message = on_message
-    client.connect(a.host, a.port)
-    client.subscribe([(TEL_TOPIC, 0), (HB_TOPIC, 0)])
-    print(f"listening on {TEL_TOPIC} and {HB_TOPIC} at {a.host}:{a.port} (Ctrl+C to stop)")
-    try:
-        client.loop_forever()
-    except KeyboardInterrupt:
-        pass
+    print(describe_frame(bytes.fromhex(a.hex)))
 
 
 # ---- REST (the car runs REST=server on port 8080) --------------------------
@@ -403,23 +318,9 @@ def main():
         sp.add_argument("--to", choices=list(SET_MODES), default=None,
                         help="set_mode only: manual, auto (disarmed) or arm (AUTO)")
 
-    sp = sub.add_parser("cmd", help="write a binary command file for mosquitto_pub -f")
-    add_cmd_args(sp)
-    sp.add_argument("--out", default="cmd.bin")
-    sp.set_defaults(func=cmd_cmd)
-
-    sp = sub.add_parser("decode", help="decode mosquitto_sub -F \"%%t %%x\" lines, or --hex")
-    sp.add_argument("--hex", help="one payload as hex")
+    sp = sub.add_parser("decode", help="decode one telemetry frame given as hex")
+    sp.add_argument("--hex", required=True, help="one payload as hex")
     sp.set_defaults(func=cmd_decode)
-
-    for name, func, helptext in (("send", cmd_send, "send a command (needs paho-mqtt)"),
-                                 ("listen", cmd_listen, "print telemetry (needs paho-mqtt)")):
-        sp = sub.add_parser(name, help=helptext)
-        if name == "send":
-            add_cmd_args(sp)
-        sp.add_argument("--host", required=True)
-        sp.add_argument("--port", type=int, default=1883)
-        sp.set_defaults(func=func)
 
     def add_rest_args(sp):
         sp.add_argument("--host", required=True, help="the car's IP")

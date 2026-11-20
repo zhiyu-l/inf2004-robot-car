@@ -65,20 +65,10 @@ endif
 NET_SUFFIX := _lwip
 endif
 
-# Optional MQTT client on top of NET=lwip. Connects and publishes from the
-# same processor-1-owned task as everything else above -- see
-# lib/liblwip/sysdepend/pico_rp2040/mqtt_utk.c. Broker address and topic
-# come from config/wifi_secrets.h (gitignored; copy from
-# config/wifi_secrets.example.h), same as the WiFi credentials.
-MQTT ?= 0
-ifneq ($(filter $(MQTT),0 1),$(MQTT))
-$(error Unknown MQTT '$(MQTT)'; use 0 or 1)
-endif
-ifeq ($(MQTT),1)
-ifneq ($(NET),lwip)
-$(error MQTT=1 requires NET=lwip)
-endif
-MQTT_SUFFIX := _mqtt
+# MQTT was removed (20 Nov): the car and remote talk over REST only.
+# MQTT=0 is still accepted so old build commands keep working.
+ifneq ($(filter $(MQTT),1),)
+$(error MQTT support was removed; build with REST=server or REST=client)
 endif
 
 # Optional REST (HTTP/1.1) link between two Pico Ws on top of NET=lwip, for
@@ -87,8 +77,7 @@ endif
 #   REST=server  the car: POST /cmd, GET /telemetry on REST_PORT (8080)
 #   REST=client  the controller: sends wifi_command_send() commands to
 #                REST_SERVER_IP and polls its telemetry
-# REST_SERVER_IP / REST_PORT come from config/wifi_secrets.h.  Can be
-# combined with MQTT=1.
+# REST_SERVER_IP / REST_PORT come from config/wifi_secrets.h.
 REST ?= none
 ifneq ($(filter $(REST),none server client),$(REST))
 $(error Unknown REST '$(REST)'; use none, server or client)
@@ -178,7 +167,7 @@ endif
 # a live hazard: an SMP=1 build was once flashed in place of an SMP=0 one and
 # only the banner in the log revealed it.
 #
-EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(MQTT_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(REMOTE_DRIVE_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
+EXE_FILE := mtk3pico_smp$(SMP)_$(CONSOLE)$(WIFI_SUFFIX)$(NET_SUFFIX)$(REST_SUFFIX)$(WIFI_ONLY_SUFFIX)$(REMOTE_DRIVE_SUFFIX)$(CRASH_SUFFIX)$(TEST_SUFFIX)
 
 GCC := arm-none-eabi-gcc
 AS := arm-none-eabi-gcc
@@ -273,7 +262,7 @@ endif
 # before any recipe executes.
 ################################################################################
 
-PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-mqtt$(MQTT)-rest$(REST)-netlog$(NETLOG)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)-remotedrive$(REMOTE_DRIVE_TEST)
+PROFILE_ID := smp$(SMP)-$(CONSOLE)-wifi$(WIFI)-net$(NET)-rest$(REST)-netlog$(NETLOG)-wifionly$(WIFI_ONLY)-crash$(CRASH_REPORT)-test$(TEST)-remotedrive$(REMOTE_DRIVE_TEST)
 PROFILE_FILE := .build_profile
 
 ifneq ($(strip $(shell cat $(PROFILE_FILE) 2>/dev/null)),$(PROFILE_ID))
@@ -475,13 +464,11 @@ $(error lwIP not found below $(PICO_SDK_PATH); initialize the pico-sdk submodule
 endif
 
 # COREFILES + CORE4FILES (IPv4 only) + the one NETIFFILES entry we need, per
-# $(PICO_SDK_PATH)/lib/lwip/src/Filelists.mk. altcp*.c is included because
-# apps/mqtt/mqtt.c (MQTT=1, below) is written against the altcp API -- used
-# here in its default plain-TCP passthrough mode (LWIP_ALTCP=0), not TLS.
+# $(PICO_SDK_PATH)/lib/lwip/src/Filelists.mk.  altcp*.c is not built: only
+# lwIP's MQTT client needed it, and MQTT was removed.
 LWIP_CORE_SRCS := core/init.c core/def.c core/dns.c core/inet_chksum.c \
                    core/ip.c core/mem.c core/memp.c core/netif.c core/pbuf.c \
                    core/raw.c core/stats.c core/sys.c \
-                   core/altcp.c core/altcp_alloc.c core/altcp_tcp.c \
                    core/tcp.c core/tcp_in.c core/tcp_out.c core/timeouts.c \
                    core/udp.c \
                    core/ipv4/acd.c core/ipv4/autoip.c core/ipv4/dhcp.c \
@@ -517,23 +504,6 @@ mtkernel_3/cyw43/cyw43_lwip.o: $(CYW43_DRIVER_PATH)/src/cyw43_lwip.c
 	@echo 'Building file: $<'
 	@mkdir -p "$(@D)"
 	$(GCC) $(CFLAGS) -D$(TARGET) $(INCPATH) -MF"$(@:%.o=%.d)" -MT"$(@)" -c -o "$@" "$<"
-
-ifeq ($(MQTT),1)
-
-MQTT_CORE_OBJS := ./mtkernel_3/lwip/apps/mqtt/mqtt.o
-MQTT_PORT_OBJS := ./mtkernel_3/lib/liblwip/sysdepend/pico_rp2040/mqtt_utk.o
-
-CFLAGS += -DTM_MQTT=1
-
-OBJS += $(MQTT_CORE_OBJS) $(MQTT_PORT_OBJS)
-C_DEPS += $(MQTT_CORE_OBJS:.o=.d) $(MQTT_PORT_OBJS:.o=.d)
-
-mtkernel_3/lwip/apps/mqtt/mqtt.o: $(LWIPDIR)/apps/mqtt/mqtt.c
-	@echo 'Building lwIP file: $<'
-	@mkdir -p "$(@D)"
-	$(GCC) $(CFLAGS) -D$(TARGET) $(INCPATH) -MF"$(@:%.o=%.d)" -MT"$(@)" -c -o "$@" "$<"
-
-endif
 
 ifneq ($(REST),none)
 

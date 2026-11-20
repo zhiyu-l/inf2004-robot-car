@@ -2,17 +2,16 @@
  *	subsystem1.c
  *	Subsystem 1: WiFi, commands and telemetry (Buddy 1).
  *
- *	Data flow
+ *	Data flow (REST over lwIP; MQTT was removed on 20 Nov)
  *	  any task --wifi_telemetry_publish()--> latest (packed, mtx_wifi_data)
- *	  wifi_task, every 1 s --wifi_build_frame()--> mbf_wifi_tx (WIFI_FRAME_BYTES)
- *	           --mqtt_utk_app_tx_take()----> MQTT  car22/telemetry
- *	  MQTT car22/cmd (binary) --mqtt_utk_app_rx()--> mbf_wifi_rx
+ *	  GET /telemetry --wifi_build_frame()--> a fresh WIFI_FRAME_BYTES frame
+ *	  POST /cmd (binary) --accept_command()--> mbf_wifi_rx
  *	           --wifi_command_poll()-------> Vehicle Controller
  *
  *	Change requirement (Tribunal 1): minimum-bit data representation.
  *	  - Queue messages and shared values are bit-fields sized to their
  *	    valid range (subsystem1.h lists each range).
- *	  - MQTT payloads are compact binary.  They are packed with explicit
+ *	  - REST payloads are compact binary.  They are packed with explicit
  *	    masks and shifts, not by copying a bit-field struct: the compiler
  *	    chooses bit-field layout, but the laptop needs a fixed wire format.
  *	  - Packed data shared between tasks (latest, frame_seq, stats) is only
@@ -24,14 +23,14 @@
  *
  *	REST (make NET=lwip REST=server|client, lib/.../rest_utk_server.c
  *	and rest_utk_client.c):
- *	  car (server):  POST /cmd --rest_utk_app_cmd()--> same path as MQTT
+ *	  car (server):  POST /cmd --rest_utk_app_cmd()--> accept_command()
  *	                 GET /telemetry --rest_utk_app_frame()--> a fresh frame
  *	  controller (client):
  *	                 any task --wifi_command_send()--> mbf_cmd_out
  *	                 --rest_utk_app_cmd_take()--> POST /cmd to the car
  *	                 GET /telemetry --rest_utk_app_telemetry()--> console
  *
- *	The mqtt_utk_app_* and rest_utk_app_* hooks run in the kernel's
+ *	The rest_utk_app_* hooks run in the kernel's
  *	cyw43_utk_task (task context, never an ISR).  They never wait on a
  *	message buffer (TMO_POL), and build frames with TMO_POL on the lock.
  *	Counter updates (STAT_INC) do wait for mtx_wifi_data, but every
@@ -53,8 +52,6 @@
 #define MBF_ROUND(sz)   (((sz) + sizeof(INT) - 1) & ~(sizeof(INT) - 1))
 #define MBF_COST(msgsz) (sizeof(INT) + MBF_ROUND(msgsz))
 
-#define WIFI_TEL_TOPIC  "car22/telemetry"
-#define WIFI_CMD_TOPIC  "car22/cmd"	/* must match MQTT_CMD_TOPIC */
 
 /* Command byte 0: id in bits 0-2, seq in bits 3-7. */
 #define WIFI_CMD_ID_MASK   0x07U
@@ -103,7 +100,6 @@ static const UB field_bits[WIFI_TOPIC_COUNT] = {
 
 #define CYW43_LINK_UP_VALUE 3	/* CYW43_LINK_UP in cyw43.h */
 
-extern int mqtt_utk_is_connected(void) __attribute__((weak));
 extern int rest_utk_is_connected(void) __attribute__((weak));
 
 /* REST error codes shared with rest_utk.h (kept in step by hand: this file
@@ -115,8 +111,7 @@ extern int rest_utk_is_connected(void) __attribute__((weak));
  *  Kernel objects and shared state
  * ------------------------------------------------------------------ */
 
-static ID mbf_wifi_tx;		/* wifi_task (and PING) -> MQTT, frames */
-static ID mbf_wifi_rx;		/* MQTT/REST -> controller, WIFI_COMMAND */
+static ID mbf_wifi_rx;		/* REST -> controller, WIFI_COMMAND */
 static ID mtx_wifi_data;	/* guards latest, frame_seq, stats, cmd_seq */
 /* Older car-mode reports = UNKNOWN (handheld DRIVE paused).  5 s rides out
  * one or two lost telemetry polls on a lossy link; the car itself still
@@ -343,7 +338,7 @@ EXPORT ER wifi_command_send(WIFI_CMD_ID id, H arg)
 		return E_OBJ;
 	}
 
-	/* Same wire format as MQTT: 1 byte, or 3 with the argument. */
+	/* Same wire format as POST /cmd: 1 byte, or 3 with the argument. */
 	len = 1;
 	if (arg != 0) {
 		msg[1] = (UB)((UH)arg & 0xFFU);
@@ -569,25 +564,6 @@ EXPORT INT wifi_build_frame(UB *buf, INT buf_max, TMO tmo)
 	return WIFI_FRAME_BYTES;
 }
 
-/* Queue one frame.  If the queue is full (broker unreachable), drop the
-   OLDEST frame so the newest state is the one that survives. */
-static void queue_frame(void)
-{
-	UB frame[WIFI_FRAME_BYTES];
-	UB oldest[WIFI_FRAME_BYTES];
-	INT len;
-
-	len = wifi_build_frame(frame, (INT)sizeof(frame), TMO_FEVR);
-	if (len < E_OK) {
-		return;
-	}
-	if (tk_snd_mbf(mbf_wifi_tx, frame, len, TMO_POL) == E_TMOUT) {
-		(void)tk_rcv_mbf(mbf_wifi_tx, oldest, TMO_POL);
-		(void)tk_snd_mbf(mbf_wifi_tx, frame, len, TMO_POL);
-		STAT_INC(dropped);
-	}
-}
-
 /* ------------------------------------------------------------------ *
  *  Small string helpers (no libc dependency)
  * ------------------------------------------------------------------ */
@@ -601,50 +577,12 @@ static int append(char *dst, int len, int max, const char *src)
 	return len;
 }
 
-static BOOL str_eq(const char *a, const char *b)
-{
-	while (*a != '\0' && *a == *b) {
-		a++;
-		b++;
-	}
-	return (*a == *b) ? TRUE : FALSE;
-}
-
 /* ------------------------------------------------------------------ *
- *  Hooks called by lib/liblwip/sysdepend/pico_rp2040/mqtt_utk.c
+ *  Command decoding (POST /cmd body)
  * ------------------------------------------------------------------ */
 
-/* Next telemetry frame to publish.  Returns payload length, 0 if none. */
-int mqtt_utk_app_tx_take(char *topic, int topic_max, char *payload, int payload_max)
-{
-	INT sz;
-
-	if (mbf_wifi_tx <= 0 || payload_max < WIFI_FRAME_BYTES ||
-	    topic_max < (int)sizeof(WIFI_TEL_TOPIC)) {
-		return 0;
-	}
-
-	sz = tk_rcv_mbf(mbf_wifi_tx, payload, TMO_POL);
-	if (sz != WIFI_FRAME_BYTES) {
-		return 0;
-	}
-
-	(void)append(topic, 0, topic_max, WIFI_TEL_TOPIC);
-	return (int)sz;
-}
-
-void mqtt_utk_app_tx_done(int ok)
-{
-	if (ok) {
-		STAT_INC(sent);
-	} else {
-		STAT_INC(send_failed);
-	}
-}
-
 /* Decode one binary command (format in subsystem1.h) and hand it to the
- * Vehicle Controller.  Shared by MQTT and REST, so both transports accept
- * exactly the same bytes.  Returns:
+ * Vehicle Controller.  Returns:
  *   E_OK    queued (or PING: *ping is set and the caller answers it);
  *           also an ESTOP whose request bit was raised on the shared
  *           flag, even if the controller queue was full
@@ -661,7 +599,7 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 	*ping = FALSE;
 
 	/* Check the length BEFORE reading data[0]: an empty payload is
-	   legal MQTT/HTTP and would otherwise read a stale byte. */
+	   legal HTTP and would otherwise read a stale byte. */
 	if (data == NULL || (len != 1 && len != 3)) {
 		STAT_INC(commands_rejected);
 		return E_PAR;
@@ -707,28 +645,17 @@ static ER accept_command(const UB *data, int len, BOOL *ping)
 	return E_OK;
 }
 
-/* A complete MQTT message arrived (raw bytes, not a string).
- * Commands on WIFI_CMD_TOPIC use the binary format in subsystem1.h;
- * tools/wifi_mqtt_tool.py builds them. */
-void mqtt_utk_app_rx(const char *topic, const UB *data, int len)
+#if APP_TEST
+/* Test hook: feed one binary command through the same decoder POST /cmd
+ * uses, in every image (subsystem1_test.c; REST client images have no
+ * server hook).  Not in the header. */
+EXPORT ER wifi_inject_command(const UB *data, int len)
 {
-	UB frame[WIFI_FRAME_BYTES];
 	BOOL ping;
-	INT n;
 
-	if (topic == NULL || data == NULL || !str_eq(topic, WIFI_CMD_TOPIC)) {
-		return;			/* e.g. the heartbeat echo */
-	}
-
-	/* MQTT answers PING with an extra frame on car22/telemetry.
-	   TMO_POL: never wait here. */
-	if (accept_command(data, len, &ping) == E_OK && ping) {
-		n = wifi_build_frame(frame, (INT)sizeof(frame), TMO_POL);
-		if (n > 0) {
-			(void)tk_snd_mbf(mbf_wifi_tx, frame, n, TMO_POL);
-		}
-	}
+	return accept_command(data, len, &ping);
 }
+#endif
 
 /* ------------------------------------------------------------------ *
  *  Hooks called by lib/liblwip/sysdepend/pico_rp2040/rest_utk_server.c
@@ -969,14 +896,6 @@ EXPORT UB wifi_car_reported_mode(void) { return WIFI_CAR_MODE_UNKNOWN; }
 #define WIFI_DEMO_CMD_MS 0
 #endif
 
-/* Frames are only queued for MQTT to publish.  A REST-only image serves
-   frames on request instead, so queueing would just fill and drop. */
-#if TM_REST && !TM_MQTT
-#define WIFI_QUEUE_FRAMES 0
-#else
-#define WIFI_QUEUE_FRAMES 1
-#endif
-
 static WIFI_LINK_STATE read_link_state(void)
 {
 #if TM_WIFI_CYW43
@@ -996,11 +915,7 @@ static WIFI_LINK_STATE read_link_state(void)
 	if (st.ip_addr == 0) {
 		return WIFI_LINK_WAIT_IP;
 	}
-	/* CONNECTED = at least one transport is working: MQTT holds a broker
-	   connection, or REST is listening (car) / the car answers (controller). */
-	if (mqtt_utk_is_connected != NULL && mqtt_utk_is_connected()) {
-		return WIFI_LINK_CONNECTED;
-	}
+	/* CONNECTED = REST is listening (car) / the car answers (controller). */
 	if (rest_utk_is_connected != NULL && rest_utk_is_connected()) {
 		return WIFI_LINK_CONNECTED;
 	}
@@ -1049,9 +964,6 @@ static void wifi_task(INT stacd, void *exinf)
 						     demo_value);
 			demo_value = (demo_value + 1) % (WIFI_MAX_DISTANCE_MM + 1);
 #endif
-#if WIFI_QUEUE_FRAMES
-			queue_frame();
-#endif
 		}
 
 #if WIFI_DEMO_CMD_MS
@@ -1071,11 +983,11 @@ static void wifi_task(INT stacd, void *exinf)
 			report_elapsed = 0;
 			wifi_get_stats(&s);
 			tm_printf((UB*)"wifi: %s published=%u range_err=%u sent=%u"
-				  " dropped=%u failed=%u cmds=%u rejected=%u"
+				  " failed=%u cmds=%u rejected=%u"
 				  " cmd_dropped=%u reconnects=%u flag_err=%u\n",
 				  state_name[s.state], (unsigned)s.published,
 				  (unsigned)s.range_errors, (unsigned)s.sent,
-				  (unsigned)s.dropped, (unsigned)s.send_failed,
+				  (unsigned)s.send_failed,
 				  (unsigned)s.commands_received,
 				  (unsigned)s.commands_rejected,
 				  (unsigned)s.commands_dropped,
@@ -1097,13 +1009,6 @@ EXPORT ER subsystem1_init(void)
 	T_CMTX cmtx = {0};
 
 	cmbf.mbfatr = TA_TFIFO;
-	cmbf.bufsz  = WIFI_FRAME_DEPTH * MBF_COST(WIFI_FRAME_BYTES);
-	cmbf.maxmsz = WIFI_FRAME_BYTES;
-	mbf_wifi_tx = tk_cre_mbf(&cmbf);
-	if (mbf_wifi_tx < E_OK) {
-		return mbf_wifi_tx;
-	}
-
 	cmbf.bufsz  = WIFI_RX_DEPTH * MBF_COST(sizeof(WIFI_COMMAND));
 	cmbf.maxmsz = sizeof(WIFI_COMMAND);
 	mbf_wifi_rx = tk_cre_mbf(&cmbf);

@@ -11,7 +11,7 @@
  *	into the ring, be sent, and (on an error) print again: a feedback loop.
  *	Failures are counted into the "bytes-lost" header field instead.
  *
- *	Like mqtt_utk.c and rest_utk_*.c, this is an lwIP file: tm/tmonitor.h
+ *	Like rest_utk_*.c, this is an lwIP file: tm/tmonitor.h
  *	is the only kernel header it may include (see rest_utk_internal.h).
  */
 
