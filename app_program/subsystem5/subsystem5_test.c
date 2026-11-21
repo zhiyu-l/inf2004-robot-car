@@ -70,6 +70,16 @@ EXPORT void subsystem5_test(void)
 	bool open_side_prefers_left;
 	bool wider_object_offset_includes_outer_edge;
 	bool wide_object_outside_offset_bound_rejected;
+	bool width_with_both_edges;
+	bool width_with_one_edge_is_minimum;
+	bool width_with_no_near_returns;
+	bool width_invalid_arguments_rejected;
+	bool width_uncalibrated_near_sample_rejected;
+	bool exact_detection_boundary_is_clear;
+	bool just_below_detection_boundary_stops;
+	bool near_classification_requires_four_of_five;
+	uint16_t measured_width_cm_x10;
+	uint8_t measured_edges;
 
 	TEST_INIT();
 
@@ -101,6 +111,18 @@ EXPORT void subsystem5_test(void)
 		profile.valid == 0U && profile.safe_to_bypass == 0U;
 	TEST_CHECK("S5-U04", invalid_input_rejected,
 		   "out-of-range scan reading invalidates the profile");
+
+	status = s5_profile_from_readings(200U, 200U, 200U, &profile);
+	exact_detection_boundary_is_clear = status == S5_PROFILE_OK &&
+		profile.valid != 0U && profile.obstacle_detected == 0U;
+	TEST_CHECK("S5-U45", exact_detection_boundary_is_clear,
+		   "exactly 20.0 cm does not trigger the strict stop threshold");
+
+	status = s5_profile_from_readings(199U, 200U, 200U, &profile);
+	just_below_detection_boundary_stops = status == S5_PROFILE_OK &&
+		profile.valid != 0U && profile.obstacle_detected != 0U;
+	TEST_CHECK("S5-U46", just_below_detection_boundary_stops,
+		   "a return just below 20.0 cm triggers obstacle detection");
 
 	scan[0].angle_deg_x10 = -200;
 	scan[0].distance_cm_x10 = 500U;
@@ -136,6 +158,96 @@ EXPORT void subsystem5_test(void)
 		   profile.obstacle_width_sampled_cm_x10 <= 100U &&
 		   profile.clearance_valid == 0U && profile.safe_to_bypass == 0U,
 		   "bracketed hits produce sampled width span, not clearance");
+
+	/* Exercise the public dense-sweep width estimator independently from the
+	 * coarse geometry tests above.  Seven samples leave one clearly FAR sample
+	 * beyond each end of the NEAR run, so both edges are positively observed. */
+	for (i = 0U; i < 7U; i++) {
+		edge_scan[i].angle_deg_x10 = (int16_t)(((int16_t)i - 3) * 100);
+		edge_scan[i].distance_cm_x10 = 150U;
+		edge_scan[i].valid = 1U;
+		direction_valid_counts[i] = 5U;
+		direction_near_counts[i] = (i >= 1U && i <= 5U) ? 5U : 0U;
+	}
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	width_with_both_edges = status == S5_PROFILE_OK &&
+		measured_width_cm_x10 >= 950U &&
+		measured_width_cm_x10 <= 1100U &&
+		measured_edges == 3U;
+	TEST_CHECK("S5-U40", width_with_both_edges,
+		   "dense sweep reports width and both positively observed edges");
+
+	/* A run touching one end of the sweep is a lower bound, not a complete
+	 * width.  The estimator must preserve that distinction in the edge mask. */
+	direction_near_counts[0] = 5U;
+	direction_near_counts[1] = 5U;
+	direction_near_counts[2] = 5U;
+	direction_near_counts[3] = 5U;
+	direction_near_counts[4] = 5U;
+	direction_near_counts[5] = 0U;
+	direction_near_counts[6] = 0U;
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	width_with_one_edge_is_minimum = status == S5_PROFILE_OK &&
+		measured_width_cm_x10 > 0U && measured_edges == 2U;
+	TEST_CHECK("S5-U41", width_with_one_edge_is_minimum,
+		   "one-sided dense sweep width is retained as a minimum");
+
+	for (i = 0U; i < 7U; i++) direction_near_counts[i] = 0U;
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	width_with_no_near_returns = status == S5_PROFILE_OK &&
+		measured_width_cm_x10 == 0U && measured_edges == 0U;
+	TEST_CHECK("S5-U42", width_with_no_near_returns,
+		   "no NEAR sweep positions report zero width without an error");
+
+	status = s5_profile_width_from_sweep(
+		0, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	width_invalid_arguments_rejected = status == S5_PROFILE_INVALID;
+	TEST_CHECK("S5-U43", width_invalid_arguments_rejected,
+		   "width estimator rejects missing scan storage");
+
+	for (i = 0U; i < 7U; i++) direction_near_counts[i] = 0U;
+	direction_near_counts[2] = 5U;
+	edge_scan[2].angle_deg_x10 = S5_SCAN_ANGLE_UNCALIBRATED;
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	width_uncalibrated_near_sample_rejected = status == S5_PROFILE_INVALID;
+	TEST_CHECK("S5-U44", width_uncalibrated_near_sample_rejected,
+		   "near return at an uncalibrated bearing is rejected");
+
+	edge_scan[2].angle_deg_x10 = 0;
+	direction_valid_counts[2] = 5U;
+	direction_near_counts[1] = 5U;
+	direction_near_counts[3] = 5U;
+	direction_near_counts[2] = 4U;
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	near_classification_requires_four_of_five =
+		status == S5_PROFILE_OK && measured_width_cm_x10 > 0U;
+	direction_near_counts[2] = 3U;
+	status = s5_profile_width_from_sweep(
+		edge_scan, direction_near_counts, direction_valid_counts, 7U,
+		&measured_width_cm_x10, &measured_edges);
+	near_classification_requires_four_of_five =
+		near_classification_requires_four_of_five &&
+		status == S5_PROFILE_OK && measured_width_cm_x10 == 0U;
+	TEST_CHECK("S5-U47", near_classification_requires_four_of_five,
+		   "isolated mixed or near counts do not create a width run");
+	direction_near_counts[2] = 0U;
+	direction_near_counts[1] = 0U;
+	direction_near_counts[3] = 0U;
+	direction_valid_counts[2] = 5U;
+
+	/* Restore the reusable sample to a valid bearing before later tests. */
+	edge_scan[2].angle_deg_x10 = -100;
 
 	scan[2].angle_deg_x10 = -100;
 	status = s5_profile_geometry_from_scan(scan, 5U, &profile);

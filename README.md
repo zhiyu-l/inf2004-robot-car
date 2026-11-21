@@ -134,10 +134,13 @@ subfolders, is compiled automatically.
   every subsystem's `subsystemN_init()` (create kernel objects), then every
   `subsystemN_start()` (start tasks). Read its comments first.
 - **One folder per student:** `app_program/subsystem1/` … `subsystem5/`.
-  Subsystems 1–4 hold a working example, one task each (LED, producer,
-  consumer, monitor). Together they use the main micro T-Kernel APIs and
-  pass data between subsystems. Subsystem 5 is an empty template.
-  Replace the examples with your own subsystems.
+  Subsystems 1–4 hold working examples, while Subsystem 5 implements the
+  ultrasonic obstacle detector and supervised bypass flow. Buddy 5 detects
+  close and off-axis obstacles, performs a calibrated dense sweep, estimates
+  sampled obstacle width and visible edges, selects a bounded positioning
+  plan, verifies clearance with stopped scans, and returns to the path only
+  after forward clearance is confirmed. Hardware-dependent behavior is
+  documented in `testing/subsystem5/TEST_LOG.md`.
 - `subsystemN.h` is that subsystem's public interface: the object IDs and
   data formats the other subsystems may use.
 - `app.h` holds the definitions shared by the whole team.
