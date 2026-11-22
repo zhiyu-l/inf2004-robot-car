@@ -146,7 +146,7 @@ static WIFI_COMMAND robot_auto_pending_cmd;
 /* Set to 1 only for supervised IMU logging; 0 enables inversion end-of-run stop. */
 #define ROBOT_LIFT_DIAGNOSTIC_ONLY 0
 /* Independent serial logging; does NOT disable motor shutdown. */
-#define ROBOT_LIFT_ORIENTATION_DEBUG 1
+#define ROBOT_LIFT_ORIENTATION_DEBUG 0
 
 /* Car-side LSM303DLHC sampled by the motor-owning task. */
 static ROBOT_LIFT_STATE lift_state;
