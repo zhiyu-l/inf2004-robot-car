@@ -24,6 +24,7 @@
 #include <bsp/libbsp.h> 
 #include "subsystem4/imu.h"
 #include "subsystem4/drv_imu.h"
+#include "robot_lift_overturn.h"
 
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
@@ -141,6 +142,127 @@ static bool robot_auto_control_fault;
 static ID robot_wifi_fault_flag;
 static bool robot_auto_pending;
 static WIFI_COMMAND robot_auto_pending_cmd;
+
+/* Set to 1 only for supervised IMU logging; 0 enables inversion end-of-run stop. */
+#define ROBOT_LIFT_DIAGNOSTIC_ONLY 0
+/* Independent serial logging; does NOT disable motor shutdown. */
+#define ROBOT_LIFT_ORIENTATION_DEBUG 1
+
+/* Car-side LSM303DLHC sampled by the motor-owning task. */
+static ROBOT_LIFT_STATE lift_state;
+static uint32_t lift_sample_at_ms;
+static bool lift_sensor_ok;
+#if ROBOT_LIFT_ORIENTATION_DEBUG
+static uint32_t lift_orient_log_at_ms;
+static bool lift_last_pending;
+#endif
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+static uint32_t lift_diag_log_at_ms;
+static uint32_t lift_diag_error_at_ms;
+#endif
+
+static bool robot_lift_check(void)
+{
+    SYSTIM now;
+    float ax, ay, az;
+#if !ROBOT_LIFT_DIAGNOSTIC_ONLY
+    if (lift_state.latched) return true;
+#endif
+    if (!lift_sensor_ok || tk_get_otm(&now) != E_OK) {
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+        /* Sensor faults are logged, never used to disarm in diagnostic mode. */
+        if (tk_get_otm(&now) == E_OK &&
+            (uint32_t)(now.lo - lift_diag_error_at_ms) >= 2000u) {
+            lift_diag_error_at_ms = (uint32_t)now.lo;
+            tm_printf((UB*)"[LIFT DIAG] sensor/time unavailable; safety inactive\n");
+        }
+        return false;
+#else
+        lift_state.latched = true;
+        tm_printf((UB*)"[LIFT] sensor/time unavailable; end-of-run stop\n");
+        return true;
+#endif
+    }
+    if ((uint32_t)(now.lo - lift_sample_at_ms) < 50u) return false;
+    lift_sample_at_ms = (uint32_t)now.lo;
+    if (!imu_accl_read(&ax, &ay, &az)) {
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+        if ((uint32_t)(now.lo - lift_diag_error_at_ms) >= 2000u) {
+            lift_diag_error_at_ms = (uint32_t)now.lo;
+            tm_printf((UB*)"[LIFT DIAG] accelerometer read failed; safety inactive\n");
+        }
+        return false;
+#else
+        lift_state.latched = true;
+        tm_printf((UB*)"[LIFT] accelerometer read failure; end-of-run stop\n");
+        return true;
+#endif
+    }
+    ROBOT_LIFT_EVENT event = robot_lift_update(&lift_state, ax, ay, az,
+                                                (uint32_t)now.lo);
+#if ROBOT_LIFT_ORIENTATION_DEBUG
+    /* Observe calibration, sensor magnitude, angle, and pending hold time.
+     * Scaled integers avoid unsupported float formatting in tm_printf.
+     * CRITICAL: logging never overrides the latched end-of-run stop. */
+    const float m2_dbg = ax*ax + ay*ay + az*az;
+    const float dot_dbg = ax*lift_state.gx + ay*lift_state.gy + az*lift_state.gz;
+    const bool ready_dbg = lift_state.upright_count >= ROBOT_UPRIGHT_SAMPLES;
+    const bool magnitude_dbg = ready_dbg &&
+        (m2_dbg > 0.50f*lift_state.baseline_m2) &&
+        (m2_dbg < 1.75f*lift_state.baseline_m2);
+    const bool inverted_dbg = magnitude_dbg && (dot_dbg < 0.0f) &&
+        (dot_dbg*dot_dbg > 0.25f*m2_dbg*lift_state.baseline_m2);
+    const uint32_t pending_ms_dbg = lift_state.overturn_pending ?
+        (uint32_t)((uint32_t)now.lo - lift_state.overturned_at) : 0u;
+    if ((uint32_t)((uint32_t)now.lo - lift_orient_log_at_ms) >= 500u ||
+        lift_state.overturn_pending != lift_last_pending ||
+        event != ROBOT_LIFT_NONE) {
+        lift_orient_log_at_ms = (uint32_t)now.lo;
+        tm_printf((UB*)"[LIFT DEBUG] t=%lu ax=%ld ay=%ld az=%ld "
+                       "ref=%u/12 base2=%ld m2=%ld dot=%ld "
+                       "mag_ok=%u inverted=%u pending=%u hold_ms=%lu event=%u\n",
+                  (unsigned long)now.lo,
+                  (long)(ax*1000.0f), (long)(ay*1000.0f),
+                  (long)(az*1000.0f),
+                  (unsigned int)lift_state.upright_count,
+                  (long)(lift_state.baseline_m2*1000.0f),
+                  (long)(m2_dbg*1000.0f), (long)(dot_dbg*1000.0f),
+                  (unsigned int)magnitude_dbg,
+                  (unsigned int)inverted_dbg,
+                  (unsigned int)lift_state.overturn_pending,
+                  (unsigned long)pending_ms_dbg, (unsigned int)event);
+    }
+    lift_last_pending = lift_state.overturn_pending;
+#endif
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+    /* tm_printf may not support floating-point formats: log milli-g values. */
+    if ((uint32_t)(now.lo - lift_diag_log_at_ms) >= 500u || event != ROBOT_LIFT_NONE) {
+        float mag2 = ax*ax + ay*ay + az*az;
+        float dot = ax*lift_state.gx + ay*lift_state.gy + az*lift_state.gz;
+        lift_diag_log_at_ms = (uint32_t)now.lo;
+        tm_printf((UB*)"[LIFT DIAG] t=%lu ax=%ld ay=%ld az=%ld m2x1000=%ld dotx1000=%ld ref=%u event=%u\n",
+                  (unsigned long)now.lo, (long)(ax*1000.0f),
+                  (long)(ay*1000.0f), (long)(az*1000.0f),
+                  (long)(mag2*1000.0f), (long)(dot*1000.0f),
+                  (unsigned int)lift_state.upright_count, (unsigned int)event);
+    }
+    if (event != ROBOT_LIFT_NONE) {
+        tm_printf((UB*)"[LIFT DIAG] WOULD_STOP reason=%s (motors NOT disarmed)\n",
+                  event == ROBOT_LIFT_MOTION ? "MOTION" : "OVERTURN");
+        /* Keep gravity reference, permit another candidate to be observed. */
+        lift_state.latched = false;
+        lift_state.overturn_pending = false;
+    }
+    return false; /* CRITICAL: diagnostic observations never trigger motor stop */
+#else
+    if (event == ROBOT_LIFT_MOTION) {
+        tm_printf((UB*)"[LIFT] lift-like acceleration; end-of-run stop\n");
+    } else if (event == ROBOT_LIFT_OVERTURN) {
+        tm_printf((UB*)"[LIFT] overturned; end-of-run stop\n");
+    }
+    return lift_state.latched;
+#endif
+}
 
 /* Live telemetry for the dashboard. Called from the main control loop and
  * from robot_auto_poll(), so it keeps updating while AUTO blocks the main
@@ -392,6 +514,28 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         for (;;) tk_dly_tsk(1000);
     }
 
+    robot_lift_init(&lift_state);
+    lift_sample_at_ms = 0u;
+    /* Boot upright and still; this is the robot's reference orientation.
+     * drv_imu_init also configures the shared compass used by AUTO. */
+    drv_imu_init();
+    lift_sensor_ok = imu_accl_config_ok();
+    if (!lift_sensor_ok) {
+        lift_state.latched = true;
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+        lift_state.latched = false;
+        tm_printf((UB*)"[LIFT DIAG] sensor initialization failed; safety inactive\n");
+#else
+        tm_printf((UB*)"[LIFT] sensor initialization failed; end-of-run stop\n");
+#endif
+    } else {
+#if ROBOT_LIFT_DIAGNOSTIC_ONLY
+        tm_printf((UB*)"[LIFT DIAG] observing only; lift/overturn will NOT stop motors\n");
+#else
+        tm_printf((UB*)"[LIFT] inversion end-of-run monitoring enabled\n");
+#endif
+    }
+
     const bool auto_ready = encoder_init() == E_OK;
     if (auto_ready) {
         motion_init();
@@ -422,6 +566,18 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
         }
 
         robot_telemetry_update(false);
+        /* Do NOT skip the REST command consumer on a safety stop: it must
+         * continue draining requests to prevent HTTP 503 queue overflow. */
+        if (robot_lift_check()) {
+            (void)motor_stop_all();
+            robot_mode_disarm(&control);
+            desired_mode = WIFI_DRIVE_MODE_STOP;
+            desired_throttle = 0u;
+            have_command = 0u;
+            applied_left_duty = 0;
+            applied_right_duty = 0;
+            stop_requested = 1u;
+        }
 
         if (++debug_cycles >= 100U)
         {
@@ -475,6 +631,14 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                 tm_printf((UB*)"[ROBOT] Queue error=%d\n", (int)er);
                 motor_fault = 1U;
                 break;
+            }
+
+            /* End-of-run safety takes precedence over START, DRIVE, AUTO
+             * arming and mode switches. Consume rather than queue requests. */
+            if (lift_state.latched) {
+                if (cmd.id == WIFI_CMD_START)
+                    tm_printf((UB*)"[LIFT] START ignored; reboot to begin a new run\n");
+                continue;
             }
 
             if (cmd.id == WIFI_CMD_START)
@@ -757,7 +921,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
                     desired_mode = WIFI_DRIVE_MODE_STOP;
                     desired_throttle = 0U;
                     have_command = 0U;
-                    if (completed && !motor_fault && !robot_auto_pending &&
+                    if (completed && !lift_state.latched && !motor_fault && !robot_auto_pending &&
                         wifi_get_state() == WIFI_LINK_CONNECTED &&
                         robot_mode_request(&control, ROBOT_OWNER_MANUAL) &&
                         robot_mode_switch_completed(&control) &&
@@ -821,7 +985,7 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
              * has already exited and the motors are stopped. Transfer to
              * MANUAL only after a clean completion, with no STOP/ESTOP/mode
              * command waiting to be replayed and no motor/control fault. */
-            if (completed && !motor_fault && !robot_auto_pending &&
+            if (completed && !lift_state.latched && !motor_fault && !robot_auto_pending &&
                 wifi_get_state() == WIFI_LINK_CONNECTED &&
                 robot_mode_request(&control, ROBOT_OWNER_MANUAL) &&
                 robot_mode_switch_completed(&control) &&
@@ -1182,6 +1346,10 @@ static bool robot_auto_poll(void)
     WIFI_COMMAND cmd;
 
     robot_telemetry_update(false);  /* main loop is blocked during AUTO */
+    if (robot_lift_check()) {
+        (void)motor_stop_all();
+        return false;
+    }
 
     if (robot_auto_pending || robot_auto_control_fault ||
         wifi_get_state() != WIFI_LINK_CONNECTED) return false;
