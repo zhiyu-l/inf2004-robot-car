@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/robot_auto_gate.h"
+#include "../../../app_program/auto/robot_auto_gate.h"
 
 int main(void)
 {

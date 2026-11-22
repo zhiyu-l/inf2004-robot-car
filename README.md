@@ -298,8 +298,7 @@ on GP28 shows green (MANUAL), blue (AUTO) or blinking red (unknown/no link).
 While driving forward in MANUAL, the ultrasonic sensor (subsystem 5) keeps
 watch. On an obstacle, AUTO takes over, scans, bypasses it using the
 compass, then hands the car back to MANUAL.
-
-**IMU pins** (`app_program/robot_imu_pinmap.h`): controller accelerometer
+**IMU pins** (`app_program/hardware_pinmap/robot_imu_pinmap.h`): controller accelerometer
 on **GP4 (SDA) / GP5 (SCL), I2C0**; car compass on GP16 / GP17, I2C0.
 
 ---

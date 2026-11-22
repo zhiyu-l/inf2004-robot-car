@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/robot_manual_steer_ramp.h"
+#include "../../../app_program/manual/robot_manual_steer_ramp.h"
 
 static void ramp(unsigned int left, unsigned int right,
                  int current_left, int current_right,

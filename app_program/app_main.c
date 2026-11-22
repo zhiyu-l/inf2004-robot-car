@@ -18,13 +18,13 @@
 #include "subsystem5/subsystem5.h"
 #include "subsystem5/obstacle_scan.h"
 #include "bench_config.h"
-#include "robot_mode_sm.h"
-#include "robot_manual_steer_ramp.h"
+#include "control/robot_mode_sm.h"
+#include "manual/robot_manual_steer_ramp.h"
 #include <sys/machine.h>
 #include <bsp/libbsp.h> 
 #include "subsystem4/imu.h"
 #include "subsystem4/drv_imu.h"
-#include "robot_lift_overturn.h"
+#include "overturn/robot_lift_overturn.h"
 
 #define BENCH_COMMAND             (CMD_FORWARD)
 #define BENCH_COMMAND_VALUE       (60.0f)
@@ -111,7 +111,7 @@ EXPORT ID app_start_task(FP entry, PRI pri, UW prc, const char *name)
 
 #if TM_REST_SERVER && APP_REMOTE_DRIVE_TEST
 
-#include "robot_auto_heading.h"
+#include "auto/robot_auto_heading.h"
 
 static bool robot_auto_run(const ROBOT_MODE_SM *control, bool scanner_inherited);
 static bool robot_auto_poll(void);

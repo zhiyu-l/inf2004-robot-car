@@ -1,7 +1,7 @@
 /* Laptop/WSL log-only state machine test. No motor driver involved. */
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/robot_mode_sm.h"
+#include "../../../app_program/control/robot_mode_sm.h"
 
 int main(void)
 {

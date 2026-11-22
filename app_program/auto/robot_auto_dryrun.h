@@ -6,7 +6,7 @@
 #define ROBOT_AUTO_DRYRUN_H
 
 #include <stdint.h>
-#include "robot_mode_sm.h"
+#include "../control/robot_mode_sm.h"
 
 typedef struct {
     uint16_t ticks;

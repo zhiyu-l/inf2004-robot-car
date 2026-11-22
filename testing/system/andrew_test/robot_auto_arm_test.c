@@ -1,9 +1,9 @@
 /* Phase 8C: host-only authorization test, no motor hardware touched. */
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/robot_mode_sm.h"
-#include "../../../app_program/robot_auto_gate.h"
-#include "../../../app_program/robot_auto_dryrun.h"
+#include "../../../app_program/control/robot_mode_sm.h"
+#include "../../../app_program/auto/robot_auto_gate.h"
+#include "../../../app_program/auto/robot_auto_dryrun.h"
 
 int main(void)
 {

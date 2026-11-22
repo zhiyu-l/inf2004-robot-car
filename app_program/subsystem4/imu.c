@@ -1,9 +1,9 @@
 
 #include "imu.h"
-#include "../robot_manual_diagonal.h"
-#include "../robot_manual_imu_stable.h"
+#include "../manual/robot_manual_diagonal.h"
+#include "../manual/robot_manual_imu_stable.h"
 #include "drv_imu.h"
-#include "../robot_imu_pinmap.h"
+#include "../hardware_pinmap/robot_imu_pinmap.h"
 #include "../subsystem1/subsystem1.h"
 
 

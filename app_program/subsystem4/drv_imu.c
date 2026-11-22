@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
-#include "../robot_imu_pinmap.h"
+#include "../hardware_pinmap/robot_imu_pinmap.h"
 
 #if ROBOT_IMU_I2C_BUS == 0U
 #define I2C_PORT i2c0

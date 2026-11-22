@@ -8,8 +8,8 @@
 #define ROBOT_AUTO_HEADING_H
 
 #include <stdint.h>
-#include "robot_mode_sm.h"
-#include "robot_heading_tracker.h"
+#include "../control/robot_mode_sm.h"
+#include "../navigation/robot_heading_tracker.h"
 
 static inline void robot_auto_heading_reset(robot_heading_tracker_t *tracker)
 {
