@@ -12,7 +12,7 @@
  *	  - a command queued by wifi_command_send() goes first, as POST /cmd
  *	    (3 tries, then dropped)
  *	  - otherwise, every REST_TELEMETRY_MS, GET /telemetry
- *	One request at a time, 3 s timeout each.
+ *	One request at a time, 1 s timeout each (CLI_TIMEOUT_TICKS).
  *
  *	Threading: every function here runs on cyw43_utk_task,
  *	the single owner of the radio and lwIP (docs/RELEASE.md safety rule 6).
