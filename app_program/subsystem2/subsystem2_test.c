@@ -6,7 +6,7 @@
  * Normal and bench builds ignore this file.
  *
  * WHEELS MUST BE OFF THE GROUND: the motors run during the tests.
- * Results are printed as "[TEST] S2-Uxx PASS|FAIL|SKIP  description [a b c d]".
+ * Results are printed as "[TEST] S2-Uxx PASS|FAIL  description [a b c d]".
  * The full report is repeated every 15 s so a late serial monitor still gets it.
  */
 #include <sys/machine.h>
@@ -85,11 +85,6 @@ static void s2_check(const char *id, bool ok, const char *desc,
                      long a, long b, long c, long d)
 {
     s2_record(id, ok ? 'P' : 'F', desc, a, b, c, d);
-}
-
-static void s2_skip(const char *id, const char *why)
-{
-    s2_record(id, 'S', why, 0, 0, 0, 0);
 }
 
 static void s2_report(void)
@@ -588,13 +583,6 @@ static void s2_test_task(INT stacd, void *exinf)
 
 finish:
     s2_stop();
-    s2_skip("S2-U27", "not automated: floor distance needs a tape measure");
-    s2_skip("S2-U28", "not automated: floor distance needs a tape measure");
-    s2_skip("S2-U29", "not automated: floor angle needs a protractor");
-    s2_skip("S2-U30", "not automated: floor angle needs a protractor");
-    s2_skip("S2-U31", "not automated: needs a motor lead unplugged by hand");
-    s2_skip("S2-U32", "not automated: needs a motor lead unplugged by hand");
-    s2_skip("S2-U33", "not automated: needs a scope");
 
     for (;;)
     {
