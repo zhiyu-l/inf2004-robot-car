@@ -42,13 +42,14 @@ Run from the repo root, laptop on the car's WiFi, car on a stand: `python testin
 | INT-24 | Command rules hold over REST: PING 200 with a frame, STOP 204, malformed DRIVE 400 | IF-07 | auto | PING, STOP, then DRIVE with mode 7, STOP+throttle, moving+throttle 0, bit 7 set | 200 + 19-byte frame; 204; 400 for each bad DRIVE |
 | INT-25 | A disarmed car ignores DRIVE | IF-07, controller, S2 | auto | STOP (disarms), then DRIVE forward for 2 s | distance_mm changes by at most 10 mm |
 | INT-26 | START arms the car and DRIVE reaches the wheels (command to motor to encoder to telemetry) | IF-07, controller, S2, IF-06 | auto | START, then DRIVE forward every 0.25 s for 3 s, read distance_mm before and after | START 204; owner MANUAL; distance_mm rises by at least 30 mm |
-| INT-27 | Every DRIVE mode moves the wheels | IF-07, controller, S2, IF-06 | auto | Armed car. Each of reverse, spin_left, spin_right, forward_left, forward_right for 2 s | distance_mm rises by at least 10 mm in each mode |
+| INT-27 | **Retired** (spins cancel out in the distance counter, and S5 took the car over to AUTO during the first runs. Replaced by INT-34): Every DRIVE mode moves the wheels | IF-07, controller, S2, IF-06 | auto | Armed car. Each of reverse, spin_left, spin_right, forward_left, forward_right for 2 s | distance_mm rises by at least 10 mm in each mode |
 | INT-28 | STOP halts the wheels and disarms | IF-07, controller, S2 | auto | While driving, send STOP; wait 1.5 s; read distance twice 1.5 s apart; then DRIVE without START | distance steady within 10 mm; the later DRIVE does not move the wheels |
 | INT-29 | Command silence stops the wheels (700 ms DRIVE timeout) | IF-07, controller, S2 | auto | Drive 2 s, then send nothing | distance steady within 10 mm over the 1.5 s that starts 1.5 s after the last DRIVE |
 | INT-30 | SET_MODE changes the car owner reported in telemetry, and the motors stop | IF-07, controller, IF-06 | auto | SET_MODE auto, then SET_MODE manual | state AUTO within 3 s with distance steady; then state MANUAL |
 | INT-31 | ESTOP latches: the car refuses START and DRIVE afterwards (opt-in) | IF-07, IF-08 | auto | ESTOP, then START and DRIVE for 2 s | ESTOP 204; distance steady; reset the car afterwards |
 | INT-32 | Obstacle in front: S5 detection reaches the controller and telemetry (opt-in) | IF-09, S5, S2, IF-06 | auto | Board 10-19 cm in front of the sensor. SET_MODE auto, then arm | live range under 200 (x10); obstacle_status leaves IDLE within 15 s; STOP then holds the wheels still |
 | INT-33 | Ultrasonic reading reaches the telemetry frame | IF-09, S5, IF-06 | auto | Read obstacle_live_cm_x10 from `/telemetry` | present bit set and value between 30 and 4000 (3 cm to 400 cm) |
+| INT-34 | Reverse, forward_left and forward_right move the wheels and the car stays in MANUAL | IF-07, controller, S2, S5, IF-06 | auto | Armed car, 1 m clear in front and at the sides. Each mode for 2 s | distance_mm rises by at least 10 mm in each mode; owner is still MANUAL after each |
 
 *Method:* **auto** = the runner checks the car's replies and telemetry; **manual** = a person observes the car and enters the verdict at a prompt.
 

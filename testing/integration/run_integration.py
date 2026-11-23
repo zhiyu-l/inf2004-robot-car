@@ -54,13 +54,14 @@ CASES = [
  ("INT-24", AUTO, "Command rules hold over REST: PING 200 with a frame, STOP 204, malformed DRIVE 400", "IF-07", "PING, STOP, then DRIVE with mode 7, STOP+throttle, moving+throttle 0, bit 7 set", "200 + 19-byte frame; 204; 400 for each bad DRIVE", ""),
  ("INT-25", AUTO, "A disarmed car ignores DRIVE", "IF-07, controller, S2", "STOP (disarms), then DRIVE forward for 2 s", "distance_mm changes by at most 10 mm", ""),
  ("INT-26", AUTO, "START arms the car and DRIVE reaches the wheels (command to motor to encoder to telemetry)", "IF-07, controller, S2, IF-06", "START, then DRIVE forward every 0.25 s for 3 s, read distance_mm before and after", "START 204; owner MANUAL; distance_mm rises by at least 30 mm", ""),
- ("INT-27", AUTO, "Every DRIVE mode moves the wheels", "IF-07, controller, S2, IF-06", "Armed car. Each of reverse, spin_left, spin_right, forward_left, forward_right for 2 s", "distance_mm rises by at least 10 mm in each mode", ""),
+ ("INT-27", AUTO, "Every DRIVE mode moves the wheels", "IF-07, controller, S2, IF-06", "Armed car. Each of reverse, spin_left, spin_right, forward_left, forward_right for 2 s", "distance_mm rises by at least 10 mm in each mode", "Retired: spins cancel out in the distance counter, and S5 took the car over to AUTO during the first runs. Replaced by INT-34."),
  ("INT-28", AUTO, "STOP halts the wheels and disarms", "IF-07, controller, S2", "While driving, send STOP; wait 1.5 s; read distance twice 1.5 s apart; then DRIVE without START", "distance steady within 10 mm; the later DRIVE does not move the wheels", ""),
  ("INT-29", AUTO, "Command silence stops the wheels (700 ms DRIVE timeout)", "IF-07, controller, S2", "Drive 2 s, then send nothing", "distance steady within 10 mm over the 1.5 s that starts 1.5 s after the last DRIVE", ""),
  ("INT-30", AUTO, "SET_MODE changes the car owner reported in telemetry, and the motors stop", "IF-07, controller, IF-06", "SET_MODE auto, then SET_MODE manual", "state AUTO within 3 s with distance steady; then state MANUAL", ""),
  ("INT-31", AUTO, "ESTOP latches: the car refuses START and DRIVE afterwards (opt-in)", "IF-07, IF-08", "ESTOP, then START and DRIVE for 2 s", "ESTOP 204; distance steady; reset the car afterwards", ""),
  ("INT-32", AUTO, "Obstacle in front: S5 detection reaches the controller and telemetry (opt-in)", "IF-09, S5, S2, IF-06", "Board 10-19 cm in front of the sensor. SET_MODE auto, then arm", "live range under 200 (x10); obstacle_status leaves IDLE within 15 s; STOP then holds the wheels still", ""),
  ("INT-33", AUTO, "Ultrasonic reading reaches the telemetry frame", "IF-09, S5, IF-06", "Read obstacle_live_cm_x10 from `/telemetry`", "present bit set and value between 30 and 4000 (3 cm to 400 cm)", ""),
+ ("INT-34", AUTO, "Reverse, forward_left and forward_right move the wheels and the car stays in MANUAL", "IF-07, controller, S2, S5, IF-06", "Armed car, 1 m clear in front and at the sides. Each mode for 2 s", "distance_mm rises by at least 10 mm in each mode; owner is still MANUAL after each", ""),
 ]
 
 def md_table():
@@ -147,9 +148,9 @@ def t25(c):
     return ok, f"distance {d0}->{d1} mm while disarmed"
 def t26(c):
     st, _ = c.cmd("start"); f = c.frame(); owner = c.val(f, "state")
-    d0, d1 = c.drive_for("forward", 3)
-    ok = st == 204 and owner == 1 and d0 is not None and d1 is not None and (d1 - d0) >= MIN_MOVE_MM
-    return ok, f"start {st}, owner {owner} (1=MANUAL), distance {d0}->{d1} mm"
+    d0, d1 = c.drive_for("forward", 3); owner_end = c.val(c.frame(), "state")
+    ok = st == 204 and owner == 1 and owner_end == 1 and d0 is not None and d1 is not None and (d1 - d0) >= MIN_MOVE_MM
+    return ok, f"start {st}, owner {owner}->{owner_end} (1=MANUAL, 2=AUTO), distance {d0}->{d1} mm"
 def t27(c):
     c.cmd("start"); res, ok = [], True
     for mode in ("reverse", "spin_left", "spin_right", "forward_left", "forward_right"):
@@ -158,16 +159,18 @@ def t27(c):
         c.cmd("stop", 7); c.wait(0.8); c.cmd("start")
     return ok, "mm gained: " + ", ".join(res)
 def t28(c):
-    c.cmd("start"); c.drive_for("forward", 1.5)
+    c.cmd("start"); m0, m1 = c.drive_for("forward", 1.5)
+    moved = m0 is not None and m1 is not None and (m1 - m0) >= MIN_MODE_MM
     st, _ = c.cmd("stop", 7); c.wait(1.5)
     a, b, still = c.still(1.5)
     d0, d1 = c.drive_for("forward", 2)
     ignored = d0 is not None and d1 is not None and abs(d1 - d0) <= STILL_MM
-    return (st == 204 and still and ignored), f"stop {st}, steady {a}->{b} mm, drive after stop {d0}->{d1} mm"
+    return (moved and st == 204 and still and ignored), f"moved {m0}->{m1} mm before stop; stop {st}, steady {a}->{b} mm, drive after stop {d0}->{d1} mm"
 def t29(c):
-    c.cmd("start"); c.drive_for("forward", 2); c.wait(1.5)
+    c.cmd("start"); m0, m1 = c.drive_for("forward", 2); c.wait(1.5)
+    moved = m0 is not None and m1 is not None and (m1 - m0) >= MIN_MODE_MM
     a, b, still = c.still(1.5)
-    return still, f"after the last DRIVE: distance {a}->{b} mm"
+    return (moved and still), f"moved {m0}->{m1} mm while driving; after the last DRIVE {a}->{b} mm"
 def t30(c):
     st1, _ = c.cmd("set_mode", 1); c.wait(3)
     f = c.frame(); owner = c.val(f, "state"); a, b, still = c.still(1.5)
@@ -201,8 +204,20 @@ def t10(c):
                         "--out", os.path.join(c.outdir, "host_suite")], capture_output=True, text=True, timeout=900)
     return p.returncode == 0, (p.stdout + p.stderr)[-1500:]
 
+def t34(c):
+    res, ok = [], True
+    for mode in ("reverse", "forward_left", "forward_right"):
+        c.cmd("stop", 7); c.wait(0.8)
+        if c.val(c.frame(), "state") != 1: c.cmd("set_mode", 0); c.wait(1.5)
+        c.cmd("start")
+        d0, d1 = c.drive_for(mode, 2); owner = c.val(c.frame(), "state")
+        gain = None if None in (d0, d1) else abs(d1 - d0)
+        res.append(f"{mode} {gain} mm, owner {owner}")
+        ok &= gain is not None and gain >= MIN_MODE_MM and owner == 1
+    return ok, "; ".join(res) + " (owner 1=MANUAL, 2=AUTO means S5 took over)"
+
 FUNCS = {"INT-10": t10, "INT-23": t23, "INT-24": t24, "INT-25": t25, "INT-26": t26, "INT-27": t27,
-         "INT-28": t28, "INT-29": t29, "INT-30": t30, "INT-31": t31, "INT-32": t32, "INT-33": t33}
+         "INT-28": t28, "INT-29": t29, "INT-34": t34, "INT-30": t30, "INT-31": t31, "INT-32": t32, "INT-33": t33}
 
 def manual(case):
     i, _, what, ifc, how, exp, _n = case
@@ -244,7 +259,11 @@ def main():
             if m == MANUAL and not a.manual: continue
             if i == "INT-31" and not a.include_estop: continue
             if i == "INT-32" and not a.obstacle: continue
-            if m == AUTO and i in ("INT-26", "INT-28", "INT-27", "INT-29", "INT-30", "INT-25"): c.cmd("stop", 7); c.wait(0.5)
+            if m == AUTO and i in ("INT-25", "INT-26", "INT-28", "INT-29", "INT-30", "INT-34"):
+                if c.val(c.frame(), "state") != 1:
+                    print("[INT] note: owner was not MANUAL before", i, "- handing back with SET_MODE manual")
+                    c.cmd("set_mode", 0); c.wait(1.5)
+                c.cmd("stop", 7); c.wait(0.5)
             ok, n = run_t(c, i, FUNCS[i]) if m == AUTO else manual(case)
             res = "SKIP" if ok is None else ("PASS" if ok else "FAIL")
             print(f"[INT] {i} {res}  {n}"); results.append((i, res, " ".join(str(n).split())[:300]))
