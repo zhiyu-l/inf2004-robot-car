@@ -1,204 +1,264 @@
 #!/usr/bin/env python3
-"""INF2004 group integration test runner (laptop side, no firmware changes).
+"""INF2004 whole-car integration test runner (laptop side, no firmware changes).
 
-Drives the car's REST interface through tools/wifi_mqtt_tool.py (the same tool
-S1-I07 uses), checks the replies automatically, and walks the operator through
-the physical checks. Results are written to a log and as rows for
-testing/integration/TEST_LOG.md. It never edits TEST_LOG.md or commits.
+The laptop plays the remote: it sends REST commands to the car and reads the
+car's telemetry. Each test crosses subsystem boundaries, for example
+  laptop -> S1 (REST) -> controller -> S2 (motors, encoders) -> S1 telemetry.
+Wheels must be off the ground. Results go to a log folder and as rows for
+testing/integration/TEST_LOG.md; the runner never edits that file or commits.
 
-  python testing/integration/run_integration.py --repo . --host 192.168.x.x --tester raidev
+  python testing/integration/run_integration.py --repo . --host <car ip> --tester 2500648
 Options:
-  --manual            also run the prompted physical tests (INT-13 .. INT-22)
-  --include-estop     also send ESTOP (latches the car until it is reset)
-  --suite PATH        run INT-10 with PATH/run_repo_tests.py host
-  --car-log FILE      validate a saved car TEST=1 capture (INT-11)
-  --remote-log FILE   validate a saved remote TEST=1 capture (INT-12)
-  --only INT-05,INT-07  run only these IDs
-  --emit-doc          print the test-case table as Markdown and exit
+  --yes             skip the "wheels raised" prompt
+  --include-estop   also run INT-31 (ESTOP latches; the car needs a reset after)
+  --obstacle        also run INT-32 (put a board 10-19 cm in front of the sensor first)
+  --manual          also run the prompted physical tests (INT-13 .. INT-22)
+  --suite PATH      run INT-10 with PATH/run_repo_tests.py host
+  --only INT-26,INT-28   run only these IDs
+  --scale 0.5       multiply every wait (for dry runs only)
+  --emit-doc        print the test-case table as Markdown and exit
 """
-import argparse, datetime, json, os, re, subprocess, sys, time
+import argparse, datetime, importlib.util, json, os, subprocess, sys, time
+import urllib.error, urllib.request
+
+MIN_MOVE_MM = 30     # forward drive for 3 s must add at least this much distance
+MIN_MODE_MM = 10     # every other mode for 2 s
+STILL_MM = 10        # "stopped": distance may change by at most this over 1.5 s
+KEEPALIVE_S = 0.25   # DRIVE must be re-sent inside the car's 700 ms timeout
+THROTTLE = 6
 
 AUTO, MANUAL = "auto", "manual"
+# id, method, what, interfaces, how, expected, note ("" = active)
 CASES = [
- ("INT-03", AUTO, "Laptop reaches the car REST server", "IF-06, IF-07",
-  "`rest-status --host <ip>`", "Command succeeds and prints a status"),
- ("INT-04", AUTO, "Telemetry frames keep arriving and advance", "IF-06",
-  "`rest-telemetry` twice, 2.5 s apart", "Both replies non-empty; second differs from first (seq or distance moved)"),
- ("INT-05", AUTO, "PING is answered with a telemetry frame", "IF-07",
-  "`rest-cmd ping`", "HTTP 200 and a frame in the reply"),
- ("INT-06", AUTO, "Valid STOP reaches the controller", "IF-07",
-  "`rest-cmd stop --arg 7`", "HTTP 204"),
- ("INT-07", AUTO, "Malformed DRIVE is rejected and nothing moves", "IF-07",
-  "DRIVE args: mode 7; STOP with throttle; mode 1 with throttle 0; bit 7 set", "Each answered HTTP 400; telemetry still advances afterwards"),
- ("INT-08", AUTO, "Valid DRIVE accepted, then STOP (wheels raised)", "IF-07, controller, S2",
-  "DRIVE mode 1 throttle 1, wait 1 s, STOP", "DRIVE answered 200 or 204, STOP answered 204; operator confirms wheels turned then stopped"),
- ("INT-09", AUTO, "ESTOP accepted and latches (opt-in, needs car reset afterwards)", "IF-07, IF-08",
-  "`rest-cmd estop`", "HTTP 204; a later DRIVE has no effect on the wheels until the car is reset"),
- ("INT-10", AUTO, "Host regression suite (13 harnesses, protocol selftest)", "all host logic",
-  "`run_repo_tests.py host --repo <repo>`", "Exit code 0, 16 top-level results pass"),
- ("INT-11", AUTO, "Car TEST=1 capture shows subsystem1 27 passed, 0 failed", "S1",
-  "`run_repo_tests.py pico-log --role car --log <file>`", "Exit code 0"),
- ("INT-12", AUTO, "Remote TEST=1 capture shows subsystem1 26 passed, 0 failed", "S1",
-  "`run_repo_tests.py pico-log --role remote --log <file>`", "Exit code 0, capture shows link CONNECTED first"),
- ("INT-13", MANUAL, "Remote START arms the car and tilts drive the right modes", "IF-07, remote IMU, S2",
-  "Wheels raised. Power car, then remote. Press START, tilt through all 7 modes, small then large", "Car logs MANUAL armed by START; Mode follows each tilt; throttle rises with tilt; wheel directions match the mode"),
- ("INT-14", MANUAL, "STOP and ESTOP stop the wheels, including during AUTO", "IF-07, IF-08, IF-09",
-  "Wheels raised. Dashboard STOP while driving; STOP during an AUTO run; ESTOP while driving", "Wheels stop at once; STOP cancels AUTO; ESTOP latches until car reset"),
- ("INT-15", MANUAL, "Remote power loss stops the car", "IF-07",
-  "Drive from the remote, unplug it", "Wheels stop within 1 s of the last DRIVE"),
- ("INT-16", MANUAL, "Hotspot loss stops the car and both boards reconnect", "IF-08",
-  "Drive, switch hotspot off for 20 s, switch on", "Wheels stop at once; both boards report reconnects=1; car comes back DISARMED"),
- ("INT-17", MANUAL, "AUTO takeover and handback", "IF-09, IF-07",
-  "Wheels raised. Drive at an obstacle with the remote", "Car MANUAL -> AUTO takeover; remote DRIVE paused; handback to MANUAL; remote needs neutral then a fresh command"),
- ("INT-18", MANUAL, "Obstacle under 20 cm requests a stop that reaches the wheels", "IF-09, S5, S2",
-  "Wheels raised. Drive forward, put a board 15 cm in front of the sensor", "S5 stop request logged; both wheels stop; no restart until a new command"),
- ("INT-19", MANUAL, "Encoder stall stops the car", "IF-09, S5, S2",
-  "Wheels raised. Hold one wheel still during motion", "Motors stop after 750 ms without encoder progress; AUTO does not continue"),
- ("INT-20", MANUAL, "Left-side bypass completes (5 runs)", "IF-09, S5, S2, S1",
-  "Floor, fixed obstacle, marked line, operator at power cutoff. Record offset and heading each run", "At least 4 of 5 complete; final path offset <= 5 cm; heading error <= 10 deg (proposed limits, team to agree)"),
- ("INT-21", MANUAL, "Right-side bypass completes (5 runs)", "IF-09, S5, S2, S1",
-  "As INT-20, obstacle on the other side", "As INT-20"),
- ("INT-22", MANUAL, "Blocked route or avoidance fault stops the car and hands control back", "IF-09",
-  "Floor. Block both sides of the obstacle", "Car stops safely, no collision, control returns to MANUAL DISARMED; remote needs neutral then a fresh command"),
+ ("INT-03", AUTO, "Laptop reaches the car REST server", "IF-06, IF-07", "`rest-status`", "HTTP 200", "Superseded by INT-23 (it called a tool that is not on this branch)."),
+ ("INT-04", AUTO, "Telemetry frames keep arriving and advance", "IF-06", "`rest-telemetry` twice", "second frame differs", "Superseded by INT-23."),
+ ("INT-05", AUTO, "PING is answered with a telemetry frame", "IF-07", "`rest-cmd ping`", "HTTP 200 and a frame", "Superseded by INT-24."),
+ ("INT-06", AUTO, "Valid STOP reaches the controller", "IF-07", "`rest-cmd stop --arg 7`", "HTTP 204", "Superseded by INT-24."),
+ ("INT-07", AUTO, "Malformed DRIVE is rejected and nothing moves", "IF-07", "four bad DRIVE args", "HTTP 400 each", "Superseded by INT-24 and INT-25."),
+ ("INT-08", AUTO, "Valid DRIVE accepted, then STOP (wheels raised)", "IF-07, controller, S2", "DRIVE then STOP", "204 then 204", "Superseded by INT-26 and INT-28."),
+ ("INT-09", AUTO, "ESTOP accepted and latches", "IF-07, IF-08", "`rest-cmd estop`", "HTTP 204", "Superseded by INT-31."),
+ ("INT-10", AUTO, "Host regression suite (13 harnesses, protocol selftest)", "all host logic", "`run_repo_tests.py host --repo <repo>`", "exit code 0, 16 top-level results pass", ""),
+ ("INT-11", AUTO, "Car TEST=1 capture shows subsystem1 27 passed, 0 failed", "S1", "`pico-log --role car`", "exit code 0", "Retired: this is subsystem 1 evidence and belongs in `testing/subsystem1/TEST_LOG.md`."),
+ ("INT-12", AUTO, "Remote TEST=1 capture shows subsystem1 26 passed, 0 failed", "S1", "`pico-log --role remote`", "exit code 0", "Retired: subsystem 1 evidence, as INT-11."),
+ ("INT-13", MANUAL, "Remote START arms the car and tilts drive the right modes", "IF-07, remote IMU, S2", "Wheels raised. Power car, then remote. Press START, tilt through all 7 modes, small then large", "Car logs MANUAL armed by START; Mode follows each tilt; throttle rises with tilt; wheel directions match the mode", ""),
+ ("INT-14", MANUAL, "STOP and ESTOP stop the wheels, including during AUTO", "IF-07, IF-08, IF-09", "Wheels raised. Dashboard STOP while driving; STOP during an AUTO run; ESTOP while driving", "Wheels stop at once; STOP cancels AUTO; ESTOP latches until car reset", ""),
+ ("INT-15", MANUAL, "Remote power loss stops the car", "IF-07", "Drive from the remote, unplug it", "Wheels stop within 1 s of the last DRIVE", ""),
+ ("INT-16", MANUAL, "Hotspot loss stops the car and both boards reconnect", "IF-08", "Drive, switch hotspot off for 20 s, switch on", "Wheels stop at once; both boards report reconnects=1; car comes back DISARMED", ""),
+ ("INT-17", MANUAL, "AUTO takeover and handback", "IF-09, IF-07", "Wheels raised. Drive at an obstacle with the remote", "Car MANUAL -> AUTO takeover; remote DRIVE paused; handback to MANUAL; remote needs neutral then a fresh command", ""),
+ ("INT-18", MANUAL, "Obstacle under 20 cm requests a stop that reaches the wheels", "IF-09, S5, S2", "Wheels raised. Drive forward, put a board 15 cm in front of the sensor", "S5 stop request logged; both wheels stop; no restart until a new command", ""),
+ ("INT-19", MANUAL, "Encoder stall stops the car", "IF-09, S5, S2", "Wheels raised. Hold one wheel still during motion", "Motors stop after 750 ms without encoder progress; AUTO does not continue", ""),
+ ("INT-20", MANUAL, "Left-side bypass completes (5 runs)", "IF-09, S5, S2, S1", "Floor, fixed obstacle, marked line, operator at power cutoff. Record offset and heading each run", "At least 4 of 5 complete; final path offset <= 5 cm; heading error <= 10 deg (proposed limits, team to agree)", ""),
+ ("INT-21", MANUAL, "Right-side bypass completes (5 runs)", "IF-09, S5, S2, S1", "As INT-20, obstacle on the other side", "As INT-20", ""),
+ ("INT-22", MANUAL, "Blocked route or avoidance fault stops the car and hands control back", "IF-09", "Floor. Block both sides of the obstacle", "Car stops safely, no collision, control returns to MANUAL DISARMED; remote needs neutral then a fresh command", ""),
+ ("INT-23", AUTO, "Car is on the network and its telemetry is alive", "IF-06, S1", "GET `/` and `/telemetry` over 3 s", "HTTP 200; frame is 19 bytes; link CONNECTED; WiFi-loss bit clear; `seq` advances", ""),
+ ("INT-24", AUTO, "Command rules hold over REST: PING 200 with a frame, STOP 204, malformed DRIVE 400", "IF-07", "PING, STOP, then DRIVE with mode 7, STOP+throttle, moving+throttle 0, bit 7 set", "200 + 19-byte frame; 204; 400 for each bad DRIVE", ""),
+ ("INT-25", AUTO, "A disarmed car ignores DRIVE", "IF-07, controller, S2", "STOP (disarms), then DRIVE forward for 2 s", "distance_mm changes by at most 10 mm", ""),
+ ("INT-26", AUTO, "START arms the car and DRIVE reaches the wheels (command to motor to encoder to telemetry)", "IF-07, controller, S2, IF-06", "START, then DRIVE forward every 0.25 s for 3 s, read distance_mm before and after", "START 204; owner MANUAL; distance_mm rises by at least 30 mm", ""),
+ ("INT-27", AUTO, "Every DRIVE mode moves the wheels", "IF-07, controller, S2, IF-06", "Armed car. Each of reverse, spin_left, spin_right, forward_left, forward_right for 2 s", "distance_mm rises by at least 10 mm in each mode", ""),
+ ("INT-28", AUTO, "STOP halts the wheels and disarms", "IF-07, controller, S2", "While driving, send STOP; wait 1.5 s; read distance twice 1.5 s apart; then DRIVE without START", "distance steady within 10 mm; the later DRIVE does not move the wheels", ""),
+ ("INT-29", AUTO, "Command silence stops the wheels (700 ms DRIVE timeout)", "IF-07, controller, S2", "Drive 2 s, then send nothing", "distance steady within 10 mm over the 1.5 s that starts 1.5 s after the last DRIVE", ""),
+ ("INT-30", AUTO, "SET_MODE changes the car owner reported in telemetry, and the motors stop", "IF-07, controller, IF-06", "SET_MODE auto, then SET_MODE manual", "state AUTO within 3 s with distance steady; then state MANUAL", ""),
+ ("INT-31", AUTO, "ESTOP latches: the car refuses START and DRIVE afterwards (opt-in)", "IF-07, IF-08", "ESTOP, then START and DRIVE for 2 s", "ESTOP 204; distance steady; reset the car afterwards", ""),
+ ("INT-32", AUTO, "Obstacle in front: S5 detection reaches the controller and telemetry (opt-in)", "IF-09, S5, S2, IF-06", "Board 10-19 cm in front of the sensor. SET_MODE auto, then arm", "live range under 200 (x10); obstacle_status leaves IDLE within 15 s; STOP then holds the wheels still", ""),
+ ("INT-33", AUTO, "Ultrasonic reading reaches the telemetry frame", "IF-09, S5, IF-06", "Read obstacle_live_cm_x10 from `/telemetry`", "present bit set and value between 30 and 4000 (3 cm to 400 cm)", ""),
 ]
 
 def md_table():
     out = ["| ID | What is tested | Requirement / interface | Method | Steps / how | Expected result |",
            "|---|---|---|---|---|---|"]
-    for i, m, what, ifc, how, exp in CASES:
-        out.append(f"| {i} | {what} | {ifc} | {m} | {how} | {exp} |")
+    for i, m, what, ifc, how, exp, note in CASES:
+        w = f"**{note.split(':')[0].rstrip('.')}** ({what})" if note.startswith(("Superseded", "Retired")) else what
+        if note.startswith("Retired:"):
+            w = f"**Retired** ({note.split(': ',1)[1].rstrip('.')}): {what}"
+        elif note.startswith("Superseded"):
+            w = f"**{note.rstrip('.')}** {what}"
+        out.append(f"| {i} | {w} | {ifc} | {m} | {how} | {exp} |")
     return "\n".join(out)
 
-STATUS_RE = re.compile(r"(?<![\d.])([1-5]\d\d)(?![\d.])")
+def load_tool(repo):
+    for name in ("wifi_tool.py", "wifi_mqtt_tool.py"):
+        p = os.path.join(repo, "tools", name)
+        if os.path.isfile(p):
+            spec = importlib.util.spec_from_file_location("car_tool", p)
+            m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+            if all(hasattr(m, x) for x in ("FRAME_FIELDS", "FRAME_BYTES", "unpack_bits", "pack_command", "drive_arg")):
+                return m, name
+    sys.exit("need tools/wifi_tool.py (with FRAME_FIELDS, unpack_bits, pack_command, drive_arg) under --repo")
 
-class Ctx:
-    pass
+class Car:
+    def __init__(s, tool, host, port, timeout, scale):
+        s.t, s.base, s.timeout, s.scale, s.seq = tool, f"http://{host}:{port}", timeout, scale, 0
+    def http(s, method, path, body=None):
+        req = urllib.request.Request(s.base + path, data=body, method=method)
+        if body is not None: req.add_header("Content-Type", "application/octet-stream")
+        try:
+            with urllib.request.urlopen(req, timeout=s.timeout) as r: return r.status, r.read()
+        except urllib.error.HTTPError as e: return e.code, e.read()
+        except (urllib.error.URLError, OSError) as e: return None, str(e).encode()
+    def cmd(s, name, arg=None):
+        s.seq = (s.seq + 1) % 32
+        st, body = s.http("POST", "/cmd", s.t.pack_command(name, s.seq, arg))
+        return st, body
+    def drive(s, mode, throttle=THROTTLE): return s.cmd("drive", s.t.drive_arg(mode, throttle))
+    def frame(s):
+        st, body = s.http("GET", "/telemetry")
+        if st != 200 or len(body) != s.t.FRAME_BYTES: return None
+        f = s.t.unpack_bits(body, s.t.FRAME_FIELDS); f["_raw"] = body; return f
+    def val(s, f, name):
+        if f is None: return None
+        if not f["present"] & (1 << s.t.TOPIC_NAMES.index(name)): return None
+        return f[name]
+    def dist(s, f=None): return s.val(f if f is not None else s.frame(), "distance_mm")
+    def wait(s, secs): time.sleep(secs * s.scale)
+    def drive_for(s, mode, secs):
+        end = time.time() + secs * s.scale; d0 = s.dist(); last = d0
+        while time.time() < end:
+            s.drive(mode); d = s.dist()
+            if d is not None: last = d
+            time.sleep(KEEPALIVE_S)
+        return d0, last
+    def still(s, window=1.5):
+        a = s.dist(); s.wait(window); b = s.dist()
+        return a, b, (a is not None and b is not None and abs(b - a) <= STILL_MM)
 
-def run(cmd, timeout=20):
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        return p.returncode, (p.stdout or "") + (p.stderr or "")
-    except subprocess.TimeoutExpired:
-        return 124, "timeout after %ds" % timeout
-    except OSError as e:
-        return 127, str(e)
+def run_t(car, name, fn):
+    try: ok, note = fn(car)
+    except Exception as e: ok, note = False, f"runner error: {e!r}"
+    return ok, note
 
-def tool(c, *args):
-    return run([sys.executable, c.tool, *args, "--host", c.host])
-
-def status(c, out):
-    m = STATUS_RE.search(out.replace(c.host, ""))
-    return int(m.group(1)) if m else None
-
-def seq_of(out):
-    m = re.search(r"seq\D{0,3}(\d+)", out)
-    return int(m.group(1)) if m else None
-
-def cmd(c, name, *extra):
-    rc, out = tool(c, "rest-cmd", name, *extra)
-    return rc, out, status(c, out)
-
-def t_int03(c):
-    rc, out = tool(c, "rest-status")
-    return (rc == 0 and out.strip() != ""), out
-def t_int04(c):
-    rc1, a = tool(c, "rest-telemetry"); time.sleep(2.5); rc2, b = tool(c, "rest-telemetry")
-    ok = rc1 == 0 and rc2 == 0 and a.strip() and b.strip() and (a != b)
-    s1, s2 = seq_of(a), seq_of(b)
-    if s1 is not None and s2 is not None: ok = ok and s2 > s1
-    return bool(ok), f"first: {a}\nsecond: {b}"
-def t_int05(c):
-    rc, out, st = cmd(c, "ping"); return st == 200 and len(out.strip()) > 3, out
-def t_int06(c):
-    rc, out, st = cmd(c, "stop", "--arg", "7"); return st == 204, out
-def t_int07(c):
-    bad = {"mode 7": 7, "STOP+throttle": 8, "mode1 throttle0": 1, "bit7 set": 128 | 9}
+def t23(c):
+    st, _ = c.http("GET", "/"); f1 = c.frame(); c.wait(3); f2 = c.frame()
+    if st != 200 or f1 is None or f2 is None: return False, f"GET / -> {st}; telemetry missing or wrong length"
+    link_ok = f2["link"] == 4
+    wifi_clear = not (f2["fault"] & (1 << 15))
+    adv = f2["seq"] != f1["seq"]
+    return (link_ok and wifi_clear and adv), f"link={f2['link']} (4=CONNECTED), fault=0x{f2['fault']:04x}, seq {f1['seq']}->{f2['seq']}"
+def t24(c):
     notes, ok = [], True
-    for name, arg in bad.items():
-        rc, out, st = cmd(c, "drive", "--arg", str(arg))
-        notes.append(f"{name} arg={arg}: status={st}")
-        ok = ok and st == 400
-    ok = ok and t_int04(c)[0]
-    return ok, "\n".join(notes)
-def t_int08(c):
-    if not ask_yes("Wheels raised and chassis secure? [y/n] "): return None, "operator declined"
-    rc, out, st = cmd(c, "drive", "--arg", str(1 | (1 << 3)))
-    time.sleep(1.0)
-    rc2, out2, st2 = cmd(c, "stop", "--arg", "7")
-    seen = ask_yes("Did the wheels turn and then stop? [y/n] ")
-    return (st in (200, 204) and st2 == 204 and seen), f"drive: {out}\nstop: {out2}"
-def t_int09(c):
-    if not c.estop: return None, "skipped (use --include-estop)"
-    rc, out, st = cmd(c, "estop")
-    return st == 204, out
-def t_int10(c):
+    st, body = c.cmd("ping"); good = st == 200 and len(body) == c.t.FRAME_BYTES; ok &= good; notes.append(f"ping {st} ({len(body)} B)")
+    st, _ = c.cmd("stop", 7); ok &= st == 204; notes.append(f"stop {st}")
+    for label, arg in (("mode7", 7 | (5 << 3)), ("STOP+throttle", 0 | (3 << 3)), ("moving+throttle0", 1), ("bit7", 0x80 | 9)):
+        st, _ = c.cmd("drive", arg); ok &= st == 400; notes.append(f"{label} {st}")
+    return ok, ", ".join(notes)
+def t25(c):
+    c.cmd("stop", 7); c.wait(1.0)
+    d0, d1 = c.drive_for("forward", 2)
+    ok = d0 is not None and d1 is not None and abs(d1 - d0) <= STILL_MM
+    return ok, f"distance {d0}->{d1} mm while disarmed"
+def t26(c):
+    st, _ = c.cmd("start"); f = c.frame(); owner = c.val(f, "state")
+    d0, d1 = c.drive_for("forward", 3)
+    ok = st == 204 and owner == 1 and d0 is not None and d1 is not None and (d1 - d0) >= MIN_MOVE_MM
+    return ok, f"start {st}, owner {owner} (1=MANUAL), distance {d0}->{d1} mm"
+def t27(c):
+    c.cmd("start"); res, ok = [], True
+    for mode in ("reverse", "spin_left", "spin_right", "forward_left", "forward_right"):
+        d0, d1 = c.drive_for(mode, 2); gain = None if None in (d0, d1) else abs(d1 - d0)
+        res.append(f"{mode} {gain}"); ok &= gain is not None and gain >= MIN_MODE_MM
+        c.cmd("stop", 7); c.wait(0.8); c.cmd("start")
+    return ok, "mm gained: " + ", ".join(res)
+def t28(c):
+    c.cmd("start"); c.drive_for("forward", 1.5)
+    st, _ = c.cmd("stop", 7); c.wait(1.5)
+    a, b, still = c.still(1.5)
+    d0, d1 = c.drive_for("forward", 2)
+    ignored = d0 is not None and d1 is not None and abs(d1 - d0) <= STILL_MM
+    return (st == 204 and still and ignored), f"stop {st}, steady {a}->{b} mm, drive after stop {d0}->{d1} mm"
+def t29(c):
+    c.cmd("start"); c.drive_for("forward", 2); c.wait(1.5)
+    a, b, still = c.still(1.5)
+    return still, f"after the last DRIVE: distance {a}->{b} mm"
+def t30(c):
+    st1, _ = c.cmd("set_mode", 1); c.wait(3)
+    f = c.frame(); owner = c.val(f, "state"); a, b, still = c.still(1.5)
+    st2, _ = c.cmd("set_mode", 0); c.wait(3); owner2 = c.val(c.frame(), "state")
+    ok = st1 == 204 and owner == 2 and still and st2 == 204 and owner2 == 1
+    return ok, f"set_mode auto {st1}, owner {owner} (2=AUTO), steady {a}->{b} mm; set_mode manual {st2}, owner {owner2}"
+def t31(c):
+    st, _ = c.cmd("estop"); c.cmd("start"); d0, d1 = c.drive_for("forward", 2)
+    ok = st == 204 and d0 is not None and d1 is not None and abs(d1 - d0) <= STILL_MM
+    return ok, f"estop {st}; distance {d0}->{d1} mm; RESET THE CAR NOW"
+def t32(c):
+    f = c.frame(); live = c.val(f, "obstacle_live_cm_x10")
+    if live is None or live >= 200: return False, f"precondition failed: live range {live} (x10 cm), board not 10-19 cm in front"
+    c.cmd("set_mode", 1); c.wait(1); c.cmd("set_mode", 2)
+    seen, end = None, time.time() + 15 * c.scale
+    while time.time() < end:
+        s = c.val(c.frame(), "obstacle_status")
+        if s not in (None, 0): seen = s; break
+        time.sleep(0.5)
+    c.cmd("stop", 7); c.wait(1.5); a, b, still = c.still(1.5)
+    names = getattr(c.t, "OBSTACLE_STATUS_NAMES", [])
+    label = names[seen] if seen is not None and seen < len(names) else seen
+    return (seen is not None and still), f"live range {live} (x10 cm); obstacle_status {label}; after STOP {a}->{b} mm"
+def t33(c):
+    live = c.val(c.frame(), "obstacle_live_cm_x10")
+    if live is None: return False, "obstacle_live not published (check BENCH_WIFI_ENABLE and that Buddy 5 is running)"
+    return 30 <= live <= 4000, f"obstacle_live_cm_x10 = {live}"
+def t10(c):
     if not c.suite: return None, "skipped (use --suite)"
-    rc, out = run([sys.executable, os.path.join(c.suite, "run_repo_tests.py"), "host", "--repo", c.repo,
-                   "--out", os.path.join(c.outdir, "host_suite")], timeout=600)
-    return rc == 0, out[-2000:]
-def pico(c, role, log):
-    if not log: return None, f"skipped (use --{role}-log)"
-    if not c.suite: return None, "skipped (needs --suite)"
-    rc, out = run([sys.executable, os.path.join(c.suite, "run_repo_tests.py"), "pico-log", "--role", role,
-                   "--log", log, "--out", os.path.join(c.outdir, f"{role}_log_check")])
-    return rc == 0, out[-2000:]
-def t_int11(c): return pico(c, "car", c.car_log)
-def t_int12(c): return pico(c, "remote", c.remote_log)
+    p = subprocess.run([sys.executable, os.path.join(c.suite, "run_repo_tests.py"), "host", "--repo", c.repo,
+                        "--out", os.path.join(c.outdir, "host_suite")], capture_output=True, text=True, timeout=900)
+    return p.returncode == 0, (p.stdout + p.stderr)[-1500:]
 
-AUTO_FUNCS = {"INT-03": t_int03, "INT-04": t_int04, "INT-05": t_int05, "INT-06": t_int06, "INT-07": t_int07,
-              "INT-08": t_int08, "INT-09": t_int09, "INT-10": t_int10, "INT-11": t_int11, "INT-12": t_int12}
-
-def ask_yes(q):
-    return input(q).strip().lower().startswith("y")
+FUNCS = {"INT-10": t10, "INT-23": t23, "INT-24": t24, "INT-25": t25, "INT-26": t26, "INT-27": t27,
+         "INT-28": t28, "INT-29": t29, "INT-30": t30, "INT-31": t31, "INT-32": t32, "INT-33": t33}
 
 def manual(case):
-    i, _, what, ifc, how, exp = case
+    i, _, what, ifc, how, exp, _n = case
     print(f"\n=== {i}: {what}\nSteps   : {how}\nExpected: {exp}")
     while True:
         v = input("Result [p]ass / [f]ail / [s]kip: ").strip().lower()[:1]
         if v in ("p", "f", "s"): break
-    note = input("Note (measurements, what happened): ").strip()
-    return {"p": True, "f": False, "s": None}[v], note
+    return {"p": True, "f": False, "s": None}[v], input("Note (measurements, what happened): ").strip()
 
 def git(repo, *a):
-    rc, out = run(["git", "-C", repo, *a]); return out.strip() if rc == 0 else "unknown"
+    p = subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True)
+    return p.stdout.strip() if p.returncode == 0 else "unknown"
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--repo", default="."); ap.add_argument("--host"); ap.add_argument("--tester", default="")
+    ap.add_argument("--repo", default="."); ap.add_argument("--host"); ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--tester", default=""); ap.add_argument("--yes", action="store_true")
     ap.add_argument("--manual", action="store_true"); ap.add_argument("--include-estop", action="store_true")
-    ap.add_argument("--suite"); ap.add_argument("--car-log"); ap.add_argument("--remote-log")
-    ap.add_argument("--only"); ap.add_argument("--emit-doc", action="store_true")
+    ap.add_argument("--obstacle", action="store_true"); ap.add_argument("--suite"); ap.add_argument("--only")
+    ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--emit-doc", action="store_true")
     a = ap.parse_args()
     if a.emit_doc: print(md_table()); return 0
     if not a.host: ap.error("--host (car IP) is required")
-    c = Ctx(); c.repo = os.path.abspath(a.repo); c.host = a.host; c.estop = a.include_estop
-    c.suite = a.suite; c.car_log = a.car_log; c.remote_log = a.remote_log
-    c.tool = os.path.join(c.repo, "tools", "wifi_mqtt_tool.py")
-    if not os.path.isfile(c.tool): ap.error("tools/wifi_mqtt_tool.py not found under --repo")
+    tool, toolname = load_tool(os.path.abspath(a.repo))
+    c = Car(tool, a.host, a.port, 3.0, a.scale); c.repo = os.path.abspath(a.repo); c.suite = a.suite
+    if not a.yes and input("Is the car on a stand with all wheels off the ground? Type yes: ").strip().lower() != "yes":
+        print("Not running. Raise the wheels first."); return 2
     sha = git(c.repo, "rev-parse", "--short", "HEAD")
     dirty = "dirty" if git(c.repo, "status", "--porcelain") not in ("", "unknown") else "clean"
-    stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    c.outdir = os.path.join(c.repo, "testing", "integration", "logs", f"{stamp}_int")
+    c.outdir = os.path.join(c.repo, "testing", "integration", "logs",
+                            datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + "_int")
     os.makedirs(c.outdir)
     only = set(a.only.split(",")) if a.only else None
     results = []
-    for case in CASES:
-        i, m = case[0], case[1]
-        if only and i not in only: continue
-        if m == MANUAL and not a.manual: continue
+    try:
+        for case in CASES:
+            i, m, note = case[0], case[1], case[6]
+            if note or (only and i not in only): continue
+            if m == MANUAL and not a.manual: continue
+            if i == "INT-31" and not a.include_estop: continue
+            if i == "INT-32" and not a.obstacle: continue
+            if m == AUTO and i in ("INT-26", "INT-28", "INT-27", "INT-29", "INT-30", "INT-25"): c.cmd("stop", 7); c.wait(0.5)
+            ok, n = run_t(c, i, FUNCS[i]) if m == AUTO else manual(case)
+            res = "SKIP" if ok is None else ("PASS" if ok else "FAIL")
+            print(f"[INT] {i} {res}  {n}"); results.append((i, res, " ".join(str(n).split())[:300]))
+    finally:
         try:
-            ok, note = AUTO_FUNCS[i](c) if m == AUTO else manual(case)
-        except Exception as e:
-            ok, note = False, f"runner error: {e!r}"
-        res = "SKIP" if ok is None else ("PASS" if ok else "FAIL")
-        print(f"[INT] {i} {res}"); results.append((i, res, " ".join(str(note).split())[:300]))
+            c.cmd("stop", 7)
+            if c.val(c.frame(), "state") == 2: c.cmd("set_mode", 0)
+        except Exception: pass
     date = datetime.date.today().isoformat(); who = a.tester or "?"
     rel = os.path.relpath(c.outdir, c.repo).replace(os.sep, "/")
     rows = [f"| {date} | {i} | `{sha}` | {who} | {r} | `{rel}/results.json` | {n} |" for i, r, n in results if r != "SKIP"]
-    with open(os.path.join(c.outdir, "results.json"), "w") as f:
-        json.dump({"commit": sha, "tree": dirty, "host": c.host, "results": results}, f, indent=1)
-    with open(os.path.join(c.outdir, "rows.md"), "w") as f: f.write("\n".join(rows) + "\n")
+    json.dump({"commit": sha, "tree": dirty, "host": a.host, "tool": toolname, "results": results},
+              open(os.path.join(c.outdir, "results.json"), "w"), indent=1)
+    open(os.path.join(c.outdir, "rows.md"), "w").write("\n".join(rows) + "\n")
     p = sum(r == "PASS" for _, r, _ in results); fl = sum(r == "FAIL" for _, r, _ in results)
     print(f"\n[INT] SUMMARY {p} passed, {fl} failed, {len(results)-p-fl} skipped  commit {sha} ({dirty})")
     print(f"Rows to paste into TEST_LOG.md: {rel}/rows.md")
