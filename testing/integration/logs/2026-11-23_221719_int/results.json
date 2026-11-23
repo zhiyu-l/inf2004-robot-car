@@ -1,0 +1,13 @@
+{
+ "commit": "1756771",
+ "tree": "dirty",
+ "host": "172.20.10.2",
+ "tool": "wifi_tool.py",
+ "results": [
+  [
+   "INT-01",
+   "PASS",
+   "link=4 (4=CONNECTED), fault=0x0000, seq 0->1"
+  ]
+ ]
+}
