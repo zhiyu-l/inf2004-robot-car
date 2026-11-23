@@ -18,7 +18,7 @@ subsystem, ask its owner or open a pull request for them to review.
 | # | Subsystem (what it does) | Student ID | GitHub username | Code | Tests |
 |---|---|---|---|---|---|
 | 1 | WiFi, REST commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
-| 2 | *example:* Producer: makes a sample every 300 ms | | | `app_program/subsystem2/` | `testing/subsystem2/` |
+| 2 | Motion control: motor PWM drive, wheel encoders, distance and turn execution (Buddy 2) | 2500648 | ra1dev | `app_program/subsystem2/` | `testing/subsystem2/` |
 | 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
 | 4 | *example:* Monitor: prints reports | | | `app_program/subsystem4/` | `testing/subsystem4/` |
 | 5 | Obstacle detection, width measurement, autonomous bypass, return-to-path and obstacle telemetry (Buddy 5) | 2500507 | aarrcane | `app_program/subsystem5/` | `testing/subsystem5/` |
@@ -50,16 +50,16 @@ fixed.
 | GP23, GP24, GP25, GP29 | *reserved* | Pico W radio |
 | GP0 | | (taken whenever the team builds with `CRASH_REPORT=1`) |
 | GP1 | | (taken whenever the team builds with `CRASH_REPORT=1`) |
-| GP2 | | |
-| GP3 | | |
-| GP4 | | |
-| GP5 | | |
+| GP2 | Buddy 2 | Left wheel encoder, channel A (rising-edge interrupt) |
+| GP3 | Buddy 2 | Left wheel encoder, channel B (direction input only) |
+| GP4 | Buddy 2 | Right wheel encoder, channel A (rising-edge interrupt) |
+| GP5 | Buddy 2 | Right wheel encoder, channel B (direction input only) |
 | GP6 | Buddy 5 | HC-SR04P trigger |
 | GP7 | Buddy 5 | HC-SR04P echo |
-| GP8 | | |
-| GP9 | | |
-| GP10 | | |
-| GP11 | | |
+| GP8 | Buddy 2 | Motor 1 driver input A (PWM) |
+| GP9 | Buddy 2 | Motor 1 driver input B (PWM) |
+| GP10 | Buddy 2 | Motor 2 driver input A (PWM) |
+| GP11 | Buddy 2 | Motor 2 driver input B (PWM) |
 | GP12 | | |
 | GP13 | | |
 | GP14 | | |
@@ -112,6 +112,8 @@ the drivers have no locking to stop it.
 | SPI1 | | | |
 | ADC | | | GP26–GP28 |
 | PWM slice 7 | Buddy 5 | integrated controller task | GP15 |
+| PWM slices 4 and 5 | Buddy 2 | car drive task `robot_cmd_test_task` (`REMOTE_DRIVE_TEST=1`); `usermain` in the isolated bench build | GP8–GP11 |
+| GPIO interrupt, IO_IRQ_BANK0 (IRQ 13) | Buddy 2 | encoder interrupt handler; exclusive on its core; all documented builds use SMP=0, so same-core access holds | GP2, GP4 |
 | WiFi radio, TCP/IP, REST | *kernel* | `cyw43_utk_task` (built in) | GP23–25, GP29 |
 
 ### WiFi and REST are special
@@ -146,7 +148,7 @@ change it only by team agreement. Write down every task you create.
 | Subsystem | Priority band | Tasks (name – priority – core) |
 |---|---|---|
 | 1 | 22 | wifi_task – 22 – any (WiFi; deliberately below every other band so it never delays control; 12–13 unused) |
-| 2 | 14–15 | *example:* producer_task – 14 – core 1 |
+| 2 | 14–15 | No task of its own. Motion and motor calls run inside the car drive task `robot_cmd_test_task` (priority 20, `REMOTE_DRIVE_TEST=1`, SMP=0); the isolated bench build (default) runs them from `usermain`. Encoder counting runs in the GPIO interrupt handler. |
 | 3 | 16–17 | *example:* consumer_task – 16 – core 0 |
 | 4 | 18–19 | *example:* monitor_task – 18 – any |
 | 5 | 20–21 | integrated S5 scan/monitor APIs; AUTO navigation runs in the shared controller task |
@@ -170,6 +172,8 @@ sends to it or waits on it. Agree on the data format before coding.
 | IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary REST `POST /cmd`; ids STOP, START, PING, ESTOP, DRIVE (arg = movement bit 0, steering bits 1-2, packed with `WIFI_DRIVE_ARG()`, values `WIFI_DRIVE_MOVE_*` / `WIFI_DRIVE_STEER_*`); `E_TMOUT` = none | zhiyu-l |
 | IF-08 | S1 → Safety Monitor | event flag (owner TBD, team) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP, Safety Monitor clears it; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
 | IF-09 | S5 → shared controller | event flags + S5 public APIs | `s5_stop_events`, `s5_auto_start()`, `s5_auto_cancel()` | obstacle/sensor-fault stop requests, direction/plan result, scanner lifecycle and cancellation; controller stops motors before AUTO handover and closes the scanner before MANUAL handoff | team |
+| IF-10 | drive task → S2 | function calls from `robot_cmd_test_task` (the motion-owning task) | `motion_init()`, `motion_execute()`, `motion_update()`, `motion_stop()`, `motion_set_base_speed()`, `motion_reset_encoders()`, `motion_odometer_reset()`, `motion_odometer_update()` | Forward/back 0.1–1000.0 cm, turns 0.1–360.0°; out-of-range or non-finite input returns `MOTION_INVALID_PARAM`; `MOTION_FAULTED` while a fault is latched, `MOTION_BUSY` during a move; `MOTION_OK` means accepted, not completed, so the caller polls `motion_update()` | ra1dev, andrew086 |
+| IF-11 | S2 → drive task | function call (value copy), owning task only | `motion_get_feedback()` | Left/right ticks, distance (mm), state, busy, 3-bit fault mask (left encoder, right encoder, motor I/O). Speed fields are always 0 and `speed_valid` is 0 (not implemented). Getters can latch faults and stop motors, so no other task may call them | ra1dev, andrew086 |
 
 Each interface is tested by at least one integration test
 (`testing/integration/TEST_LOG.md`).
@@ -181,13 +185,13 @@ limit there. The numbers below are the example's usage.
 
 | Object | Limit | S1 | S2 | S3 | S4 | S5 |
 |---|---|---|---|---|---|---|
-| Task | 32 | 1 | 1 | 1 | 1 | |
-| Semaphore | 16 | | 1 | | | |
+| Task | 32 | 1 | | 1 | 1 | |
+| Semaphore | 16 | | | | | |
 | Event flag | 16 | | | | 1 | 1 |
 | Mailbox | 12 | | | 1 | | |
 | Mutex | 12 | 1 | | 1 | | |
 | Message buffer | 12 | 2 | | | 1 | |
-| Fixed memory pool | 12 | | 1 | | | |
+| Fixed memory pool | 12 | | | | | |
 | Variable memory pool | 12 | | | | | |
 | Cyclic handler | 12 | | | | | |
 | Alarm handler | 12 | | | | 1 | |
