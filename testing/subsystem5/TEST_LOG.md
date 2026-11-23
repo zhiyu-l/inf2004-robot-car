@@ -1,8 +1,13 @@
 # Subsystem 5 — test log
 
-**Subsystem:** <name>  ·  **Student ID:** <student ID>  ·  **Code:** `app_program/subsystem5/`
+**Subsystem:** ronald  ·  **Student ID:** 2500507  ·  **Code:** `app_program/subsystem5/`
 
 See `testing/README.md` for how to run tests and record results.
+
+Current bench wiring: HC-SR04P trigger = GP6, echo = GP7, VCC = 3V3,
+GND = GND; scan servo PWM = GP15. The integrated AUTO/MANUAL tests require
+the normal controller image with motors disabled or the chassis secured and
+must be supervised on a clear test area.
 
 ## Test cases
 
@@ -38,6 +43,10 @@ Define a test here before running it. Test IDs never change.
 | S5-U45 | Exact obstacle threshold | `S5_DETECT_DISTANCE_X10` | auto | `subsystem5_test.c` | Exactly 20.0 cm remains clear because detection uses a strict less-than comparison |
 | S5-U46 | Just-below obstacle threshold | `S5_DETECT_DISTANCE_X10` | auto | `subsystem5_test.c` | A 19.9 cm return is detected as an obstacle |
 | S5-U47 | Near-count confirmation boundary | Dense-sweep near classification | auto | `subsystem5_test.c` | Four of five near pings can join a NEAR run; three of five cannot |
+| S5-M10 | Invalid forward monitor reading | Sensor-fault stop request | manual | Integrated controller test with sensor input made unavailable | A timeout/invalid forward reading raises the sensor-fault path, stops the motors, and disarms control |
+| S5-M11 | AUTO/MANUAL ownership handover | Controller ownership state machine | manual | Supervised integrated controller test | Motors are stopped before ownership changes; a clean AUTO run returns ownership to MANUAL, while an incomplete run leaves the robot stopped and disarmed |
+| S5-M12 | AUTO cancellation and scanner cleanup | `s5_auto_cancel()` / control command handling | manual | Supervised integrated controller test | STOP, ESTOP, MANUAL request, Wi-Fi loss, or fault cancels AUTO and the scanner is closed before control is handed back |
+| S5-M13 | Encoder stall safety response | Encoder/motion fault handling | manual | Supervised integrated controller test with one encoder prevented from progressing | No encoder progress for 750 ms stops both motors and prevents continued AUTO movement |
 | S5-M01 | Physical servo bearing and backlash | GP15 servo / ultrasonic transducer axis | manual | The 25 one-pass visual estimates have been applied; 2150/2200 us are extrapolated estimates. For validation, use `make SMP=0 TEST=1` with drive motors disabled and the chassis secure. The routine visits 27 pulses from 900-2200 us once each in 50 us increasing steps, holding each for 3 seconds. The 900 us point is approached while moving down from the 1600 us reference; later points are approached with increasing pulses. Confirm the 900/2200 us limits do not bind; stop immediately on contact, strain, or abnormal sound. Measure the new endpoint bearings rather than assuming the extrapolation is accurate | Record repeatability and direction-dependent differences. Visual estimates are about ±4°; 900-1050 us appears saturated near the servo limit, and this one-pass map does not characterize reverse backlash. Regular dense scans now use 900-2200 us; left obstacle-side scans extend to 2200 us. Retain supervision until bearing accuracy and endpoint safety are validated |
 | S5-M02 | Supervised offset-only motion stage | Bounded turn, forward offset, counterturn, encoder-balance correction, turn endpoint slowdown | manual | Use the regular `SMP=0 TEST=0` bench image with a fixed lightweight object on a clear, flat floor; supervise and keep power cutoff ready | Motion occurs only with a valid plan; turn duty tapers over the final 25 mm of wheel travel to duty 16; the measured initial and counterturn angles are logged; a mismatch of at least 0.5 degree triggers a bounded correction of at most 15 degrees; robot stops after the offset stage for inspection. Measure physical heading separately in both directions before changing turn calibration |
 | S5-M03 | Supervised scan-and-advance clearance stage | Stopped forward/obstacle-side scans between bounded motion segments | manual | Use the regular `SMP=0 TEST=0` bench image in a clear, flat, supervised area with a fixed lightweight obstacle; keep power cutoff ready | While the obstacle side is present, the car advances at most 4 cm between scans. One near side-scan position under 20 cm is enough to classify the obstacle as present; when a near-to-far transition is observed, the last near pulse is re-sampled with five readings for edge evidence. If unobserved with a clear forward path, it requires two consecutive scans before moving, makes two separate 4 cm safety steps with one complete stopped scan after each step, then makes the bounded 24 cm vehicle-length verification advance (subject to the 100 cm cumulative limit). After verification, two consecutive forward-only centre checks must be clear before the return maneuver; no side sweep is performed after the 24 cm advance. A positively observed side becoming clear also requires two scans and the bounded vehicle-length verification advance. Offset and return diagonal distances are based on the planned lateral offset and each encoder-derived turn estimate. Measure lateral displacement and final path alignment; it remains stopped if a diagonal exceeds its bound, the forward path is blocked, a scan faults, or the cumulative clearance limit is reached. The sweep reports sampled lateral width and edge visibility; the nearest forward point is a position estimate, not a complete object-depth measurement. Only robot geometry and safety margins are fixed |
@@ -50,6 +59,10 @@ Define a test here before running it. Test IDs never change.
 
 *Method:* **auto** = `TEST_CHECK` in code, result printed on the console;
 **manual** = a person observes the result (LED, scope, meter, phone app…).
+
+S5-M10–S5-M13 are planned integration tests for the current safety and
+AUTO/MANUAL handover paths. They are test definitions only until a run is
+performed and recorded in the Results table; no PASS result is implied here.
 
 The S5-U40–S5-U47 cases are source-level/on-target unit tests. They must be
 run in a `TEST=1` image and recorded in the Results table; their presence in

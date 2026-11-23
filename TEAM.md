@@ -21,7 +21,7 @@ subsystem, ask its owner or open a pull request for them to review.
 | 2 | *example:* Producer: makes a sample every 300 ms | | | `app_program/subsystem2/` | `testing/subsystem2/` |
 | 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
 | 4 | *example:* Monitor: prints reports | | | `app_program/subsystem4/` | `testing/subsystem4/` |
-| 5 | | | | `app_program/subsystem5/` | `testing/subsystem5/` |
+| 5 | Obstacle detection, width measurement, autonomous bypass, return-to-path and obstacle telemetry (Buddy 5) | 2500507 | aarrcane | `app_program/subsystem5/` | `testing/subsystem5/` |
 
 Shared files (`app_program/app_main.c`, `app_program/app.h`, this file)
 are changed only by agreement of the team. The exception is claiming an empty
@@ -54,8 +54,8 @@ fixed.
 | GP3 | | |
 | GP4 | | |
 | GP5 | | |
-| GP6 | | |
-| GP7 | | |
+| GP6 | Buddy 5 | HC-SR04P trigger |
+| GP7 | Buddy 5 | HC-SR04P echo |
 | GP8 | | |
 | GP9 | | |
 | GP10 | | |
@@ -63,7 +63,7 @@ fixed.
 | GP12 | | |
 | GP13 | | |
 | GP14 | | |
-| GP15 | | |
+| GP15 | Buddy 5 | Servo scan head PWM |
 | GP16 | | |
 | GP17 | | |
 | GP18 | | |
@@ -111,7 +111,7 @@ the drivers have no locking to stop it.
 | SPI0 | | | |
 | SPI1 | | | |
 | ADC | | | GP26–GP28 |
-| PWM slices (list) | | | |
+| PWM slice 7 | Buddy 5 | integrated controller task | GP15 |
 | WiFi radio, TCP/IP, REST | *kernel* | `cyw43_utk_task` (built in) | GP23–25, GP29 |
 
 ### WiFi and REST are special
@@ -149,7 +149,7 @@ change it only by team agreement. Write down every task you create.
 | 2 | 14–15 | *example:* producer_task – 14 – core 1 |
 | 3 | 16–17 | *example:* consumer_task – 16 – core 0 |
 | 4 | 18–19 | *example:* monitor_task – 18 – any |
-| 5 | 20–21 | |
+| 5 | 20–21 | integrated S5 scan/monitor APIs; AUTO navigation runs in the shared controller task |
 
 Core: `TP_PRC1` = core 0, `TP_PRC2` = core 1, or "any".
 
@@ -169,6 +169,7 @@ sends to it or waits on it. Agree on the data format before coding.
 | IF-06 | any → S1 | function + mutex (owned by S1) | `wifi_telemetry_publish()` → packed `latest` → 19-byte frame from `GET /telemetry` (REST) | `WIFI_TOPIC` + value within its bit range (`WIFI_MAX_*` in `subsystem1.h`, else `E_PAR`); latest value wins; not from ISRs | zhiyu-l |
 | IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary REST `POST /cmd`; ids STOP, START, PING, ESTOP, DRIVE (arg = movement bit 0, steering bits 1-2, packed with `WIFI_DRIVE_ARG()`, values `WIFI_DRIVE_MOVE_*` / `WIFI_DRIVE_STEER_*`); `E_TMOUT` = none | zhiyu-l |
 | IF-08 | S1 → Safety Monitor | event flag (owner TBD, team) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP, Safety Monitor clears it; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
+| IF-09 | S5 → shared controller | event flags + S5 public APIs | `s5_stop_events`, `s5_auto_start()`, `s5_auto_cancel()` | obstacle/sensor-fault stop requests, direction/plan result, scanner lifecycle and cancellation; controller stops motors before AUTO handover and closes the scanner before MANUAL handoff | team |
 
 Each interface is tested by at least one integration test
 (`testing/integration/TEST_LOG.md`).
@@ -182,7 +183,7 @@ limit there. The numbers below are the example's usage.
 |---|---|---|---|---|---|---|
 | Task | 32 | 1 | 1 | 1 | 1 | |
 | Semaphore | 16 | | 1 | | | |
-| Event flag | 16 | | | | 1 | |
+| Event flag | 16 | | | | 1 | 1 |
 | Mailbox | 12 | | | 1 | | |
 | Mutex | 12 | 1 | | 1 | | |
 | Message buffer | 12 | 2 | | | 1 | |
