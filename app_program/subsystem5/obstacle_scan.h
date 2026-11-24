@@ -165,7 +165,7 @@ s5_profile_status_t s5_profile_prefer_scan_direction(
 
 /*
  * Coarse fallback for incomplete dense scans. A side is preferred only when
- * it is FAR (>=35 cm) and leads the opposite side by at least 20 cm.
+ * it is FAR (>=30 cm) and leads the opposite side by at least 20 cm.
  */
 s5_profile_status_t s5_profile_prefer_coarse_direction(
     uint16_t left_distance_cm_x10,

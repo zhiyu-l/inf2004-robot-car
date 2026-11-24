@@ -13,7 +13,7 @@
 #define ROBOT_AUTO_SCAN_LEFT_US   (1800U)
 #define ROBOT_AUTO_SCAN_STEP_US   (25U)
 #define ROBOT_AUTO_SCAN_SETTLE_TICKS (10U) /* 10 x 20ms = 200ms */
-#define ROBOT_AUTO_SCAN_FAR_CM_X10 (350U) /* Buddy 5 coarse preference */
+#define ROBOT_AUTO_SCAN_FAR_CM_X10 (300U) /* Buddy 5 coarse preference */
 #define ROBOT_AUTO_SCAN_ADVANTAGE_CM_X10 (200U)
 
 typedef enum {
@@ -182,7 +182,7 @@ static inline void robot_auto_scan_record_side(
 }
 
 /* Mirrors Buddy 5's cautious coarse preference: both sides must be valid,
- * selected side >=35cm and >=20cm farther than opposite side. No default.
+ * selected side >=30cm and >=20cm farther than opposite side. No default.
  */
 static inline robot_auto_scan_candidate_t robot_auto_scan_candidate(
     const robot_auto_scan_t *s)
