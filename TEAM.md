@@ -17,7 +17,7 @@ subsystem, ask its owner or open a pull request for them to review.
 | 1 | WiFi, REST commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
 | 2 | Motion control: motor PWM drive, wheel encoders, distance and turn execution (Buddy 2) | 2500648 | ra1dev | `app_program/subsystem2/` | `testing/subsystem2/` |
 | 3 | | | | `app_program/subsystem3/` | `testing/subsystem3/` |
-| 4 | | | | `app_program/subsystem4/` | `testing/subsystem4/` |
+| 4 | IMU-based handheld tilt control and car lift/overturn detection (Buddy 4) | 2500372 | andrew086 | `app_program/subsystem4/` | `testing/subsystem4/` |
 | 5 | Obstacle detection, width measurement, autonomous bypass, return-to-path and obstacle telemetry (Buddy 5) | 2500507 | aarrcane | `app_program/subsystem5/` | `testing/subsystem5/` |
 
 Shared files (`app_program/app_main.c`, `app_program/app.h`, this file)
@@ -61,8 +61,8 @@ fixed.
 | GP13 | | |
 | GP14 | | |
 | GP15 | Buddy 5 | Servo scan head PWM |
-| GP16 | | |
-| GP17 | | |
+| GP16 | Buddy 4 | Car IMU/compass I2C0 SDA |
+| GP17 | Buddy 4 | Car IMU/compass I2C0 SCL |
 | GP18 | | |
 | GP19 | | |
 | GP20 | | |
@@ -71,6 +71,8 @@ fixed.
 | GP26 | | (ADC0 capable) |
 | GP27 | | (ADC1 capable) |
 | GP28 | | (ADC2 capable) |
+
+**Controller Pico #1 pin allocation (separate board):** Buddy 4 uses GP4 (I2C0 SDA) and GP5 (I2C0 SCL) for the handheld accelerometer, and GP28 for the status LED. These pins do not conflict with the car Pico’s GP4/GP5 encoder pins because they are on different boards.
 
 ## 3. Peripherals
 
@@ -103,7 +105,7 @@ the drivers have no locking to stop it.
 | Peripheral | Owner subsystem | Owning task | Pins |
 |---|---|---|---|
 | UART1 | | | |
-| I2C0 | | | |
+| I2C0 | Buddy 4 | Controller: `imu_task` (`REST=client`); car: lift/overturn IMU reads by integrated controller task | Controller GP4/GP5; car GP16/GP17 (separate boards) |
 | I2C1 | | | |
 | SPI0 | | | |
 | SPI1 | | | |
@@ -147,7 +149,7 @@ change it only by team agreement. Write down every task you create.
 | 1 | 22 | wifi_task – 22 – any (WiFi; deliberately below every other band so it never delays control; 12–13 unused) |
 | 2 | 14–15 | No task of its own. Motion and motor calls run inside the car drive task `robot_cmd_test_task` (priority 20, `REMOTE_DRIVE_TEST=1`, SMP=0); the isolated bench build (default) runs them from `usermain`. Encoder counting runs in the GPIO interrupt handler. |
 | 3 | 16–17 | |
-| 4 | 18–19 | |
+| 4 | 18–19 | `imu_task` – priority 19 – controller Pico only (`REST=client`); not created on car Pico |
 | 5 | 20–21 | integrated S5 scan/monitor APIs; AUTO navigation runs in the shared controller task |
 
 Core: `TP_PRC1` = core 0, `TP_PRC2` = core 1, or "any".
@@ -178,15 +180,15 @@ limit there. Each owner fills in their own column.
 
 | Object | Limit | S1 | S2 | S3 | S4 | S5 |
 |---|---|---|---|---|---|---|
-| Task | 32 | 1 | | | | |
-| Semaphore | 16 | | | | | |
-| Event flag | 16 | | | | | 1 |
-| Mailbox | 12 | | | | | |
-| Mutex | 12 | 1 | | | | |
-| Message buffer | 12 | 2 | | | | |
-| Fixed memory pool | 12 | | | | | |
-| Variable memory pool | 12 | | | | | |
-| Cyclic handler | 12 | | | | | |
-| Alarm handler | 12 | | | | | |
+| Task | 32 | 1 | | | 1 | |
+| Semaphore | 16 | | | | 0 | |
+| Event flag | 16 | | | | 0 | 1 |
+| Mailbox | 12 | | | | 0 | |
+| Mutex | 12 | 1 | | | 0 | |
+| Message buffer | 12 | 2 | | | 0 | |
+| Fixed memory pool | 12 | | | | 0 | |
+| Variable memory pool | 12 | | | | 0 | |
+| Cyclic handler | 12 | | | | 0 | |
+| Alarm handler | 12 | | | | 0 | |
 
 (The kernel's USB and WiFi service tasks also use a few of these.)
