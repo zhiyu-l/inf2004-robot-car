@@ -10,31 +10,31 @@ All cases are automated: one test image runs them in sequence and prints `[TEST]
 
 | ID | What is tested | Requirement / interface | Steps / how | Expected result |
 |---|---|---|---|---|
-| S2-U01 | motor_set_duty rejects invalid motor IDs | FR4, IF-10 | After motor_init, call with motor 0, 3 and 255, duty 10. | All three return E_PAR; both PWM compare registers stay 0. |
-| S2-U02 | motor_set_duty rejects duty outside -100..+100 | FR4, IF-10 | Duty 101, -101, 1000, -1000 on both motors. | All return E_PAR; compare registers stay 0. |
-| S2-U03 | motor_set_duty before motor_init is refused | FR4, IF-10 | First check after boot, before motor_init: motor_set_duty(MOTOR_1, 10). | Returns E_OBJ. |
-| S2-U04 | Boundary duties -100, 0, +100 are accepted | FR4, IF-10 | Each duty on both motors, then motor_stop_all. | All return E_OK. |
-| S2-U05 | motor_stop_all zeroes both outputs | FR4, IF-10 | Both motors at 40, motor_stop_all, read compare registers (slices 4 and 5). | Returns E_OK; both compare registers read 0. |
+| S2-U01 | motor_set_duty rejects invalid motor IDs | FR4, IF-05 | After motor_init, call with motor 0, 3 and 255, duty 10. | All three return E_PAR; both PWM compare registers stay 0. |
+| S2-U02 | motor_set_duty rejects duty outside -100..+100 | FR4, IF-05 | Duty 101, -101, 1000, -1000 on both motors. | All return E_PAR; compare registers stay 0. |
+| S2-U03 | motor_set_duty before motor_init is refused | FR4, IF-05 | First check after boot, before motor_init: motor_set_duty(MOTOR_1, 10). | Returns E_OBJ. |
+| S2-U04 | Boundary duties -100, 0, +100 are accepted | FR4, IF-05 | Each duty on both motors, then motor_stop_all. | All return E_OK. |
+| S2-U05 | motor_stop_all zeroes both outputs | FR4, IF-05 | Both motors at 40, motor_stop_all, read compare registers (slices 4 and 5). | Returns E_OK; both compare registers read 0. |
 | S2-U06 | Motor 2 positive duty maps to the correct PWM level | FR4 | motor_set_duty(MOTOR_2, +50); read slice 5 compare register. | Register = 3125 (50% of 6250). |
 | S2-U07 | Motor 2 negative duty selects the opposite channel | FR4 | motor_set_duty(MOTOR_2, -50); read slice 5 compare register. | Register = 3125 << 16 (low half 0, high half 3125). |
 | S2-U08 | Motor 1 direction is inverted relative to its request | FR4 | motor_set_duty(MOTOR_1, +50) then -50; read slice 4 compare register. | +50 gives high half 3125; -50 gives low half 3125. |
 | S2-U09 | Full-scale duty reaches 100% PWM level | FR4 | +100 on motor 2 and motor 1; read compare registers. | Motor 2 low half = 6250; motor 1 high half = 6250. |
-| S2-U10 | Low base speed is clamped to the 20% minimum duty | FR4, IF-10 | motion_set_base_speed(3.0), move_forward(10), read compare registers, motion_stop. | Motor 1 = 20% inverted (high half 1250); motor 2 = 22% (20 + trim 2, low half 1375). |
-| S2-U11 | Base speed maps proportionally to duty (3 duty per cm/s) | FR4, IF-10 | motion_set_base_speed(10.0), move_forward(10), read registers, motion_stop. | Motor 1 = 30% (high half 1875); motor 2 = 32% (low half 2000). |
-| S2-U12 | Duty is capped at 100% at maximum base speed | FR4, IF-10 | motion_set_base_speed(50.0), move_forward(10), read registers, motion_stop. | Motor 1 high half 6250; motor 2 low half 6250. |
-| S2-U13 | Backward drive applies the right-motor trim (+16) | FR4, IF-10 | Base speed 3.0, move_backward(10), read registers, motion_stop. | Motor 1 = low half 1250; motor 2 = high half 2250 (36%). |
-| S2-U14 | Turns apply the per-wheel trims | FR4, IF-10 | Base speed 3.0; turn_left(90) then turn_right(90), read registers after each, motion_stop. | Left turn: motor 1 low half 1250, motor 2 low half 1375. Right turn: motor 1 high half 1250, motor 2 high half 2250. |
-| S2-U15 | A new command is refused while a move is active | IF-10 | Start move_forward(10), then motion_execute(CMD_BACKWARD, 10); read registers. | Second call returns MOTION_BUSY; compare registers unchanged. |
-| S2-U16 | motion_stop zeroes outputs and clears busy | IF-10, IF-11 | Start a move, motion_stop, read registers and state. | Both compare registers 0; not busy; state STOPPED. |
-| S2-U17 | Invalid base speeds are rejected and the old setting is kept | IF-10 | Set 5.0, then NaN, 0, 50.1 and -1; read motion_get_base_speed. | Each bad value returns MOTION_INVALID_PARAM; getter still returns 5.0. |
+| S2-U10 | Low base speed is clamped to the 20% minimum duty | FR4, IF-05 | motion_set_base_speed(3.0), move_forward(10), read compare registers, motion_stop. | Motor 1 = 20% inverted (high half 1250); motor 2 = 22% (20 + trim 2, low half 1375). |
+| S2-U11 | Base speed maps proportionally to duty (3 duty per cm/s) | FR4, IF-05 | motion_set_base_speed(10.0), move_forward(10), read registers, motion_stop. | Motor 1 = 30% (high half 1875); motor 2 = 32% (low half 2000). |
+| S2-U12 | Duty is capped at 100% at maximum base speed | FR4, IF-05 | motion_set_base_speed(50.0), move_forward(10), read registers, motion_stop. | Motor 1 high half 6250; motor 2 low half 6250. |
+| S2-U13 | Backward drive applies the right-motor trim (+16) | FR4, IF-05 | Base speed 3.0, move_backward(10), read registers, motion_stop. | Motor 1 = low half 1250; motor 2 = high half 2250 (36%). |
+| S2-U14 | Turns apply the per-wheel trims | FR4, IF-05 | Base speed 3.0; turn_left(90) then turn_right(90), read registers after each, motion_stop. | Left turn: motor 1 low half 1250, motor 2 low half 1375. Right turn: motor 1 high half 1250, motor 2 high half 2250. |
+| S2-U15 | A new command is refused while a move is active | IF-05 | Start move_forward(10), then motion_execute(CMD_BACKWARD, 10); read registers. | Second call returns MOTION_BUSY; compare registers unchanged. |
+| S2-U16 | motion_stop zeroes outputs and clears busy | IF-05, IF-06 | Start a move, motion_stop, read registers and state. | Both compare registers 0; not busy; state STOPPED. |
+| S2-U17 | Invalid base speeds are rejected and the old setting is kept | IF-05 | Set 5.0, then NaN, 0, 50.1 and -1; read motion_get_base_speed. | Each bad value returns MOTION_INVALID_PARAM; getter still returns 5.0. |
 | S2-U18 | PWM slices are configured at start-up | FR4 | After motor_init, read slices 4 and 5. | Both enabled, DIV 16, TOP 6249, compare 0. |
 | S2-U19 | Motors stay still from power-on until the first command | FR4 | After init and before any command, sample encoder counts and busy flag every 50 ms for 3 s. | Both counts stay 0 and the controller never reports busy. |
-| S2-U20 | Forward 60 cm: completes, encoder signs and distance are correct | FR4, IF-11 | Wheels raised. Base speed 3.0; forward 60 cm with a 750 ms per-wheel inactivity check and 30 s timeout. | Completes; left count negative, right positive; encoder distance 570-630 mm. |
-| S2-U21 | Backward 60 cm: completes, no stall on the weak right motor | FR4, IF-11 | Wheels raised. Backward 60 cm, same supervision. | Completes; left count positive, right negative; 570-630 mm; no inactivity stop. |
-| S2-U22 | Left spin: completes with both counts rising together | FR4, IF-11 | Wheels raised. Left 90. | Completes; left and right counts both positive; no inactivity stop. |
-| S2-U23 | Right spin: completes with both counts falling together | FR4, IF-11 | Wheels raised. Right 90. | Completes; left and right counts both negative; no inactivity stop. |
-| S2-U24 | Left and right motors are balanced at the same drive level (forward) | FR4, IF-11 | From the S2-U20 run, compare the absolute left and right final counts. | Difference at most 5.0% of the mean (proposed limit). |
-| S2-U25 | Repeatability of the motor drive | FR4, IF-11 | Three forward 60 cm runs in a row. | Per wheel, every run within 3.0% of the three-run mean (proposed limit). |
+| S2-U20 | Forward 60 cm: completes, encoder signs and distance are correct | FR4, IF-06 | Wheels raised. Base speed 3.0; forward 60 cm with a 750 ms per-wheel inactivity check and 30 s timeout. | Completes; left count negative, right positive; encoder distance 570-630 mm. |
+| S2-U21 | Backward 60 cm: completes, no stall on the weak right motor | FR4, IF-06 | Wheels raised. Backward 60 cm, same supervision. | Completes; left count positive, right negative; 570-630 mm; no inactivity stop. |
+| S2-U22 | Left spin: completes with both counts rising together | FR4, IF-06 | Wheels raised. Left 90. | Completes; left and right counts both positive; no inactivity stop. |
+| S2-U23 | Right spin: completes with both counts falling together | FR4, IF-06 | Wheels raised. Right 90. | Completes; left and right counts both negative; no inactivity stop. |
+| S2-U24 | Left and right motors are balanced at the same drive level (forward) | FR4, IF-06 | From the S2-U20 run, compare the absolute left and right final counts. | Difference at most 5.0% of the mean (proposed limit). |
+| S2-U25 | Repeatability of the motor drive | FR4, IF-06 | Three forward 60 cm runs in a row. | Per wheel, every run within 3.0% of the three-run mean (proposed limit). |
 | S2-U26 | Wheels are stationary 0.5 s after a stop command | FR4 | Start a forward move, stop it after at least 100 mm, read counts at stop, +0.5 s and +1.0 s. | No count change (at most 2 counts) between +0.5 s and +1.0 s; coast counts are reported. |
 
 ## Running the tests
