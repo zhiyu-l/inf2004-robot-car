@@ -1,0 +1,76 @@
+---- Opened the serial port COM5 ----
+[S2] starting in 7 s
+[S2] starting in 6 s
+[S2] starting in 5 s
+[S2] starting in 4 s
+[S2] starting in 3 s
+[S2] starting in 2 s
+[S2] starting in 1 s
+[TEST] S2-U03 PASS  motor_set_duty before motor_init returns E_OBJ (error code) [-41 0 0 0]
+[pwm] before release RESET=009fc092 DONE=01703f6d
+[pwm] after release RESET=009f8092 DONE=01707f6d
+[pwm] initial configuration
+[pwm] M1 CSR=00000001 DIV=00000010 TOP=6249 CC=00000000
+[pwm] GP8 CTRL=00000004 GP9 CTRL=00000004 CTR=5910->1739
+[pwm] M2 CSR=00000001 DIV=00000010 TOP=6249 CC=00000000
+[pwm] GP10 CTRL=00000004 GP11 CTRL=00000004 CTR=2178->2206
+[TEST] S2-U18 PASS  PWM slices 4/5 enabled, DIV 16, TOP 6249, outputs 0 (TOP4, TOP5, CC4, CC5) [6249 6249 0 0]
+[TEST] S2-U19 PASS  no wheel counts and no motion for 3 s before any command (L, R) [0 0 0 0]
+[TEST] S2-U01 PASS  invalid motor IDs 0/3/255 rejected, outputs untouched (errors) [-17 -17 -17 0]
+[TEST] S2-U02 PASS  duty 101/-101/1000/-1000 rejected on both motors (bad count) [0 0 0 0]
+[TEST] S2-U04 PASS  duties -100, 0, +100 accepted on both motors (bad count) [0 0 0 0]
+[TEST] S2-U05 PASS  motor_stop_all zeroes both outputs (CC4, CC5) [0 0 0 0]
+[TEST] S2-U06 PASS  motor 2 +50 gives CC5 = 3125 (CC5, expected) [3125 3125 0 0]
+[TEST] S2-U07 PASS  motor 2 -50 gives CC5 = 3125<<16 (CC5 low16, high16) [0 3125 0 0]
+[TEST] S2-U08 PASS  motor 1 inverted: +50 -> high half, -50 -> low half (+50 high16, -50 low16) [3125 3125 0 0]
+[TEST] S2-U09 PASS  full scale 100% gives level 6250 (M2 low16, M1 high16) [6250 6250 0 0]
+[TEST] S2-U10 PASS  3 cm/s clamps to 20%: M1 high16 1250, M2 low16 1375 (CC4,exp4,CC5,exp5) [81920000 81920000 1375 1375]
+[TEST] S2-U11 PASS  10 cm/s gives 30%/32% (CC4,exp4,CC5,exp5) [122880000 122880000 2000 2000]
+[TEST] S2-U12 PASS  50 cm/s caps at 100% on both (CC4,exp4,CC5,exp5) [409600000 409600000 6250 6250]
+[TEST] S2-U13 PASS  backward at 3 cm/s: M1 low16 1250, M2 high16 2250 (CC4,exp4,CC5,exp5) [1250 1250 147456000 147456000]
+[TEST] S2-U14 PASS  turn trims: left (1250,1375) right (1250<<16, 2250<<16) (L:CC4,CC5 R:CC4>>16,CC5>>16) [1250 1375 1250 2250]
+[TEST] S2-U15 PASS  second command refused with MOTION_BUSY, outputs unchanged (status1, status2) [0 1 0 0]
+[TEST] S2-U16 PASS  motion_stop zeroes outputs, clears busy, state STOPPED (CC4, CC5, state) [0 0 5 0]
+[TEST] S2-U17 PASS  NaN/0/50.1/-1 cm/s rejected, previous 5.0 kept (bad count) [0 0 0 0]
+[S2] fwd60 #1 status=0 complete=1 inact=0 timeout=0 fault=0 L=-1620 R=1647 mm=602 ms=3100
+[TEST] S2-U20 PASS  forward 60 cm: complete, left count negative, right positive, 570-630 mm (L, R, mm) [-1620 1647 602 0]
+[TEST] S2-U24 PASS  left/right counts within 5.0% (difference in 0.1%, L, R) [16 -1620 1647 0]
+[S2] bwd60 status=0 complete=1 inact=0 timeout=0 fault=0 L=1545 R=-1728 mm=603 ms=2320
+[TEST] S2-U21 PASS  backward 60 cm: complete, left positive, right negative, no stall (L, R, mm) [1545 -1728 603 0]
+[S2] left90 status=0 complete=1 inact=0 timeout=0 fault=0 L=220 R=250 mm=86 ms=500
+[TEST] S2-U22 PASS  left 90: complete, both counts positive, no stall (L, R, mm) [220 250 86 0]
+[S2] right90 status=0 complete=1 inact=0 timeout=0 fault=0 L=-171 R=-320 mm=90 ms=400
+[TEST] S2-U23 PASS  right 90: complete, both counts negative, no stall on weak right motor (L, R, mm) [-171 -320 90 0]
+[S2] fwd60 #2 status=0 complete=1 inact=0 timeout=0 fault=0 L=-1618 R=1646 mm=602 ms=3080
+[S2] fwd60 #3 status=0 complete=1 inact=0 timeout=0 fault=0 L=-1618 R=1644 mm=601 ms=3080
+[TEST] S2-U25 PASS  3 forward runs within 3.0% of mean per wheel (worst L, worst R in 0.1%, run3 L, run3 R) [1 1 -1618 1644]
+[TEST] S2-U26 PASS  no wheel counts 0.5-1.0 s after stop (coast L, coast R, rest L, rest R) [17 18 0 0]
+[S2] REPORT BEGIN
+[TEST] S2-U03 PASS  motor_set_duty before motor_init returns E_OBJ (error code) [-41 0 0 0]
+[TEST] S2-U18 PASS  PWM slices 4/5 enabled, DIV 16, TOP 6249, outputs 0 (TOP4, TOP5, CC4, CC5) [6249 6249 0 0]
+[TEST] S2-U19 PASS  no wheel counts and no motion for 3 s before any command (L, R) [0 0 0 0]
+[TEST] S2-U01 PASS  invalid motor IDs 0/3/255 rejected, outputs untouched (errors) [-17 -17 -17 0]
+[TEST] S2-U02 PASS  duty 101/-101/1000/-1000 rejected on both motors (bad count) [0 0 0 0]
+[TEST] S2-U04 PASS  duties -100, 0, +100 accepted on both motors (bad count) [0 0 0 0]
+[TEST] S2-U05 PASS  motor_stop_all zeroes both outputs (CC4, CC5) [0 0 0 0]
+[TEST] S2-U06 PASS  motor 2 +50 gives CC5 = 3125 (CC5, expected) [3125 3125 0 0]
+[TEST] S2-U07 PASS  motor 2 -50 gives CC5 = 3125<<16 (CC5 low16, high16) [0 3125 0 0]
+[TEST] S2-U08 PASS  motor 1 inverted: +50 -> high half, -50 -> low half (+50 high16, -50 low16) [3125 3125 0 0]
+[TEST] S2-U09 PASS  full scale 100% gives level 6250 (M2 low16, M1 high16) [6250 6250 0 0]
+[TEST] S2-U10 PASS  3 cm/s clamps to 20%: M1 high16 1250, M2 low16 1375 (CC4,exp4,CC5,exp5) [81920000 81920000 1375 1375]
+[TEST] S2-U11 PASS  10 cm/s gives 30%/32% (CC4,exp4,CC5,exp5) [122880000 122880000 2000 2000]
+[TEST] S2-U12 PASS  50 cm/s caps at 100% on both (CC4,exp4,CC5,exp5) [409600000 409600000 6250 6250]
+[TEST] S2-U13 PASS  backward at 3 cm/s: M1 low16 1250, M2 high16 2250 (CC4,exp4,CC5,exp5) [1250 1250 147456000 147456000]
+[TEST] S2-U14 PASS  turn trims: left (1250,1375) right (1250<<16, 2250<<16) (L:CC4,CC5 R:CC4>>16,CC5>>16) [1250 1375 1250 2250]
+[TEST] S2-U15 PASS  second command refused with MOTION_BUSY, outputs unchanged (status1, status2) [0 1 0 0]
+[TEST] S2-U16 PASS  motion_stop zeroes outputs, clears busy, state STOPPED (CC4, CC5, state) [0 0 5 0]
+[TEST] S2-U17 PASS  NaN/0/50.1/-1 cm/s rejected, previous 5.0 kept (bad count) [0 0 0 0]
+[TEST] S2-U20 PASS  forward 60 cm: complete, left count negative, right positive, 570-630 mm (L, R, mm) [-1620 1647 602 0]
+[TEST] S2-U24 PASS  left/right counts within 5.0% (difference in 0.1%, L, R) [16 -1620 1647 0]
+[TEST] S2-U21 PASS  backward 60 cm: complete, left positive, right negative, no stall (L, R, mm) [1545 -1728 603 0]
+[TEST] S2-U22 PASS  left 90: complete, both counts positive, no stall (L, R, mm) [220 250 86 0]
+[TEST] S2-U23 PASS  right 90: complete, both counts negative, no stall on weak right motor (L, R, mm) [-171 -320 90 0]
+[TEST] S2-U25 PASS  3 forward runs within 3.0% of mean per wheel (worst L, worst R in 0.1%, run3 L, run3 R) [1 1 -1618 1644]
+[TEST] S2-U26 PASS  no wheel counts 0.5-1.0 s after stop (coast L, coast R, rest L, rest R) [17 18 0 0]
+[TEST] subsystem2 SUMMARY 26 passed, 0 failed, 0 skipped
+[S2] REPORT END

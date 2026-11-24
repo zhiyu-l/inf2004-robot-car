@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/auto/robot_auto_forward_probe.h"
-#include "../../../app_program/auto/robot_auto_gate.h"
+#include "prototypes/robot_auto_forward_probe.h"
+#include "prototypes/robot_auto_gate.h"
 int main(void)
 {
     robot_auto_gate_t gate;
