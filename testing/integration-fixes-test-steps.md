@@ -27,7 +27,7 @@ cd ../../..
 ```
 
 **Expected**
-- `selftest: OK (frame 72 bits = 9 bytes, no barcode; commands match the C tests)`
+- `selftest: OK (frame 149 bits = 19 bytes, no hump peak; commands match the C tests)`
 - 13 `PASS` lines, one per `robot_*_test.c`
 
 ---
@@ -135,7 +135,7 @@ PING and a DRIVE STOP to it. That's harmless.
 | S1-U32 | both | SET_MODE 0/1/2 accepted, 3 and -1 rejected |
 | S1-U33 | both | car mode kept up to 3000 ms old, UNKNOWN after |
 | S1-U11, U12 | both | 4-byte command message, telemetry range limits |
-| S1-U30, U34 | both | frame is 72 bits / 9 bytes, no barcode field |
+| S1-U30, U34 | both | frame is 149 bits / 19 bytes, 14 topics, no hump peak |
 | S1-U14 – U16 | both | telemetry frame round trips |
 | S1-U17, U18, U24 – U26 | both | ESTOP request bit, shared fault flag |
 | S1-U19, U20 | car | REST POST /cmd and GET /telemetry hooks |
@@ -305,9 +305,21 @@ Remote LED: **green** = car reports MANUAL, **blue** = AUTO,
 Note these instead of re-reporting them:
 
 - **Bypass ends "incomplete" after clearing the obstacle:** the final
-  heading correction asks for a 0.1° turn, which the motor driver
-  rejects (`compass correction command rejected: status=2`). Fix
-  proposed, not applied yet.
+  heading correction asked for a 0.1° turn, which the motor driver
+  rejects (`compass correction command rejected: status=2`). Fixed
+  20 Nov (PR #6): the smallest correction step is now 2.0°.
+- **Compass limit was too strict:** a bypass is refused if the car comes
+  back more than `ROBOT_HEADING_MAX_INITIAL_X10` off its starting
+  heading (`Initial error exceeds safe correction envelope`). Normal runs
+  on 24 Nov came back 33–36° off (≈15° real drift on the straight
+  sections, the rest compass interference), so the limit and the
+  correction budget were raised from 35° to 50° (24 Nov). The car still
+  straightens to within 5° and stops if a turn does not reduce the error.
+- **Straight sections drift:** the right wheel runs slow on short steps
+  (e.g. 138/79 encoder counts on a 4 cm step) and the drift direction
+  varies by run, so the car can finish pointing straight but off to one
+  side of the original line. The compass only corrects the heading, not
+  the sideways position. Subsystem 2.
 - **Bypass side-step too small:** the car is often still blocked 2–6 cm
   ahead after moving sideways (`forward path blocked`).
 - **Car hardware:** the right wheel barely turns in reverse at low
@@ -328,8 +340,10 @@ Note these instead of re-reporting them:
   line during AUTO. The dashboard works around it (status line, scan
   lines and the remote's report all count).
 - **Short DRIVE pauses** (`DRIVE paused: waiting for car MANUAL
-  telemetry`) when one request is slow: the remote's 3 s request timeout
-  equals its 3 s state window.
+  telemetry`) when the WiFi is lossy. Since 20 Nov the remote's request
+  timeout is 1 s and its car-mode window 5 s, so a lost packet costs
+  about 1 s instead of 3 s. On a slow hotspot (24 Nov) about half the
+  requests still timed out; keep the hotspot close to both Picos.
 
 ---
 
