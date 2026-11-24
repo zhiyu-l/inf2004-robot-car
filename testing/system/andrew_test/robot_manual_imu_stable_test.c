@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/manual/robot_manual_imu_stable.h"
-#include "../../../app_program/manual/robot_manual_diagonal.h"
+#include "../../../app_program/subsystem4/robot_manual_imu_stable.h"
+#include "../../../app_program/subsystem4/robot_manual_diagonal.h"
 
 /* Subsystem 1's existing 3-bit mode layout must remain unchanged. */
 static void protocol_layout(void)
