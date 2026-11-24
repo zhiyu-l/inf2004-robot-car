@@ -2333,8 +2333,8 @@ static bool robot_auto_wait(unsigned milliseconds)
  * tight bounds: a wrong turn, unreliable sensor or motion failure stops AUTO.
  * The initial small probe checks the sign against real magnetometer feedback. */
 #define ROBOT_HEADING_TOLERANCE_X10        (50)  /* 5 degrees */
-#define ROBOT_HEADING_MAX_INITIAL_X10      (350) /* 35 degrees */
-#define ROBOT_HEADING_MAX_TOTAL_TURN_X10   (350) /* 35 degrees */
+#define ROBOT_HEADING_MAX_INITIAL_X10      (500) /* 50 degrees (was 35: normal runs return 33-36 deg off, 24 Nov) */
+#define ROBOT_HEADING_MAX_TOTAL_TURN_X10   (500) /* 50 degrees, so the budget covers the larger start */
 #define ROBOT_HEADING_STEP_X10             (50)  /* 5 degrees */
 #define ROBOT_HEADING_PROBE_X10            (30)  /* 3 degrees */
 #define ROBOT_HEADING_MAX_CORRECTIONS      (10U)
@@ -2385,7 +2385,8 @@ static bool robot_auto_restore_heading(const ROBOT_MODE_SM *control,
          * more motor commands on this evidence. Skipped after a minimum-size
          * step: a ~2 deg turn is within compass noise (samples may differ
          * by up to 5 deg), and the direction is re-derived from the error
-         * sign every pass, so the 35 deg total budget still bounds it. */
+         * sign every pass, so the 50 deg total budget
+         * (ROBOT_HEADING_MAX_TOTAL_TURN_X10) still bounds it. */
         if (previous_error >= 0 && last_step > ROBOT_HEADING_MIN_STEP_X10 &&
             magnitude >= previous_error) {
             tm_printf((UB*)"[AUTO HEADING] Error did not improve after turn; STOP (check compass axis/sign)\n");
