@@ -1,8 +1,5 @@
 # Team and subsystems
 
-The tables are pre-filled with the **example** in `app_program/` (marked
-*example*). Replace those rows with your own as you replace the example code.
-
 Fill this in at the start of the project and keep it up to date. It is the
 single place that says **who owns what**, so that five people can work in
 one firmware image without clashing over pins, priorities, or kernel objects.
@@ -19,8 +16,8 @@ subsystem, ask its owner or open a pull request for them to review.
 |---|---|---|---|---|---|
 | 1 | WiFi, REST commands and telemetry (Buddy 1) | 2501129 | zhiyu-l | `app_program/subsystem1/` | `testing/subsystem1/` |
 | 2 | Motion control: motor PWM drive, wheel encoders, distance and turn execution (Buddy 2) | 2500648 | ra1dev | `app_program/subsystem2/` | `testing/subsystem2/` |
-| 3 | *example:* Consumer: collects samples into statistics | | | `app_program/subsystem3/` | `testing/subsystem3/` |
-| 4 | *example:* Monitor: prints reports | | | `app_program/subsystem4/` | `testing/subsystem4/` |
+| 3 | | | | `app_program/subsystem3/` | `testing/subsystem3/` |
+| 4 | | | | `app_program/subsystem4/` | `testing/subsystem4/` |
 | 5 | Obstacle detection, width measurement, autonomous bypass, return-to-path and obstacle telemetry (Buddy 5) | 2500507 | aarrcane | `app_program/subsystem5/` | `testing/subsystem5/` |
 
 Shared files (`app_program/app_main.c`, `app_program/app.h`, this file)
@@ -149,8 +146,8 @@ change it only by team agreement. Write down every task you create.
 |---|---|---|
 | 1 | 22 | wifi_task – 22 – any (WiFi; deliberately below every other band so it never delays control; 12–13 unused) |
 | 2 | 14–15 | No task of its own. Motion and motor calls run inside the car drive task `robot_cmd_test_task` (priority 20, `REMOTE_DRIVE_TEST=1`, SMP=0); the isolated bench build (default) runs them from `usermain`. Encoder counting runs in the GPIO interrupt handler. |
-| 3 | 16–17 | *example:* consumer_task – 16 – core 0 |
-| 4 | 18–19 | *example:* monitor_task – 18 – any |
+| 3 | 16–17 | |
+| 4 | 18–19 | |
 | 5 | 20–21 | integrated S5 scan/monitor APIs; AUTO navigation runs in the shared controller task |
 
 Core: `TP_PRC1` = core 0, `TP_PRC2` = core 1, or "any".
@@ -163,17 +160,13 @@ sends to it or waits on it. Agree on the data format before coding.
 
 | ID | From → To | Mechanism | Object ID name | Data / meaning | Agreed by |
 |---|---|---|---|---|---|
-| IF-01 | S2 → S3 | mailbox (owned by S3) | `mbx_samples` | `SAMPLE_MSG` in `subsystem2.h` | *example* |
-| IF-02 | S3 → S2 | semaphore + fixed memory pool (owned by S2) | `sem_slots`, `mpf_samples` | receiver returns the block, then 1 slot | *example* |
-| IF-03 | S3 → S4 | message buffer + event flag (owned by S4) | `mbf_summary`, `flg_events` | text line ≤ `S4_SUMMARY_MAX` bytes, then `FLG_BATCH` | *example* |
-| IF-04 | S4 → S3 | shared data under a mutex (owned by S3) | `app_stats`, `mtx_stats` | `APP_STATS`, read only while locked | *example* |
-| IF-05 | — | *removed 2026-10-28* | — | S4 no longer pauses an LED task: subsystem 1 is now WiFi | — |
 | IF-06 | any → S1 | function + mutex (owned by S1) | `wifi_telemetry_publish()` → packed `latest` → 19-byte frame from `GET /telemetry` (REST) | `WIFI_TOPIC` + value within its bit range (`WIFI_MAX_*` in `subsystem1.h`, else `E_PAR`); latest value wins; not from ISRs | zhiyu-l |
-| IF-07 | S1 → controller | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary REST `POST /cmd`; ids STOP, START, PING, ESTOP, DRIVE (arg = movement bit 0, steering bits 1-2, packed with `WIFI_DRIVE_ARG()`, values `WIFI_DRIVE_MOVE_*` / `WIFI_DRIVE_STEER_*`); `E_TMOUT` = none | zhiyu-l |
-| IF-08 | S1 → Safety Monitor | event flag (owner TBD, team) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP, Safety Monitor clears it; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
+| IF-07 | S1 → drive task | message buffer (owned by S1) | `mbf_wifi_rx` via `wifi_command_poll()`, polled by `robot_cmd_test_task` | `WIFI_COMMAND`, 4 bytes (id:3, seq:5, arg:16), from binary REST `POST /cmd`; ids STOP, START, PING (answered by S1 itself, never queued), ESTOP, DRIVE, SET_MODE. DRIVE arg = mode bits 0-2 (`WIFI_DRIVE_MODE_*`: STOP, FORWARD, SPIN_LEFT, FORWARD_LEFT, SPIN_RIGHT, FORWARD_RIGHT, REVERSE) + throttle bits 3-6 (0-15), bit 7 = 0, packed with `WIFI_DRIVE_ARG()`; rejected (HTTP 400) for mode 7, bit 7 set, STOP with a throttle, or a moving mode with throttle 0. SET_MODE arg 0 = MANUAL, 1 = AUTO (disarmed), 2 = arm AUTO; anything else rejected. `E_TMOUT` = none | zhiyu-l |
+| IF-08 | S1 → drive task | event flag `robot_wifi_fault_flag` (created in `app_main.c`, `REMOTE_DRIVE_TEST=1` car build) | `wifi_attach_fault_flag(flgid)` | S1 sets/clears `WIFI_FAULT_WIFI_LOSS` (bit 15) with link; sets `WIFI_EVT_ESTOP_REQ` (bit 16) on ESTOP before queueing the command, even if the queue is full; `robot_cmd_test_task` waits on bit 16 and clears it (`TWF_BITCLR`) and latches ESTOP; bits 0-15 = system fault word in telemetry. Bit numbers PROVISIONAL | zhiyu-l |
 | IF-09 | S5 → shared controller | event flags + S5 public APIs | `s5_stop_events`, `s5_auto_start()`, `s5_auto_cancel()` | obstacle/sensor-fault stop requests, direction/plan result, scanner lifecycle and cancellation; controller stops motors before AUTO handover and closes the scanner before MANUAL handoff | team |
 | IF-10 | drive task → S2 | function calls from `robot_cmd_test_task` (the motion-owning task) | `motion_init()`, `motion_execute()`, `motion_update()`, `motion_stop()`, `motion_set_base_speed()`, `motion_reset_encoders()`, `motion_odometer_reset()`, `motion_odometer_update()` | Forward/back 0.1–1000.0 cm, turns 0.1–360.0°; out-of-range or non-finite input returns `MOTION_INVALID_PARAM`; `MOTION_FAULTED` while a fault is latched, `MOTION_BUSY` during a move; `MOTION_OK` means accepted, not completed, so the caller polls `motion_update()` | ra1dev, andrew086 |
 | IF-11 | S2 → drive task | function call (value copy), owning task only | `motion_get_feedback()` | Left/right ticks, distance (mm), state, busy, 3-bit fault mask (left encoder, right encoder, motor I/O). Speed fields are always 0 and `speed_valid` is 0 (not implemented). Getters can latch faults and stop motors, so no other task may call them | ra1dev, andrew086 |
+| IF-12 | handheld IMU task (S4) ↔ S1, controller Pico only (`REST=client`) | message buffer `mbf_cmd_out` (owned by S1) + function calls | `wifi_command_send()`, `wifi_car_manual_selected()`, `wifi_car_reported_mode()`, `wifi_get_state()` | `imu_task` queues DRIVE / STOP with `wifi_command_send(id, arg)` (same id and arg rules as IF-07; `E_PAR` for a bad arg, `E_TMOUT` when 8 are already waiting; never waits on the network). S1 POSTs them to the car's `/cmd`, 3 tries then dropped. `wifi_car_manual_selected()` is TRUE only while a car telemetry reply less than 3 s old reports MANUAL; the remote sends DRIVE only then. `wifi_car_reported_mode()` feeds the GP28 status LED | zhiyu-l, andrew086 |
 
 Each interface is tested by at least one integration test
 (`testing/integration/TEST_LOG.md`).
@@ -181,19 +174,19 @@ Each interface is tested by at least one integration test
 ## 6. Kernel object budget
 
 Limits are set in `config/config.h`. If the team needs more, raise the
-limit there. The numbers below are the example's usage.
+limit there. Each owner fills in their own column.
 
 | Object | Limit | S1 | S2 | S3 | S4 | S5 |
 |---|---|---|---|---|---|---|
-| Task | 32 | 1 | | 1 | 1 | |
+| Task | 32 | 1 | | | | |
 | Semaphore | 16 | | | | | |
-| Event flag | 16 | | | | 1 | 1 |
-| Mailbox | 12 | | | 1 | | |
-| Mutex | 12 | 1 | | 1 | | |
-| Message buffer | 12 | 2 | | | 1 | |
+| Event flag | 16 | | | | | 1 |
+| Mailbox | 12 | | | | | |
+| Mutex | 12 | 1 | | | | |
+| Message buffer | 12 | 2 | | | | |
 | Fixed memory pool | 12 | | | | | |
 | Variable memory pool | 12 | | | | | |
 | Cyclic handler | 12 | | | | | |
-| Alarm handler | 12 | | | | 1 | |
+| Alarm handler | 12 | | | | | |
 
 (The kernel's USB and WiFi service tasks also use a few of these.)

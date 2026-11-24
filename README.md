@@ -122,8 +122,8 @@ screen /dev/ttyACM0 115200            # Linux
 ```
 
 On Windows, use PuTTY or the VS Code *Serial Monitor* on the new COM port.
-You should see the task reports. Connect an LED with a 330 Ω resistor from
-**GP19** to GND to see subsystem 1's LED blink.
+You should see the task reports. With `WIFI=cyw43` the console also shows
+subsystem 1's WiFi link state as it joins the network (section 4).
 
 **2.5 Write your own code**
 
@@ -298,6 +298,32 @@ on GP28 shows green (MANUAL), blue (AUTO) or blinking red (unknown/no link).
 While driving forward in MANUAL, the ultrasonic sensor (subsystem 5) keeps
 watch. On an obstacle, AUTO takes over, scans, bypasses it using the
 compass, then hands the car back to MANUAL.
+**Car REST server** (port 8080). WiFi is subsystem 1 (Buddy 1); the
+formats are in `app_program/subsystem1/subsystem1.h`.
+
+| Request | Reply |
+|---|---|
+| `POST /cmd` | 1 byte (id bits 0-2, seq bits 3-7) + optional signed 16-bit arg, little-endian. `204` = queued for the drive task (not yet acted on), `200` + telemetry frame for `PING`, `400` for a bad id, length or argument |
+| `GET /telemetry` | 19-byte binary frame: seq, link state, a "present" bit per field, then owner `STATE`, session / move / bypass distance (mm), obstacle range at detection and live (0.1 cm), obstacle width and edges, bypass phase, side, offset and result, compass heading error, and the 16-bit fault word |
+| `GET /` | one-line text status |
+
+The controller sends each command up to 3 times (1 s timeout each), then
+drops it, and reports the car unreachable after 4 failed requests in a row.
+
+**Laptop tools** (Python 3, standard library; laptop on the same hotspot):
+
+```sh
+python tools/pico_dashboard.py                                   # both Picos' consoles, car state, START/STOP/ESTOP/AUTO buttons, keyboard driving
+python tools/wifi_tool.py rest-telemetry --host <car-ip> --watch # decode telemetry once a second
+python tools/wifi_tool.py rest-cmd drive --mode forward --throttle 8 --host <car-ip>
+python tools/wifi_tool.py selftest                               # check the decoder matches the frame layout
+```
+
+`tools/wifi_tool.py` decodes the frame with the same bit layout as
+`subsystem1.h`: if you change a `WIFI_BITS_*` value, change `FRAME_FIELDS`
+in the tool too and reflash **both** Picos (the controller checks the frame
+length).
+
 **IMU pins** (`app_program/hardware_pinmap/robot_imu_pinmap.h`): controller accelerometer
 on **GP4 (SDA) / GP5 (SCL), I2C0**; car compass on GP16 / GP17, I2C0.
 
