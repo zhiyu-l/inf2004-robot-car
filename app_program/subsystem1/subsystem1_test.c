@@ -168,7 +168,7 @@ EXPORT void subsystem1_test(void)
 	BOOL ok;
 	INT i;
 #if TM_REST_SERVER
-	UB rbuf[16];
+	UB rbuf[WIFI_FRAME_BYTES];
 	int rr;
 #endif
 
@@ -466,7 +466,7 @@ EXPORT void subsystem1_test(void)
 
 #if TM_REST_SERVER
 	{
-		UB reply[16];
+		UB reply[WIFI_FRAME_BYTES];	/* a PING / GET reply is one frame */
 		int r1, r2, r3;
 
 		drain_commands();
@@ -485,7 +485,7 @@ EXPORT void subsystem1_test(void)
 
 		TEST_CHECK("S1-U20", rest_utk_app_frame(reply, (int)sizeof(reply)) ==
 			   WIFI_FRAME_BYTES,
-			   "GET /telemetry hook returns one 9-byte frame");
+			   "GET /telemetry hook returns one 19-byte frame");
 	}
 #endif
 
