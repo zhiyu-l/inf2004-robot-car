@@ -32,10 +32,5 @@ Then add a row to the table below. If the video is evidence for a test, also
 put its link in the *Log / evidence* column of that test's row in
 `testing/.../TEST_LOG.md`.
 
-## Video index
-
-Newest at the bottom. Never delete a row.
-
-| Date | Subsystem | Test ID / demo | Commit | Student ID | Link | Notes |
-|---|---|---|---|---|---|---|
-| YYYY-MM-DD | S1 | S1-U03 | `abc1234` | | <https://youtu.be/...> | LED blinks at 2 Hz |
+## Video 
+<https://www.youtube.com/watch?v=aYv6zim4fmo>
