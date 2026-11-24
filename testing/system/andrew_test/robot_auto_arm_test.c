@@ -2,8 +2,8 @@
 #include <assert.h>
 #include <stdio.h>
 #include "../../../app_program/control/robot_mode_sm.h"
-#include "../../../app_program/auto/robot_auto_gate.h"
-#include "../../../app_program/auto/robot_auto_dryrun.h"
+#include "prototypes/robot_auto_gate.h"
+#include "prototypes/robot_auto_dryrun.h"
 
 int main(void)
 {

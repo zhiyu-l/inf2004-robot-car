@@ -324,7 +324,7 @@ python tools/wifi_tool.py selftest                               # check the dec
 in the tool too and reflash **both** Picos (the controller checks the frame
 length).
 
-**IMU pins** (`app_program/hardware_pinmap/robot_imu_pinmap.h`): controller accelerometer
+**IMU pins** (`app_program/subsystem4/robot_imu_pinmap.h`): controller accelerometer
 on **GP4 (SDA) / GP5 (SCL), I2C0**; car compass on GP16 / GP17, I2C0.
 
 ---

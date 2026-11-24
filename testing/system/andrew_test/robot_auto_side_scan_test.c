@@ -1,7 +1,7 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../../../app_program/auto/robot_auto_side_scan.h"
-#include "../../../app_program/auto/robot_auto_gate.h"
+#include "prototypes/robot_auto_side_scan.h"
+#include "prototypes/robot_auto_gate.h"
 
 static robot_auto_scan_action_t until_action(
     robot_auto_scan_t *s, robot_auto_scan_action_type_t want)

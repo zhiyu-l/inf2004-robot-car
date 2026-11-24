@@ -2,7 +2,7 @@
 #ifndef ROBOT_AUTO_FORWARD_PROBE_H
 #define ROBOT_AUTO_FORWARD_PROBE_H
 #include <stdint.h>
-#include "subsystem5/obstacle_scan.h"
+#include "../../../../app_program/subsystem5/obstacle_scan.h"
 typedef enum {
     ROBOT_AUTO_FORWARD_INVALID = 0,
     ROBOT_AUTO_FORWARD_OBSTACLE,
