@@ -1,0 +1,1515 @@
+18:24:14.481 car    | [MAG STATE] STATUS_OK=1 SR=01 DRDY=1 LOCK=0
+18:24:14.481 car    | [AUTO HEADING] reference=619 measured=607 error=-12 (0.1 deg) correction=10.7 deg
+18:24:14.481 car    | [AUTO HEADING] Alignment verified; AUTO may resume
+18:24:14.481 car    | [AUTO] Back on path; handing control to MANUAL
+18:24:14.481 car    | [AUTO TEL] bypass result=2 distance=1215 mm
+18:24:14.481 car    | [AUTO] Bypass complete; returned to MANUAL; fresh IMU DRIVE required
+18:24:14.481 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:14.486 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:14.487 remote | [IMU MODE] car=MANUAL; DRIVE allowed
+18:24:14.492 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:14.617 remote | [IMU] Car confirmed MANUAL; DRIVE resumed
+18:24:14.617 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:14.617 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+18:24:14.662 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:14.719 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:24:14.737 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-2 R=-2
+18:24:14.737 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:14.737 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-4 R=-4
+18:24:14.795 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-6 R=-6
+18:24:14.795 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-8 R=-8
+18:24:14.919 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-10 R=-10
+18:24:14.919 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-12 R=-12
+18:24:15.651 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-14 R=-14
+18:24:15.651 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-16 R=-16
+18:24:15.653 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:15.655 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:24:15.664 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:15.664 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-16 R=-16
+18:24:15.665 remote | *** 1 packet(s) lost on WiFi ***
+18:24:15.665 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:15.830 laptop | POST /cmd START seq=23 (ba) -> 10.251.99.208
+18:24:15.814 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:15.852 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:15.853 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:16.049 remote | [CONTROL] Mode:6 Throttle:14 Packed:118
+18:24:16.095 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:16.184 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:17.604 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:17.604 remote | rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+18:24:17.605 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.605 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-2 R=-2
+18:24:17.614 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-4 R=-4
+18:24:17.614 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-6 R=-6
+18:24:17.614 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.614 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:24:17.618 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-8 R=-8
+18:24:17.618 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-10 R=-10
+18:24:17.619 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:17.619 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:17.626 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-12 R=-12
+18:24:17.626 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-14 R=-14
+18:24:17.627 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:24:17.632 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-16 R=-16
+18:24:17.632 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.632 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-18 R=-18
+18:24:17.633 remote | rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+18:24:17.638 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-20 R=-20
+18:24:17.638 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.638 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-22 R=-22
+18:24:17.649 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-24 R=-24
+18:24:17.649 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-26 R=-26
+18:24:17.649 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.649 remote | [PROTO TEST] Mode=6 Throttle=8 Packed=70
+18:24:17.649 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:17.649 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:24:17.649 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-24 R=-24
+18:24:17.664 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:24:17.665 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:17.665 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:17.669 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:17.670 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:17.689 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-2 R=-2
+18:24:17.689 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-4 R=-4
+18:24:17.695 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-6 R=-6
+18:24:17.695 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-8 R=-8
+18:24:17.699 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-10 R=-10
+18:24:17.699 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-12 R=-12
+18:24:17.699 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-14 R=-14
+18:24:17.702 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:17.861 remote | *** 2 packet(s) lost on WiFi ***
+18:24:17.861 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:17.903 car    | *** 1 packet(s) lost on WiFi ***
+18:24:17.903 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:18.015 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:24:18.025 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:18.025 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-2 R=-2
+18:24:18.025 car    | rest: RX POST /cmd from 10.251.99.171 (1 B body) -> replied 204
+18:24:18.115 laptop | POST /cmd START seq=23 -> 204 accepted; waiting for the car to confirm...
+18:24:18.181 remote | [PROTO TEST] Mode=4 Throttle=8 Packed=68
+18:24:18.181 remote | [CONTROL] Mode:4 Throttle:8 Packed:68
+18:24:18.639 remote | rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+18:24:18.641 car    | *** 1 packet(s) lost on WiFi ***
+18:24:18.641 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:18.641 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-2 R=-2
+18:24:18.646 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-4 R=-4
+18:24:18.646 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-6 R=-6
+18:24:18.656 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-8 R=-8
+18:24:18.656 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-10 R=-10
+18:24:18.656 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:18.657 remote | rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+18:24:18.661 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:18.661 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:18.685 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-12 R=-12
+18:24:18.685 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-14 R=-14
+18:24:18.685 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:18.690 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:24:18.696 car    | [ROBOT] Mode=6 Throttle=5 Target L=-10 R=-10 Applied L=-14 R=-14
+18:24:18.696 car    | [ROBOT] Mode=6 Throttle=5 Target L=-10 R=-10 Applied L=-12 R=-12
+18:24:18.746 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:18.797 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:24:18.814 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:18.925 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:18.925 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:20.053 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:24:20.053 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:20.057 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:20.058 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:24:20.641 car    | [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=2 R=-2
+18:24:20.641 car    | [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=4 R=-4
+18:24:20.641 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:24:20.662 car    | [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=6 R=-6
+18:24:20.662 car    | [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=8 R=-8
+18:24:20.662 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:20.663 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:20.670 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:24:20.671 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:20.676 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:20.677 remote | [PROTO TEST] Mode=6 Throttle=4 Packed=38
+18:24:20.677 remote | [CONTROL] Mode:6 Throttle:4 Packed:38
+18:24:20.684 remote | [CONTROL] Mode:6 Throttle:6 Packed:54
+18:24:20.685 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:20.689 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:20.689 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:20.690 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:20.697 car    | *** 1 packet(s) lost on WiFi ***
+18:24:20.697 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:20.731 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:24:20.828 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:20.882 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:20.896 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:24:21.022 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:24:21.022 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:21.033 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-2 R=-2
+18:24:21.033 car    | wifi: CONNECTED published=7277 range_err=0 sent=989 failed=0 cmds=1005 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:24:21.033 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-4 R=-4
+18:24:21.685 remote | [IMU] Implausible acceleration; requesting STOP
+18:24:21.685 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-6 R=-6
+18:24:21.690 remote | [PROTO TEST] Mode=6 Throttle=10 Packed=86
+18:24:21.690 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:21.691 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:21.691 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:21.750 remote | [IMU] Implausible acceleration; requesting STOP
+18:24:21.756 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:21.862 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:21.913 remote | [PROTO TEST] Mode=6 Throttle=15 Packed=126
+18:24:21.913 remote | [CONTROL] Mode:6 Throttle:15 Packed:126
+18:24:22.066 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:22.079 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:22.355 laptop | NOT CONFIRMED: START seq=23 was accepted, but the car didn't say it acted on it within 4 s (probably ignored, e.g. during ESTOP or an owner switch)
+18:24:22.652 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:22.653 remote | rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+18:24:22.659 car    | [ROBOT] Mode=6 Throttle=6 Target L=-12 R=-12 Applied L=-2 R=-2
+18:24:22.659 car    | [ROBOT] Mode=6 Throttle=6 Target L=-12 R=-12 Applied L=-4 R=-4
+18:24:22.659 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:22.661 remote | rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+18:24:22.668 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:22.669 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:22.675 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:24:22.682 remote | [CONTROL] Mode:6 Throttle:15 Packed:126
+18:24:22.683 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:24:22.686 car    | *** 1 packet(s) lost on WiFi ***
+18:24:22.686 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:22.686 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-2 R=-2
+18:24:22.720 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-4 R=-4
+18:24:22.720 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-6 R=-6
+18:24:22.752 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:22.752 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:22.813 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:24:22.821 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-8 R=-8
+18:24:22.821 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-10 R=-10
+18:24:22.821 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:22.821 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:22.825 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:22.884 remote | rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+18:24:22.981 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:22.981 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-2 R=-2
+18:24:22.987 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-4 R=-4
+18:24:22.987 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-6 R=-6
+18:24:22.996 remote | [PROTO TEST] Mode=6 Throttle=13 Packed=110
+18:24:22.996 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:24:23.628 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-8 R=-8
+18:24:23.628 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-10 R=-10
+18:24:23.628 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:23.630 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:24:23.631 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:23.634 car    | *** 1 packet(s) lost on WiFi ***
+18:24:23.634 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-16 R=-16
+18:24:23.634 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-18 R=-18
+18:24:23.636 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-20 R=-20
+18:24:23.636 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-22 R=-22
+18:24:23.638 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:23.641 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:23.641 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:23.642 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:24:23.643 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:23.645 remote | [PROTO TEST] Mode=6 Throttle=15 Packed=126
+18:24:23.645 remote | [CONTROL] Mode:6 Throttle:15 Packed:126
+18:24:23.661 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-26 R=-26
+18:24:23.661 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-28 R=-28
+18:24:23.662 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=6 Throttle=15
+18:24:23.742 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:23.743 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:23.775 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:24:23.816 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:23.839 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:23.908 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:24:23.908 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:23.908 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-2 R=-2
+18:24:23.967 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-4 R=-4
+18:24:23.967 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-6 R=-6
+18:24:23.967 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.055 remote | wifi: CONNECTED published=0 range_err=0 sent=966 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:24:24.055 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:24:24.055 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:24.062 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-8 R=-8
+18:24:24.062 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-10 R=-10
+18:24:24.107 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-12 R=-12
+18:24:24.107 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-14 R=-14
+18:24:24.107 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:24.144 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:24.153 remote | rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+18:24:24.220 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:24.252 remote | [CONTROL] Mode:6 Throttle:6 Packed:54
+18:24:24.345 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:24:24.346 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.346 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-2 R=-2
+18:24:24.392 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-4 R=-4
+18:24:24.392 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-6 R=-6
+18:24:24.392 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.719 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:24:24.719 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:24.724 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-8 R=-8
+18:24:24.724 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-10 R=-10
+18:24:24.725 remote | rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+18:24:24.730 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-12 R=-12
+18:24:24.730 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.730 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-14 R=-14
+18:24:24.732 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-16 R=-16
+18:24:24.734 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.755 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:24.755 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:24:24.771 car    | [ROBOT] Mode=6 Throttle=6 Target L=-12 R=-12 Applied L=-16 R=-16
+18:24:24.771 car    | [ROBOT] Mode=6 Throttle=6 Target L=-12 R=-12 Applied L=-14 R=-14
+18:24:24.837 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:24.861 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:24.861 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:24:24.867 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-14 R=-14
+18:24:24.867 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-16 R=-16
+18:24:24.867 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:25.034 remote | rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+18:24:25.046 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:25.046 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-20 R=-20
+18:24:25.146 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-22 R=-22
+18:24:25.760 remote | [CONTROL] Mode:6 Throttle:7 Packed:62
+18:24:25.760 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:25.766 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:25.766 remote | [CONTROL] Mode:6 Throttle:7 Packed:62
+18:24:25.779 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:25.824 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:25.950 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:26.731 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:26.731 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:26.732 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:26.739 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:26.739 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:24:26.745 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-2 R=-2
+18:24:26.745 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-4 R=-4
+18:24:26.745 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:26.772 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-6 R=-6
+18:24:26.772 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-8 R=-8
+18:24:26.777 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-10 R=-10
+18:24:26.777 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-12 R=-12
+18:24:26.778 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:24:26.782 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-14 R=-14
+18:24:26.782 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:26.782 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-14 R=-14
+18:24:26.784 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:26.784 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:26.786 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=6 Throttle=7
+18:24:26.798 remote | [PROTO TEST] Mode=6 Throttle=1 Packed=14
+18:24:26.798 remote | [CONTROL] Mode:6 Throttle:1 Packed:14
+18:24:26.841 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:26.953 remote | [CONTROL] Mode:6 Throttle:4 Packed:38
+18:24:27.638 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:27.638 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:27.642 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:27.743 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:27.796 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:24:27.805 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-2 R=-2
+18:24:27.805 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:27.805 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-4 R=-4
+18:24:27.860 remote | rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+18:24:27.872 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-6 R=-6
+18:24:27.872 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-8 R=-8
+18:24:27.872 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:27.940 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-10 R=-10
+18:24:27.940 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-12 R=-12
+18:24:27.975 remote | rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+18:24:28.004 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:28.056 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:24:28.057 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-16 R=-16
+18:24:29.029 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:29.029 remote | [CONTROL] Mode:6 Throttle:7 Packed:62
+18:24:29.035 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:29.036 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:29.057 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:29.643 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:29.644 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:24:29.648 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:29.648 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-2 R=-2
+18:24:29.649 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:29.654 car    | *** 1 packet(s) lost on WiFi ***
+18:24:29.654 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-8 R=-8
+18:24:29.654 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:29.654 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-10 R=-10
+18:24:29.655 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:24:29.675 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-12 R=-12
+18:24:29.675 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-14 R=-14
+18:24:29.678 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-16 R=-16
+18:24:29.678 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-18 R=-18
+18:24:29.679 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:29.682 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-20 R=-20
+18:24:29.683 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:29.684 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:24:29.686 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:29.688 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:24:29.694 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+18:24:29.694 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:29.694 car    | [ROBOT] Mode=6 Throttle=1 Target L=-2 R=-2 Applied L=-2 R=-2
+18:24:29.695 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:24:29.698 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:29.713 remote | [CONTROL] Mode:6 Throttle:8 Packed:70
+18:24:29.745 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-4 R=-4
+18:24:29.745 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-6 R=-6
+18:24:29.788 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:29.841 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:24:29.844 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:29.894 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:30.814 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:30.814 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:30.825 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:30.826 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:30.924 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:30.981 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:31.053 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.153 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:24:31.158 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-2 R=-2
+18:24:31.158 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-4 R=-4
+18:24:31.158 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:31.179 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-6 R=-6
+18:24:31.179 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-8 R=-8
+18:24:31.179 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.689 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:24:31.691 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-10 R=-10
+18:24:31.691 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-12 R=-12
+18:24:31.701 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-14 R=-14
+18:24:31.701 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-16 R=-16
+18:24:31.701 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.701 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:24:31.722 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-14 R=-14
+18:24:31.722 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:31.726 remote | rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+18:24:31.727 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.732 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-16 R=-16
+18:24:31.741 car    | *** 1 packet(s) lost on WiFi ***
+18:24:31.741 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-20 R=-20
+18:24:31.741 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.742 remote | *** 1 packet(s) lost on WiFi ***
+18:24:31.742 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:24:31.745 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-20 R=-20
+18:24:31.745 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-18 R=-18
+18:24:31.824 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:24:31.824 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:24:31.828 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:31.828 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-18 R=-18
+18:24:31.828 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:31.946 car    | *** 1 packet(s) lost on WiFi ***
+18:24:31.946 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:31.995 remote | [CONTROL] Mode:6 Throttle:14 Packed:118
+18:24:32.176 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:24:32.265 remote | [CONTROL] Mode:6 Throttle:15 Packed:126
+18:24:32.302 car    | *** 2 packet(s) lost on WiFi ***
+18:24:32.302 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.666 remote | rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+18:24:33.667 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-22 R=-22
+18:24:33.670 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:33.672 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:24:33.674 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.677 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-22 R=-22
+18:24:33.679 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:24:33.685 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:33.690 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:24:33.691 car    | *** 1 packet(s) lost on WiFi ***
+18:24:33.691 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.696 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:24:33.703 car    | *** 1 packet(s) lost on WiFi ***
+18:24:33.703 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.703 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-28 R=-28
+18:24:33.709 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:33.710 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:33.710 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:24:33.738 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.739 remote | rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+18:24:33.746 car    | *** 1 packet(s) lost on WiFi ***
+18:24:33.746 car    | [ROBOT] Mode=6 Throttle=15 Target L=-30 R=-30 Applied L=-30 R=-30
+18:24:33.746 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:24:33.750 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.751 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:24:33.769 remote | *** 2 packet(s) lost on WiFi ***
+18:24:33.769 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:24:33.771 car    | *** 5 packet(s) lost on WiFi ***
+18:24:33.771 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:33.771 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-24 R=-24
+18:24:33.795 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:24:33.813 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:34.092 remote | [CONTROL] Mode:6 Throttle:14 Packed:118
+18:24:34.772 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:24:34.773 remote | [PROTO TEST] Mode=5 Throttle=4 Packed=37
+18:24:34.773 remote | [CONTROL] Mode:5 Throttle:4 Packed:37
+18:24:34.794 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:34.961 remote | *** 1 packet(s) lost on WiFi ***
+18:24:34.961 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:34.961 remote | [PROTO TEST] Mode=1 Throttle=13 Packed=105
+18:24:34.961 remote | [CONTROL] Mode:1 Throttle:13 Packed:105
+18:24:35.004 remote | wifi: CONNECTED published=0 range_err=0 sent=1005 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:24:35.070 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:35.070 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:35.224 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:35.267 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-2 R=-2
+18:24:35.267 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-4 R=-4
+18:24:35.267 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:35.777 remote | *** 1 packet(s) lost on WiFi ***
+18:24:35.777 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:24:35.781 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-6 R=-6
+18:24:35.781 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-8 R=-8
+18:24:35.782 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:24:35.786 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-10 R=-10
+18:24:35.786 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-12 R=-12
+18:24:35.786 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:35.790 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:35.790 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=-10 R=-10
+18:24:35.790 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:35.790 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=-8 R=-8
+18:24:35.798 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=-6 R=-6
+18:24:35.798 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=-4 R=-4
+18:24:35.800 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=-2 R=-2
+18:24:35.800 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=0 R=0
+18:24:35.817 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=5 Throttle=4
+18:24:35.817 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=6 R=2
+18:24:35.818 remote | [CONTROL] Mode:1 Throttle:13 Packed:105
+18:24:35.911 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:36.019 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:24:36.140 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:37.352 remote | [PROTO TEST] Mode=5 Throttle=15 Packed=125
+18:24:37.352 remote | [CONTROL] Mode:5 Throttle:15 Packed:125
+18:24:37.353 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:37.357 remote | [PROTO TEST] Mode=1 Throttle=15 Packed=121
+18:24:37.357 remote | [CONTROL] Mode:1 Throttle:15 Packed:121
+18:24:37.358 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:37.364 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:37.686 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:37.687 remote | [PROTO TEST] Mode=5 Throttle=12 Packed=101
+18:24:37.687 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:24:37.694 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:37.694 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:37.694 car    | [ROBOT] Mode=5 Throttle=4 Target L=8 R=4 Applied L=6 R=2
+18:24:37.694 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:37.695 remote | [CONTROL] Mode:5 Throttle:14 Packed:117
+18:24:37.734 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:37.734 car    | [ROBOT] Mode=5 Throttle=7 Target L=14 R=8 Applied L=14 R=6
+18:24:37.766 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:24:37.875 remote | [CONTROL] Mode:5 Throttle:12 Packed:101
+18:24:37.890 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:37.890 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:37.949 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=16 R=10
+18:24:37.949 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=18 R=12
+18:24:37.999 remote | *** 1 packet(s) lost on WiFi ***
+18:24:37.999 remote | rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+18:24:38.004 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=20 R=14
+18:24:38.004 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:38.004 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=22 R=16
+18:24:38.082 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=24 R=18
+18:24:38.082 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=26 R=20
+18:24:38.115 remote | [CONTROL] Mode:5 Throttle:15 Packed:125
+18:24:38.115 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:24:38.854 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:38.854 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=22
+18:24:38.855 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:24:38.861 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=24
+18:24:38.861 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:38.861 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=26 R=26
+18:24:38.867 remote | [CONTROL] Mode:5 Throttle:14 Packed:117
+18:24:38.867 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:24:38.868 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:38.872 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=28
+18:24:38.872 remote | *** 1 packet(s) lost on WiFi ***
+18:24:38.872 remote | [CONTROL] Mode:5 Throttle:14 Packed:117
+18:24:38.957 remote | [CONTROL] Mode:5 Throttle:11 Packed:93
+18:24:38.962 car    | *** 1 packet(s) lost on WiFi ***
+18:24:38.962 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:39.094 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:39.738 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:39.738 remote | [PROTO TEST] Mode=1 Throttle=12 Packed=97
+18:24:39.743 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:39.744 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:24:39.750 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:39.750 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:39.750 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=6 R=2
+18:24:39.750 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:39.752 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=12 R=4
+18:24:39.752 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=18 R=6
+18:24:39.808 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:24:39.808 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:24:39.825 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=24 R=8
+18:24:39.825 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:39.825 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=26 R=10
+18:24:39.857 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:24:39.927 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=28 R=12
+18:24:39.927 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=30 R=14
+18:24:39.927 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:39.934 car    | [ROBOT] Mode=5 Throttle=14 Target L=28 R=16 Applied L=28 R=16
+18:24:39.934 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:39.983 remote | [CONTROL] Mode:1 Throttle:15 Packed:121
+18:24:39.988 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.036 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:24:40.042 car    | [ROBOT] Mode=5 Throttle=12 Target L=24 R=14 Applied L=26 R=14
+18:24:40.042 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.148 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:24:40.148 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=30 R=16
+18:24:40.182 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.839 remote | [PROTO TEST] Mode=5 Throttle=15 Packed=125
+18:24:40.839 remote | [CONTROL] Mode:5 Throttle:15 Packed:125
+18:24:40.839 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:24:40.840 car    | [ROBOT] Mode=5 Throttle=14 Target L=28 R=16 Applied L=28 R=16
+18:24:40.844 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.844 car    | [ROBOT] Mode=5 Throttle=12 Target L=24 R=14 Applied L=26 R=14
+18:24:40.845 remote | *** 1 packet(s) lost on WiFi ***
+18:24:40.845 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:40.845 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:40.849 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:40.850 remote | rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+18:24:40.858 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.858 car    | [ROBOT] Mode=5 Throttle=14 Target L=28 R=16 Applied L=28 R=16
+18:24:40.860 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.860 car    | [ROBOT] Mode=5 Throttle=11 Target L=22 R=13 Applied L=26 R=13
+18:24:40.864 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:24:40.865 car    | [ROBOT] Mode=5 Throttle=11 Target L=22 R=13 Applied L=24 R=13
+18:24:40.947 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:40.951 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=24 R=15
+18:24:40.951 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:40.951 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=26 R=17
+18:24:41.014 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:24:41.014 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=19
+18:24:41.072 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=21
+18:24:41.072 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=23
+18:24:41.072 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:41.117 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:24:41.158 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=30 R=25
+18:24:41.158 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=30 R=27
+18:24:41.182 car    | [ROBOT] Mode=1 Throttle=15 Target L=30 R=30 Applied L=30 R=29
+18:24:41.243 remote | [PROTO TEST] Mode=2 Throttle=8 Packed=66
+18:24:41.243 remote | [CONTROL] Mode:2 Throttle:8 Packed:66
+18:24:41.243 remote | rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+18:24:41.286 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:41.286 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=30 R=24
+18:24:41.428 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:41.478 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:41.478 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:41.478 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:24:41.486 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:41.600 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:41.619 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:24:41.621 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:41.656 remote | [PROTO TEST] Mode=3 Throttle=8 Packed=67
+18:24:41.656 remote | [CONTROL] Mode:3 Throttle:8 Packed:67
+18:24:41.658 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:41.719 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:24:41.733 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+18:24:41.733 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+18:24:41.776 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:24:41.793 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+18:24:41.793 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+18:24:41.793 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:41.865 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:41.865 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:41.919 remote | [PROTO TEST] Mode=1 Throttle=1 Packed=9
+18:24:41.919 remote | [CONTROL] Mode:1 Throttle:1 Packed:9
+18:24:41.919 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:24:41.931 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:41.931 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=2 R=6
+18:24:41.931 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:41.931 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=4 R=12
+18:24:41.931 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:41.966 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=6 R=16
+18:24:41.966 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=8 R=16
+18:24:41.966 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:42.030 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=3 Throttle=8
+18:24:42.030 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=6 R=14
+18:24:42.030 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=4 R=12
+18:24:42.073 remote | *** 1 packet(s) lost on WiFi ***
+18:24:42.073 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:42.073 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:42.083 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=2 R=10
+18:24:42.083 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=2 R=8
+18:24:42.142 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=2 R=6
+18:24:42.142 car    | [ROBOT] Mode=1 Throttle=1 Target L=2 R=2 Applied L=2 R=4
+18:24:42.197 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:24:42.234 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:42.335 remote | [PROTO TEST] Mode=6 Throttle=2 Packed=22
+18:24:42.335 remote | [CONTROL] Mode:6 Throttle:2 Packed:22
+18:24:42.345 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:42.345 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:42.446 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:42.496 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:24:42.496 remote | [CONTROL] Mode:6 Throttle:1 Packed:14
+18:24:42.556 remote | rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+18:24:42.579 car    | *** 1 packet(s) lost on WiFi ***
+18:24:42.579 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:42.579 car    | [ROBOT] Mode=6 Throttle=1 Target L=-2 R=-2 Applied L=-2 R=-2
+18:24:42.967 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:42.967 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:43.052 car    | wifi: CONNECTED published=7526 range_err=0 sent=1024 failed=0 cmds=1085 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:24:43.125 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:43.125 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:43.153 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:24:43.160 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:43.361 remote | [PROTO TEST] Mode=6 Throttle=4 Packed=38
+18:24:43.361 remote | [CONTROL] Mode:6 Throttle:4 Packed:38
+18:24:43.403 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:43.717 remote | [CONTROL] Mode:6 Throttle:5 Packed:46
+18:24:43.717 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:24:43.728 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:43.728 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-2 R=-2
+18:24:43.729 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-4 R=-4
+18:24:43.729 car    | [ROBOT] Mode=6 Throttle=4 Target L=-8 R=-8 Applied L=-6 R=-6
+18:24:43.834 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:43.882 remote | *** 1 packet(s) lost on WiFi ***
+18:24:43.882 remote | rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+18:24:43.907 car    | [ROBOT] Mode=6 Throttle=5 Target L=-10 R=-10 Applied L=-10 R=-10
+18:24:43.948 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:44.006 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:44.006 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:24:44.038 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:44.038 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-12 R=-12
+18:24:44.038 car    | [ROBOT] Mode=6 Throttle=8 Target L=-16 R=-16 Applied L=-14 R=-14
+18:24:44.113 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:24:44.138 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:44.138 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-18 R=-18
+18:24:44.637 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:44.637 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:44.644 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:44.644 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-22 R=-22
+18:24:44.652 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:24:45.252 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=6 Throttle=12
+18:24:45.252 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:45.254 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:45.363 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:45.851 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:45.851 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:45.858 remote | *** 1 packet(s) lost on WiFi ***
+18:24:45.858 remote | [CONTROL] Mode:6 Throttle:12 Packed:102
+18:24:45.980 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:46.059 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:46.103 remote | *** 1 packet(s) lost on WiFi ***
+18:24:46.104 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:46.104 remote | rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+18:24:46.118 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.118 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-2 R=-2
+18:24:46.118 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-4 R=-4
+18:24:46.212 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-6 R=-6
+18:24:46.212 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.212 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-8 R=-8
+18:24:46.246 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-10 R=-10
+18:24:46.246 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-12 R=-12
+18:24:46.892 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-14 R=-14
+18:24:46.892 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-16 R=-16
+18:24:46.892 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.893 remote | *** 1 packet(s) lost on WiFi ***
+18:24:46.893 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:24:46.900 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-18 R=-18
+18:24:46.902 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:46.902 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:24:46.907 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.907 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-22 R=-22
+18:24:46.911 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.911 car    | [ROBOT] Mode=6 Throttle=12 Target L=-24 R=-24 Applied L=-24 R=-24
+18:24:46.912 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:24:46.919 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:46.920 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:24:46.939 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-22 R=-22
+18:24:46.940 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:47.001 remote | *** 1 packet(s) lost on WiFi ***
+18:24:47.001 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:24:47.053 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:47.053 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-20 R=-20
+18:24:47.053 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:47.121 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:47.121 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:24:47.123 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:47.123 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-18 R=-18
+18:24:47.900 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:47.900 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-20 R=-20
+18:24:47.901 remote | [CONTROL] Mode:6 Throttle:9 Packed:78
+18:24:47.901 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:24:47.907 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:47.907 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:24:47.908 car    | [ROBOT] Mode=6 Throttle=9 Target L=-18 R=-18 Applied L=-18 R=-18
+18:24:47.912 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:24:48.000 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:48.000 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:48.188 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=6 Throttle=9
+18:24:48.205 remote | *** 1 packet(s) lost on WiFi ***
+18:24:48.205 remote | [CONTROL] Mode:6 Throttle:10 Packed:86
+18:24:48.246 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:48.246 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:48.260 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:24:48.334 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-2 R=-2
+18:24:48.334 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-4 R=-4
+18:24:48.339 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-6 R=-6
+18:24:48.339 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-8 R=-8
+18:24:48.373 remote | [CONTROL] Mode:6 Throttle:7 Packed:62
+18:24:48.373 remote | rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+18:24:48.382 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:48.382 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-10 R=-10
+18:24:48.382 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-12 R=-12
+18:24:48.928 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-14 R=-14
+18:24:48.928 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-16 R=-16
+18:24:48.928 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:48.928 remote | rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+18:24:48.935 car    | [ROBOT] Mode=6 Throttle=10 Target L=-20 R=-20 Applied L=-18 R=-18
+18:24:48.940 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:48.940 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-18 R=-18
+18:24:48.949 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:48.949 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:48.949 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:24:48.951 car    | [ROBOT] Mode=6 Throttle=7 Target L=-14 R=-14 Applied L=-16 R=-16
+18:24:48.955 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:48.955 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:48.956 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:24:48.963 remote | [PROTO TEST] Mode=5 Throttle=15 Packed=125
+18:24:48.963 remote | [CONTROL] Mode:5 Throttle:15 Packed:125
+18:24:48.964 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:48.976 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:24:49.093 remote | [PROTO TEST] Mode=1 Throttle=14 Packed=113
+18:24:49.093 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:24:49.105 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:49.105 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:49.105 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=6 R=2
+18:24:49.105 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:49.105 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:49.120 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=12 R=4
+18:24:49.120 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=18 R=6
+18:24:49.126 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=24 R=8
+18:24:49.126 car    | [ROBOT] Mode=5 Throttle=15 Target L=30 R=18 Applied L=30 R=10
+18:24:49.126 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:49.152 remote | rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+18:24:49.161 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=12
+18:24:49.161 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=14
+18:24:49.233 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:49.297 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=16
+18:24:49.297 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=28 R=18
+18:24:49.297 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:24:49.740 remote | [PROTO TEST] Mode=3 Throttle=4 Packed=35
+18:24:49.740 remote | [CONTROL] Mode:3 Throttle:4 Packed:35
+18:24:49.741 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:24:49.745 car    | *** 1 packet(s) lost on WiFi ***
+18:24:49.745 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:49.746 remote | [CONTROL] Mode:3 Throttle:5 Packed:43
+18:24:49.751 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=16 R=20
+18:24:49.751 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=10 R=18
+18:24:49.752 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=4 R=16
+18:24:49.752 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=4 R=14
+18:24:49.768 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=4 R=12
+18:24:49.768 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=4 R=10
+18:24:49.768 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:49.821 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:24:49.845 car    | [ROBOT] Mode=3 Throttle=5 Target L=6 R=10 Applied L=6 R=10
+18:24:49.911 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:49.950 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:50.052 remote | [CONTROL] Mode:3 Throttle:8 Packed:67
+18:24:50.177 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:24:50.182 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:50.182 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=8 R=16
+18:24:50.305 remote | [CONTROL] Mode:3 Throttle:5 Packed:43
+18:24:50.363 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:50.433 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:24:50.434 car    | [ROBOT] Mode=3 Throttle=5 Target L=6 R=10 Applied L=6 R=14
+18:24:50.434 car    | [ROBOT] Mode=3 Throttle=5 Target L=6 R=10 Applied L=6 R=12
+18:24:50.472 remote | [CONTROL] Mode:3 Throttle:4 Packed:35
+18:24:50.605 remote | rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+18:24:50.605 car    | *** 1 packet(s) lost on WiFi ***
+18:24:50.605 car    | [ROBOT] Mode=3 Throttle=4 Target L=4 R=8 Applied L=4 R=8
+18:24:50.866 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:50.984 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:51.016 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:24:51.079 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:51.995 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=3 Throttle=4
+18:24:51.995 remote | [CONTROL] Mode:3 Throttle:2 Packed:19
+18:24:52.005 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:52.005 car    | [ROBOT] Mode=3 Throttle=2 Target L=2 R=4 Applied L=2 R=6
+18:24:52.006 remote | [CONTROL] Mode:3 Throttle:3 Packed:27
+18:24:52.009 remote | [CONTROL] Mode:3 Throttle:5 Packed:43
+18:24:52.011 remote | [CONTROL] Mode:3 Throttle:3 Packed:27
+18:24:52.130 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:52.163 remote | [CONTROL] Mode:3 Throttle:6 Packed:51
+18:24:52.165 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:52.332 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:52.402 remote | [CONTROL] Mode:3 Throttle:9 Packed:75
+18:24:52.994 remote | [CONTROL] Mode:3 Throttle:8 Packed:67
+18:24:52.995 remote | [CONTROL] Mode:3 Throttle:11 Packed:91
+18:24:53.013 remote | [CONTROL] Mode:3 Throttle:8 Packed:67
+18:24:53.039 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:53.235 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:53.759 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:53.760 remote | [PROTO TEST] Mode=3 Throttle=8 Packed=67
+18:24:53.763 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:53.764 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:24:53.767 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:24:53.773 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:53.773 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:53.773 car    | [ROBOT] Mode=3 Throttle=2 Target L=2 R=4 Applied L=2 R=4
+18:24:53.773 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:53.841 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:24:53.910 remote | rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+18:24:53.915 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:53.915 car    | [ROBOT] Mode=3 Throttle=3 Target L=3 R=6 Applied L=3 R=6
+18:24:53.973 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.019 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:24:54.048 car    | [ROBOT] Mode=3 Throttle=5 Target L=6 R=10 Applied L=5 R=10
+18:24:54.048 car    | wifi: CONNECTED published=7659 range_err=0 sent=1044 failed=0 cmds=1119 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:24:54.075 remote | [PROTO TEST] Mode=3 Throttle=7 Packed=59
+18:24:54.075 remote | [CONTROL] Mode:3 Throttle:7 Packed:59
+18:24:54.075 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:24:54.086 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:54.086 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.086 car    | [ROBOT] Mode=3 Throttle=3 Target L=3 R=6 Applied L=3 R=8
+18:24:54.218 remote | rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+18:24:54.229 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.229 car    | [ROBOT] Mode=3 Throttle=6 Target L=7 R=12 Applied L=5 R=12
+18:24:54.253 remote | [CONTROL] Mode:3 Throttle:10 Packed:83
+18:24:54.264 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=3 Throttle=6
+18:24:54.347 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:24:54.349 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.349 car    | [ROBOT] Mode=3 Throttle=9 Target L=10 R=18 Applied L=9 R=18
+18:24:54.966 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:54.967 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.967 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=9 R=16
+18:24:54.970 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:24:54.972 remote | [CONTROL] Mode:3 Throttle:12 Packed:99
+18:24:54.972 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:24:54.977 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.977 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=11 R=22
+18:24:54.977 remote | rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+18:24:54.980 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:54.981 remote | [CONTROL] Mode:3 Throttle:9 Packed:75
+18:24:55.093 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=9 R=20
+18:24:55.093 car    | [ROBOT] Mode=3 Throttle=8 Target L=9 R=16 Applied L=9 R=18
+18:24:55.095 remote | [CONTROL] Mode:3 Throttle:6 Packed:51
+18:24:55.378 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:55.378 remote | [CONTROL] Mode:3 Throttle:9 Packed:75
+18:24:55.787 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:55.787 remote | [CONTROL] Mode:3 Throttle:7 Packed:59
+18:24:55.816 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:55.890 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:55.995 remote | [CONTROL] Mode:3 Throttle:10 Packed:83
+18:24:55.995 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:24:55.999 remote | rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+18:24:56.093 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.093 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:56.093 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=2 R=6
+18:24:56.094 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:56.118 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:24:56.129 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:56.129 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=4 R=12
+18:24:56.129 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=6 R=14
+18:24:56.129 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.192 remote | [CONTROL] Mode:3 Throttle:9 Packed:75
+18:24:56.192 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:24:56.193 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=8 R=20
+18:24:56.193 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=10 R=20
+18:24:56.267 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.301 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:24:56.302 car    | [ROBOT] Mode=3 Throttle=12 Target L=14 R=24 Applied L=14 R=24
+18:24:56.823 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.823 car    | [ROBOT] Mode=3 Throttle=9 Target L=10 R=18 Applied L=10 R=22
+18:24:56.829 remote | *** 1 packet(s) lost on WiFi ***
+18:24:56.829 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:24:56.830 car    | [ROBOT] Mode=3 Throttle=9 Target L=10 R=18 Applied L=10 R=20
+18:24:56.833 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:24:56.842 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.842 car    | [ROBOT] Mode=3 Throttle=6 Target L=7 R=12 Applied L=7 R=16
+18:24:56.842 car    | [ROBOT] Mode=3 Throttle=6 Target L=7 R=12 Applied L=7 R=14
+18:24:56.842 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.846 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:24:56.847 car    | [ROBOT] Mode=3 Throttle=9 Target L=10 R=18 Applied L=9 R=18
+18:24:56.850 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:24:56.852 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.852 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=8 R=16
+18:24:56.872 remote | [PROTO TEST] Mode=1 Throttle=14 Packed=113
+18:24:56.872 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:24:56.872 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:24:56.875 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:56.875 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=10 R=20
+18:24:56.952 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:56.971 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:57.017 remote | [CONTROL] Mode:1 Throttle:13 Packed:105
+18:24:57.017 remote | wifi: CONNECTED published=0 range_err=0 sent=1083 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:24:57.017 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:24:57.028 car    | [ROBOT] Mode=3 Throttle=9 Target L=10 R=18 Applied L=10 R=18
+18:24:57.028 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:57.094 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:57.140 remote | rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+18:24:57.144 car    | [ROBOT] Mode=3 Throttle=12 Target L=14 R=24 Applied L=12 R=24
+18:24:57.233 remote | rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+18:24:57.233 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:57.233 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=16 R=26
+18:24:57.261 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:24:57.453 car    | *** 1 packet(s) lost on WiFi ***
+18:24:57.453 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=22 R=26
+18:24:57.453 car    | [ROBOT] Mode=1 Throttle=13 Target L=26 R=26 Applied L=24 R=26
+18:24:57.454 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:57.464 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:57.492 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:24:57.503 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=24 R=24
+18:24:57.590 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=1 Throttle=11
+18:24:58.038 remote | [CONTROL] Mode:1 Throttle:12 Packed:97
+18:24:58.121 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:58.121 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:58.263 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:58.263 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:58.274 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:58.274 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:24:58.284 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:58.284 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=2 R=2
+18:24:58.284 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:58.284 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=4 R=4
+18:24:59.131 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=6 R=6
+18:24:59.131 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=8 R=8
+18:24:59.131 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=10 R=10
+18:24:59.131 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=12 R=12
+18:24:59.134 remote | [CONTROL] Mode:1 Throttle:12 Packed:97
+18:24:59.136 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=14 R=14
+18:24:59.136 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=16 R=16
+18:24:59.141 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=18 R=18
+18:24:59.141 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=20 R=20
+18:24:59.155 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:24:59.167 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:59.168 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:24:59.295 remote | [CONTROL] Mode:1 Throttle:12 Packed:97
+18:24:59.296 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:24:59.795 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:24:59.796 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:59.801 remote | rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+18:24:59.805 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:24:59.805 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=2 R=2
+18:24:59.805 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:24:59.805 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=4 R=4
+18:24:59.809 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:59.815 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=6 R=6
+18:24:59.815 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:59.815 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=8 R=8
+18:24:59.815 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:24:59.819 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=10 R=10
+18:24:59.819 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=12 R=12
+18:24:59.823 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=14 R=14
+18:24:59.823 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=16 R=16
+18:24:59.823 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:59.826 remote | [CONTROL] Mode:1 Throttle:10 Packed:81
+18:24:59.826 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:24:59.828 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=18 R=18
+18:24:59.828 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=20 R=20
+18:24:59.848 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=22 R=22
+18:24:59.854 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:24:59.861 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:59.956 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:24:59.960 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:24:59.960 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=22 R=22
+18:25:00.054 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:25:00.054 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:00.077 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:25:00.112 car    | [ROBOT] Mode=1 Throttle=12 Target L=24 R=24 Applied L=24 R=24
+18:25:00.156 remote | [CONTROL] Mode:1 Throttle:10 Packed:81
+18:25:00.163 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:00.195 remote | rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+18:25:00.212 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:00.212 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=22 R=22
+18:25:00.314 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:00.314 car    | [ROBOT] Mode=1 Throttle=10 Target L=20 R=20 Applied L=20 R=20
+18:25:00.316 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:25:01.393 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:25:01.416 car    | [S5 APPROACH] off-axis proximity p1400 distance=33.9 cm near=2/3; requesting stop
+18:25:01.416 car    | [S5] off-axis obstacle; stop request latched; waiting for motor stop
+18:25:01.416 car    | [S5 MANUAL] Obstacle confirmed; MANUAL -> AUTO takeover
+18:25:01.416 car    | [CONTROL TEL] AUTO ownership published before bypass
+18:25:01.416 car    | [AUTO] Integrated navigation: obstacle bypass and return
+18:25:01.418 remote | [IMU MODE] car=AUTO; DRIVE paused
+18:25:01.419 remote | [IMU] DRIVE paused: waiting for car MANUAL telemetry
+18:25:01.425 car    | *** 1 packet(s) lost on WiFi ***
+18:25:01.426 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:01.426 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:25:01.429 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:02.133 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:02.133 remote | *** 1 packet(s) lost on WiFi ***
+18:25:02.133 remote | rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+18:25:02.139 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:02.140 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:02.144 remote | [PROTO TEST] Mode=3 Throttle=9 Packed=75
+18:25:02.172 car    | [S5 APPROACH] confirmed flank proximity was not in coarse profile; running dense sweep
+18:25:02.172 car    | [S5 SCAN] dense sweep: RIGHT-to-LEFT pulse=900..2200 us positions=53; coarse=3 max samples (min-valid=2, adaptive after 2 agree within 2.0 cm across <20.0 and <35.0 cm)
+18:25:02.255 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:03.819 remote | [IMU] Implausible acceleration; requesting STOP
+18:25:03.819 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:25:03.819 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:03.837 remote | [PROTO TEST] Mode=6 Throttle=15 Packed=126
+18:25:03.838 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:03.841 car    | [S5 SCAN] pulse=900 distance=12.5 cm class=NEAR near=2/2 valid=2/3
+18:25:03.842 car    | [S5 SCAN] pulse=925 distance=13.4 cm class=NEAR near=2/2 valid=2/3
+18:25:03.846 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:03.878 car    | [S5 SCAN] pulse=950 distance=13.4 cm class=NEAR near=2/2 valid=2/3
+18:25:06.499 car    | *** 2 packet(s) lost on WiFi ***
+18:25:06.499 car    | [S5 SCAN] pulse=1000 distance=13.4 cm class=NEAR near=2/2 valid=2/3
+18:25:06.499 car    | [S5 SCAN] pulse=1025 distance=14.3 cm class=NEAR near=2/2 valid=2/3
+18:25:06.502 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:06.504 car    | [S5 SCAN] pulse=1050 distance=15.2 cm class=NEAR near=2/2 valid=2/3
+18:25:06.508 car    | wifi: CONNECTED published=7793 range_err=0 sent=1065 failed=0 cmds=1151 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:25:07.431 car    | *** 1 packet(s) lost on WiFi ***
+18:25:07.431 car    | [S5 SCAN] pulse=1100 distance=400.0 cm class=FAR near=0/2 valid=2/3
+18:25:07.431 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:07.431 car    | [S5 SCAN] pulse=1125 distance=14.0 cm class=NEAR near=2/2 valid=2/3
+18:25:07.437 car    | [S5 SCAN] pulse=1150 distance=34.2 cm class=NEAR near=2/2 valid=2/3
+18:25:07.437 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:07.437 car    | [S5 SCAN] pulse=1175 distance=33.6 cm class=NEAR near=2/2 valid=2/3
+18:25:07.440 car    | [S5 SCAN] pulse=1200 distance=32.3 cm class=NEAR near=2/2 valid=2/3
+18:25:07.442 car    | *** 1 packet(s) lost on WiFi ***
+18:25:07.442 car    | [S5 SCAN] pulse=1250 distance=31.3 cm class=NEAR near=2/2 valid=2/3
+18:25:07.444 car    | [S5 SCAN] pulse=1275 distance=32.1 cm class=NEAR near=2/2 valid=2/3
+18:25:07.459 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:07.461 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:07.462 car    | [S5 SCAN] pulse=1300 distance=30.7 cm class=NEAR near=2/2 valid=2/3
+18:25:08.395 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:09.401 car    | *** 1 packet(s) lost on WiFi ***
+18:25:09.401 car    | [S5 SCAN] pulse=1350 distance=31.5 cm class=NEAR near=2/2 valid=2/3
+18:25:10.392 car    | *** 1 packet(s) lost on WiFi ***
+18:25:10.392 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:10.392 car    | [S5 SCAN] pulse=1400 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.396 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:10.397 car    | [S5 SCAN] pulse=1425 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.402 car    | [S5 SCAN] pulse=1450 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.404 car    | [S5 SCAN] pulse=1475 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.465 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:10.466 car    | [S5 SCAN] pulse=1500 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.469 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:10.470 car    | [S5 SCAN] pulse=1525 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.473 car    | [S5 SCAN] pulse=1550 distance=30.5 cm class=NEAR near=2/2 valid=2/3
+18:25:10.476 car    | [S5 SCAN] pulse=1575 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.498 car    | [S5 SCAN] pulse=1600 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:10.498 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:11.393 car    | [S5 SCAN] pulse=1625 distance=31.0 cm class=NEAR near=2/2 valid=2/3
+18:25:11.393 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:11.519 car    | *** 3 packet(s) lost on WiFi ***
+18:25:11.519 car    | [S5 SCAN] pulse=1725 distance=30.7 cm class=NEAR near=2/2 valid=2/3
+18:25:11.568 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:12.400 car    | *** 1 packet(s) lost on WiFi ***
+18:25:12.400 car    | [S5 SCAN] pulse=1775 distance=31.3 cm class=NEAR near=2/2 valid=2/3
+18:25:12.402 car    | [S5 SCAN] pulse=1800 distance=31.3 cm class=NEAR near=2/2 valid=2/3
+18:25:12.404 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:12.439 car    | [S5 SCAN] pulse=1825 distance=31.8 cm class=NEAR near=2/2 valid=2/3
+18:25:12.504 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:13.426 car    | [S5 SCAN] pulse=1850 distance=33.1 cm class=NEAR near=2/2 valid=2/3
+18:25:13.426 car    | [S5 SCAN] pulse=1875 distance=33.6 cm class=NEAR near=2/2 valid=2/3
+18:25:13.432 car    | [S5 SCAN] pulse=1900 distance=34.1 cm class=NEAR near=2/2 valid=2/3
+18:25:13.433 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:13.437 car    | [S5 SCAN] pulse=1925 distance=33.4 cm class=NEAR near=2/2 valid=2/3
+18:25:13.470 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:14.392 car    | [S5 SCAN] pulse=1950 distance=35.2 cm class=FAR near=0/2 valid=2/3
+18:25:14.392 car    | [S5 SCAN] pulse=1975 distance=129.8 cm class=FAR near=0/2 valid=2/3
+18:25:14.398 car    | [S5 SCAN] pulse=2000 distance=130.2 cm class=FAR near=0/3 valid=3/3
+18:25:14.399 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:15.485 car    | [S5 SCAN] pulse=2025 distance=104.5 cm class=FAR near=0/2 valid=2/3
+18:25:15.486 car    | [S5 SCAN] pulse=2050 distance=103.2 cm class=FAR near=0/2 valid=2/3
+18:25:15.489 car    | [S5 SCAN] pulse=2075 distance=103.2 cm class=FAR near=0/2 valid=2/3
+18:25:15.491 car    | [S5 SCAN] pulse=2100 distance=111.2 cm class=FAR near=0/2 valid=2/3
+18:25:15.511 remote | *** 1 packet(s) lost on WiFi ***
+18:25:15.511 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:15.512 car    | [S5 SCAN] pulse=2125 distance=110.8 cm class=FAR near=0/3 valid=3/3
+18:25:15.883 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:15.884 car    | [S5 SCAN] pulse=2150 distance=84.8 cm class=FAR near=0/3 valid=3/3
+18:25:16.393 car    | wifi: CONNECTED published=7922 range_err=0 sent=1083 failed=0 cmds=1151 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:25:16.395 car    | [S5 SCAN] pulse=2175 distance=83.9 cm class=FAR near=0/3 valid=3/3
+18:25:16.441 car    | [S5 SCAN] pulse=2200 distance=83.0 cm class=FAR near=0/2 valid=2/3
+18:25:16.441 car    | [S5 SCAN] refinement pass: selected=11 positions; samples=5 (min-valid=3)
+18:25:16.441 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:16.683 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:17.365 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:18.007 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:18.445 car    | [S5 SCAN REFINE] pulse=900 distance=13.4 cm near=5/5 valid=5/5
+18:25:18.530 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:18.562 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:19.403 remote | wifi: CONNECTED published=0 range_err=0 sent=1100 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:25:19.408 car    | [S5 SCAN REFINE] pulse=925 distance=13.4 cm near=5/5 valid=5/5
+18:25:19.411 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:19.463 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:20.429 car    | [S5 SCAN REFINE] pulse=1025 distance=14.3 cm near=5/5 valid=5/5
+18:25:20.430 car    | [S5 SCAN REFINE] pulse=1050 distance=400.0 cm near=2/5 valid=5/5
+18:25:20.547 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:20.547 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:21.490 car    | [S5 SCAN REFINE] pulse=1075 distance=36.2 cm near=0/5 valid=5/5
+18:25:22.452 car    | *** 1 packet(s) lost on WiFi ***
+18:25:22.452 car    | [S5 SCAN REFINE] pulse=1100 distance=400.0 cm near=0/5 valid=5/5
+18:25:22.453 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:22.491 car    | [S5 SCAN REFINE] pulse=1125 distance=14.0 cm near=5/5 valid=5/5
+18:25:22.491 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:22.528 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:23.449 car    | [S5 SCAN REFINE] pulse=1150 distance=34.2 cm near=5/5 valid=5/5
+18:25:23.556 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:23.556 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:24.394 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:24.469 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:24.504 car    | [S5 SCAN REFINE] pulse=1900 distance=34.1 cm near=5/5 valid=5/5
+18:25:25.392 car    | [S5 SCAN REFINE] pulse=1925 distance=33.4 cm near=5/5 valid=5/5
+18:25:25.472 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:25.472 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:25.710 car    | [S5 SCAN REFINE] pulse=1950 distance=35.2 cm near=0/5 valid=5/5
+18:25:25.710 car    | [S5 TIMING] dense sweep coarse=14230 ms refine=9340 ms total=23570 ms; positions=53 coarse-adaptive=49 refined=11 incomplete=0
+18:25:25.710 car    | [S5 WIDTH] >= 1 cm; edges left=0 right=0
+18:25:25.710 car    | [S5 PREFERENCE] FAR runs LEFT=11/26 RIGHT=2/26 open-side preference=LEFT
+18:25:25.710 car    | [S5 TURN] open-side FAR-run preference=LEFT; edge plans remain safety gates
+18:25:25.710 car    | [S5 TURN] candidate=LEFT angle=40.0 deg (scan clearance)
+18:25:25.710 car    | [S5 PLAN] ready: turn=40.0 deg forward=44.2 cm lateral-offset=28.4 cm
+18:25:26.614 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:26.680 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:27.473 car    | wifi: CONNECTED published=8054 range_err=0 sent=1105 failed=0 cmds=1151 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:25:27.506 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:27.588 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:27.634 car    | [S5 SCAN RESCAN] direction=RIGHT index=0 pulse=900 distance=13.4 cm near=5/5 valid=5/5
+18:25:28.419 car    | [S5 SCAN RESCAN] direction=RIGHT index=1 pulse=925 distance=13.4 cm near=5/5 valid=5/5
+18:25:28.419 car    | [S5 TURN] unavailable: reason=no-turn-clearance-within-angle-limit
+18:25:28.419 car    | [S5 CLEARANCE] last evaluated turn at angle=65.0 deg: minimum cross-track=10.2 cm; required=13.3 cm; limiting sample=0 bearing=-599 degx10
+18:25:28.419 car    | [S5 PLAN] unavailable: reason=turn-clearance-unavailable clearance=no-turn-clearance-within-angle-limit; no bypass motion
+18:25:28.419 car    | [S5 ROUTE SELECT] LEFT offset=28.4 advance=44.2 valid=1; RIGHT offset=0.0 advance=0.0 valid=0; selected=LEFT (open-side FAR-run preference=LEFT)
+18:25:28.419 car    | [S5 CLEARANCE] initial obstacle-side evidence=YES; clearance-side confirmation required
+18:25:28.420 car    | [S5 1] pre-stop forward p1600 (held at same pulse)=42.0 cm; post-stop coarse p1400=31.5 (physical right; approach from higher pulse) p1800=33.9 (physical left; approach from lower pulse) cm; obstacle=YES; bypass_safe=NO; action=STOP_REQUESTED
+18:25:28.463 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:29.542 car    | *** 1 packet(s) lost on WiFi ***
+18:25:29.542 car    | [AUTO HEADING] Reading compass reference
+18:25:29.542 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:29.609 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:29.609 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:29.672 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:29.672 car    | [AUTO HEADING] Reference=914 (0.1 deg)
+18:25:29.672 car    | [BENCH] offset stage: turn=40.0 deg forward=44.2 cm then counterturn; stop for inspection; no live scan during moves
+18:25:29.672 car    | [BENCH] offset turn started: LEFT 40.0 deg
+18:25:30.508 car    | [BENCH] offset turn complete; motors stopped; encoder delta L=97 R=119
+18:25:30.508 car    | [BENCH] turn estimate: planned=40.0 deg encoder=40.6 deg; offset diagonal=44.2->44.2 cm for lateral-offset=28.4 cm
+18:25:30.508 car    | [BENCH] offset forward started: FORWARD 44.2 cm
+18:25:30.514 remote | *** 1 packet(s) lost on WiFi ***
+18:25:30.514 remote | wifi: CONNECTED published=0 range_err=0 sent=1100 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:25:30.709 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:30.709 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:31.634 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:31.634 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:32.489 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:32.547 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:32.675 car    | [BENCH] offset forward complete; motors stopped; encoder delta L=-1192 R=1219
+18:25:32.675 car    | [BENCH] offset counterturn started: RIGHT 40.0 deg
+18:25:33.473 car    | [BENCH] offset counterturn complete; motors stopped; encoder delta L=-110 R=-116
+18:25:33.473 car    | [BENCH] encoder-estimated turns: initial=40.6 deg counterturn=42.7 deg
+18:25:33.473 car    | [BENCH] heading correction: LEFT 2.1 deg
+18:25:33.473 car    | [BENCH] offset heading correction started: LEFT 2.1 deg
+18:25:33.473 car    | [BENCH] offset heading correction complete; motors stopped; encoder delta L=-3 R=-8
+18:25:33.473 car    | [BENCH] offset stage complete; beginning clearance checks; bypass is not complete
+18:25:33.473 car    | [BENCH] clearance stage: stopped scans; present-step=4.0 cm; unobserved-confirm initial=2 after-step=1; safety-steps=2; verification=24.0 cm; limit=100.0 cm
+18:25:33.478 car    | [S5 CLEAR SCAN] pulse=1600 distance=104.2 cm path=forward
+18:25:33.478 car    | [S5 CLEAR SCAN] obstacle-side sweep endpoint-first: RIGHT pulse=900..1600 us positions=8 samples=3 (min-valid=2, adaptive if first two agree within 2.0 cm near-threshold<20.0 cm; forward center measured separately)
+18:25:33.507 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:33.507 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:34.403 car    | [S5 CLEAR SCAN] pulse=900 distance=15.8 cm path=obstacle-side
+18:25:34.587 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:35.487 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:35.488 car    | [S5 CLEAR SCAN] pulse=950 distance=127.5 cm path=obstacle-side
+18:25:35.492 car    | [S5 CLEAR SCAN] pulse=1050 distance=125.3 cm path=obstacle-side
+18:25:35.493 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:35.633 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:35.634 car    | [S5 CLEAR SCAN] pulse=1200 distance=56.6 cm path=obstacle-side
+18:25:36.438 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:36.439 car    | [S5 CLEAR SCAN] pulse=1300 distance=400.0 cm path=obstacle-side
+18:25:36.443 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:36.444 car    | [S5 CLEAR SCAN] pulse=1400 distance=400.0 cm path=obstacle-side
+18:25:36.509 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:36.579 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:37.508 car    | [S5 CLEAR SCAN] pulse=1500 distance=400.0 cm path=obstacle-side
+18:25:37.509 car    | [S5 CLEAR SCAN] pulse=1600 distance=104.2 cm path=obstacle-side
+18:25:37.537 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:37.595 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:38.491 car    | wifi: CONNECTED published=8183 range_err=0 sent=1126 failed=0 cmds=1151 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:25:38.613 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:38.613 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:38.613 car    | [S5 CLEAR SCAN] edge confirmation pulse=900 distance=15.8 cm
+18:25:38.613 car    | [S5 CLEAR SCAN] side near-points=1/8 max-run=1/8 edge-found=1 edge-pulse=950 us evidence-confidence=2 obstacle=PRESENT threshold<20.0 cm (minimum near positions=1)
+18:25:39.533 car    | [S5 TIMING] clearance forward=390 ms side=6130 ms total=6520 ms; side-points=8 valid=8 adaptive=7 retries=0 failed=0
+18:25:39.533 car    | [S5 CLEARANCE] obstacle still detected beside car
+18:25:39.533 car    | [BENCH] adaptive edge tracking: near=1 run=1 edge-found=1 edge-pulse=950 evidence-confidence=2 obstacle=PRESENT next-step=2.0 cm
+18:25:39.533 car    | [BENCH] clearance step started: FORWARD 2.0 cm
+18:25:39.611 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:39.619 car    | [BENCH] clearance step complete; motors stopped; encoder delta L=-60 R=62
+18:25:39.693 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:40.436 car    | [S5 CLEAR SCAN] pulse=1600 distance=99.3 cm path=forward
+18:25:40.436 car    | [S5 CLEAR SCAN] obstacle-side sweep endpoint-first: RIGHT pulse=900..1600 us positions=8 samples=3 (min-valid=2, adaptive if first two agree within 2.0 cm near-threshold<20.0 cm; forward center measured separately)
+18:25:40.547 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:40.642 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:41.586 remote | wifi: CONNECTED published=0 range_err=0 sent=1100 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:25:41.588 car    | [S5 CLEAR SCAN] pulse=900 distance=57.0 cm path=obstacle-side
+18:25:41.593 car    | [S5 CLEAR SCAN] pulse=950 distance=121.3 cm path=obstacle-side
+18:25:41.594 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:41.663 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:42.492 car    | [S5 CLEAR SCAN] pulse=1050 distance=120.5 cm path=obstacle-side
+18:25:42.494 car    | [S5 CLEAR SCAN] pulse=1200 distance=126.0 cm path=obstacle-side
+18:25:42.581 car    | [S5 CLEAR SCAN] pulse=1300 distance=326.8 cm path=obstacle-side
+18:25:42.581 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:42.626 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:43.621 car    | [S5 CLEAR SCAN] pulse=1400 distance=327.3 cm path=obstacle-side
+18:25:43.622 car    | [S5 CLEAR SCAN] pulse=1500 distance=100.7 cm path=obstacle-side
+18:25:43.625 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:43.709 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:43.780 car    | [S5 CLEAR SCAN] pulse=1600 distance=99.3 cm path=obstacle-side
+18:25:43.780 car    | [S5 CLEAR SCAN] side near-points=0/8 max-run=0/8 edge-found=0 edge-pulse=0 us evidence-confidence=0 obstacle=CLEAR threshold<20.0 cm (minimum near positions=1)
+18:25:43.780 car    | [S5 TIMING] clearance forward=350 ms side=3800 ms total=4150 ms; side-points=8 valid=8 adaptive=7 retries=0 failed=0
+18:25:43.780 car    | [S5 CLEARANCE] obstacle side and forward path clear
+18:25:43.780 car    | [BENCH] first clear side scan; confirming without moving
+18:25:44.430 car    | [S5 CLEAR SCAN] pulse=1600 distance=99.2 cm path=forward
+18:25:44.430 car    | [S5 CLEAR SCAN] obstacle-side sweep endpoint-first: RIGHT pulse=900..1600 us positions=8 samples=3 (min-valid=2, adaptive if first two agree within 2.0 cm near-threshold<20.0 cm; forward center measured separately)
+18:25:44.493 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:45.392 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:45.393 car    | [S5 CLEAR SCAN] pulse=900 distance=58.3 cm path=obstacle-side
+18:25:45.516 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:45.624 car    | [S5 CLEAR SCAN] pulse=950 distance=120.4 cm path=obstacle-side
+18:25:46.473 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:46.474 car    | [S5 CLEAR SCAN] pulse=1050 distance=120.9 cm path=obstacle-side
+18:25:46.478 car    | [S5 CLEAR SCAN] pulse=1200 distance=126.0 cm path=obstacle-side
+18:25:46.544 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:46.709 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:47.668 car    | [S5 CLEAR SCAN] pulse=1300 distance=400.0 cm path=obstacle-side
+18:25:47.669 car    | [S5 CLEAR SCAN] pulse=1400 distance=400.0 cm path=obstacle-side
+18:25:47.673 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:47.673 car    | [S5 CLEAR SCAN] pulse=1500 distance=100.8 cm path=obstacle-side
+18:25:48.424 car    | *** 1 packet(s) lost on WiFi ***
+18:25:48.424 car    | [S5 CLEAR SCAN] pulse=1600 distance=99.2 cm path=obstacle-side
+18:25:48.424 car    | [S5 CLEAR SCAN] side near-points=0/8 max-run=0/8 edge-found=0 edge-pulse=0 us evidence-confidence=0 obstacle=CLEAR threshold<20.0 cm (minimum near positions=1)
+18:25:48.424 car    | [S5 TIMING] clearance forward=350 ms side=3850 ms total=4200 ms; side-points=8 valid=8 adaptive=7 retries=0 failed=0
+18:25:48.424 car    | [S5 CLEARANCE] obstacle side and forward path clear
+18:25:48.424 car    | [BENCH] side clear; advancing 22.0 cm for vehicle-length verification
+18:25:48.424 car    | [BENCH] clearance verification advance started: FORWARD 22.0 cm
+18:25:48.514 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:49.407 car    | wifi: CONNECTED published=8318 range_err=0 sent=1147 failed=0 cmds=1151 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:25:49.409 car    | [BENCH] clearance verification advance complete; motors stopped; encoder delta L=-590 R=616
+18:25:49.465 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:50.393 car    | [S5 CLEAR SCAN] pulse=1600 distance=58.6 cm path=forward
+18:25:50.393 car    | [S5 TIMING] clearance forward=350 ms total=350 ms; result=forward-clear
+18:25:50.393 car    | [S5 CLEARANCE] forward path clear after vehicle-length verification
+18:25:50.393 car    | [BENCH] first forward-only check clear after vehicle-length verification; confirming while stopped
+18:25:50.403 car    | [S5 CLEAR SCAN] pulse=1600 distance=58.5 cm path=forward
+18:25:50.403 car    | [S5 TIMING] clearance forward=350 ms total=350 ms; result=forward-clear
+18:25:50.403 car    | [S5 CLEARANCE] forward path clear after vehicle-length verification
+18:25:50.403 car    | [BENCH] forward path clear on 2 stopped checks after vehicle-length verification; starting return-to-path maneuver
+18:25:50.403 car    | [BENCH] return-to-path: turn=40.0 deg forward=44.2 cm then counterturn; no live scan during moves
+18:25:50.403 car    | [BENCH] return turn started: RIGHT 40.0 deg
+18:25:50.406 car    | [BENCH] return turn complete; motors stopped; encoder delta L=-81 R=-134
+18:25:50.406 car    | [BENCH] turn estimate: planned=40.0 deg encoder=40.6 deg; return diagonal=44.2->44.2 cm for lateral-offset=28.4 cm
+18:25:50.406 car    | [BENCH] return forward started: FORWARD 44.2 cm
+18:25:50.488 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:51.504 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:51.715 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:51.804 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:52.416 remote | wifi: CONNECTED published=0 range_err=0 sent=1100 failed=6 cmds=0 rejected=0 cmd_dropped=0 reconnects=3 flag_err=0
+18:25:52.523 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:53.440 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:53.445 car    | [BENCH] return forward complete; motors stopped; encoder delta L=-1190 R=1217
+18:25:53.445 car    | [BENCH] return counterturn started: LEFT 40.0 deg
+18:25:53.446 car    | [BENCH] return counterturn complete; motors stopped; encoder delta L=69 R=143
+18:25:53.446 car    | [BENCH] encoder-estimated turns: initial=40.6 deg counterturn=40.6 deg
+18:25:53.446 car    | [BENCH] encoder turn balance within tolerance; no heading correction
+18:25:53.446 car    | [BENCH] return-to-path complete; motors stopped
+18:25:53.661 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:53.720 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:54.399 car    | *** 1 packet(s) lost on WiFi ***
+18:25:54.399 car    | [MAG STATE] STATUS_OK=1 SR=01 DRDY=1 LOCK=0
+18:25:54.399 car    | [AUTO HEADING] reference=914 measured=620 error=-294 (0.1 deg) correction=0.0 deg
+18:25:54.399 car    | [AUTO HEADING] correction step=3.0 deg direction=RIGHT
+18:25:54.399 car    | [BENCH] compass correction started: RIGHT 3.0 deg
+18:25:54.401 car    | [BENCH] compass correction complete; motors stopped; encoder delta L=-10 R=-13
+18:25:54.403 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:54.482 car    | *** 1 packet(s) lost on WiFi ***
+18:25:54.482 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:54.503 car    | [BENCH] compass correction complete; motors stopped; encoder delta L=-14 R=-26
+18:25:55.490 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:55.491 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:55.508 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:55.508 car    | [AUTO HEADING] reference=914 measured=768 error=-146 (0.1 deg) correction=8.0 deg
+18:25:55.508 car    | [AUTO HEADING] correction step=5.0 deg direction=RIGHT
+18:25:55.508 car    | [BENCH] compass correction started: RIGHT 5.0 deg
+18:25:55.511 car    | [BENCH] compass correction complete; motors stopped; encoder delta L=-10 R=-24
+18:25:55.512 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:55.631 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:55.631 car    | [AUTO HEADING] reference=914 measured=857 error=-57 (0.1 deg) correction=13.0 deg
+18:25:55.631 car    | [AUTO HEADING] correction step=2.0 deg direction=RIGHT
+18:25:55.631 car    | [BENCH] compass correction started: RIGHT 2.0 deg
+18:25:55.631 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:55.662 car    | [BENCH] compass correction complete; motors stopped; encoder delta L=-6 R=-8
+18:25:56.404 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:56.406 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:56.422 car    | [MAG STATE] STATUS_OK=1 SR=11 DRDY=1 LOCK=0
+18:25:56.422 car    | [AUTO HEADING] reference=914 measured=897 error=-17 (0.1 deg) correction=15.0 deg
+18:25:56.422 car    | [AUTO HEADING] Alignment verified; AUTO may resume
+18:25:56.422 car    | [AUTO] Back on path; handing control to MANUAL
+18:25:56.422 car    | [AUTO TEL] bypass result=2 distance=1203 mm
+18:25:56.422 car    | [AUTO] Bypass complete; returned to MANUAL; fresh IMU DRIVE required
+18:25:56.422 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:25:56.446 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+18:25:56.543 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:56.616 remote | [IMU MODE] car=MANUAL; DRIVE allowed
+18:25:56.657 remote | [IMU] Car confirmed MANUAL; DRIVE resumed
+18:25:56.657 remote | [CONTROL] Mode:6 Throttle:14 Packed:118
+18:25:57.753 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:57.804 car    | *** 1 packet(s) lost on WiFi ***
+18:25:57.804 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:57.874 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:57.934 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:57.934 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-2 R=-2
+18:25:57.934 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-4 R=-4
+18:25:58.007 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-6 R=-6
+18:25:58.007 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-8 R=-8
+18:25:58.793 car    | *** 1 packet(s) lost on WiFi ***
+18:25:58.793 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-14 R=-14
+18:25:58.793 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-16 R=-16
+18:25:58.799 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-18 R=-18
+18:25:58.799 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-20 R=-20
+18:25:58.806 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-22 R=-22
+18:25:58.806 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-24 R=-24
+18:25:58.806 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-26 R=-26
+18:25:58.828 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:25:58.839 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:25:58.959 car    | *** 1 packet(s) lost on WiFi ***
+18:25:58.959 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:59.071 remote | rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+18:25:59.072 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.072 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-2 R=-2
+18:25:59.148 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-4 R=-4
+18:25:59.148 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-6 R=-6
+18:25:59.187 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-8 R=-8
+18:25:59.187 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.187 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-10 R=-10
+18:25:59.784 remote | rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+18:25:59.789 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-12 R=-12
+18:25:59.789 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-14 R=-14
+18:25:59.789 remote | rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+18:25:59.794 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-16 R=-16
+18:25:59.794 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.794 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-18 R=-18
+18:25:59.799 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=6 Throttle=14
+18:25:59.799 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-20 R=-20
+18:25:59.799 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-22 R=-22
+18:25:59.799 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.801 remote | rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+18:25:59.807 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-24 R=-24
+18:25:59.807 car    | [ROBOT] Mode=6 Throttle=14 Target L=-28 R=-28 Applied L=-26 R=-26
+18:25:59.809 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.820 remote | rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+18:25:59.821 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.826 remote | rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+18:25:59.827 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:25:59.831 remote | rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+18:25:59.831 remote | [CONTROL] Mode:6 Throttle:11 Packed:94
+18:25:59.903 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:25:59.903 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:25:59.952 remote | rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+18:25:59.961 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:00.032 remote | [CONTROL] Mode:6 Throttle:13 Packed:110
+18:26:00.033 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:00.073 remote | rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+18:26:00.105 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-26 R=-26
+18:26:00.105 car    | [ROBOT] Mode=6 Throttle=11 Target L=-22 R=-22 Applied L=-24 R=-24
+18:26:00.135 remote | rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+18:26:00.167 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:00.167 car    | [ROBOT] Mode=6 Throttle=13 Target L=-26 R=-26 Applied L=-24 R=-24
+18:26:00.246 remote | [PROTO TEST] Mode=3 Throttle=11 Packed=91
+18:26:00.246 remote | [CONTROL] Mode:3 Throttle:11 Packed:91
+18:26:00.248 car    | wifi: CONNECTED published=8448 range_err=0 sent=1168 failed=0 cmds=1162 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+18:26:00.273 remote | rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+18:26:00.277 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:00.277 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:26:00.277 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-24 R=-24
+18:26:00.277 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:26:00.277 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-22 R=-22
+18:26:00.320 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-20 R=-20
+18:26:00.320 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-18 R=-18
+18:26:00.381 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-16 R=-16
+18:26:00.381 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-14 R=-14
+18:26:00.442 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:26:00.442 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:26:00.447 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-12 R=-12
+18:26:00.447 car    | [ROBOT] Mode=3 Throttle=11 Target L=13 R=22 Applied L=-10 R=-10
+18:26:00.538 remote | rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+18:26:00.538 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:00.617 remote | [PROTO TEST] Mode=1 Throttle=11 Packed=89
+18:26:00.617 remote | [CONTROL] Mode:1 Throttle:11 Packed:89
+18:26:00.630 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:26:00.771 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:00.772 remote | rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+18:26:00.776 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:26:00.776 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=2 R=2
+18:26:00.776 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:26:00.776 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=4 R=4
+18:26:00.815 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=6 R=6
+18:26:00.815 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=8 R=8
+18:26:00.875 remote | [CONTROL] Mode:1 Throttle:14 Packed:113
+18:26:00.881 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=10 R=10
+18:26:00.881 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:00.881 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=12 R=12
+18:26:00.922 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=14 R=14
+18:26:00.922 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:00.922 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=16 R=16
+18:26:01.012 remote | rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+18:26:01.016 car    | [ROBOT] Mode=1 Throttle=11 Target L=22 R=22 Applied L=18 R=18
+18:26:01.016 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:01.016 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=20 R=20
+18:26:01.040 remote | [PROTO TEST] Mode=3 Throttle=15 Packed=123
+18:26:01.040 remote | [CONTROL] Mode:3 Throttle:15 Packed:123
+18:26:01.042 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=22 R=22
+18:26:01.042 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=24 R=24
+18:26:01.793 car    | [ROBOT] Mode=1 Throttle=14 Target L=28 R=28 Applied L=26 R=26
+18:26:01.795 remote | rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+18:26:01.800 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:01.800 car    | [ROBOT] Mode=3 Throttle=15 Target L=18 R=30 Applied L=22 R=30
+18:26:01.802 remote | [CONTROL] Mode:3 Throttle:12 Packed:99
+18:26:01.808 remote | rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+18:26:01.809 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:01.814 car    | [ROBOT] Mode=3 Throttle=12 Target L=14 R=24 Applied L=14 R=28
+18:26:01.814 car    | [ROBOT] Mode=3 Throttle=12 Target L=14 R=24 Applied L=14 R=26
+18:26:01.815 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:26:01.815 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:26:01.818 remote | rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+18:26:01.819 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:01.840 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:26:01.898 remote | [PROTO TEST] Mode=2 Throttle=8 Packed=66
+18:26:01.898 remote | [CONTROL] Mode:2 Throttle:8 Packed:66
+18:26:01.912 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:01.950 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:02.120 remote | [PROTO TEST] Mode=3 Throttle=10 Packed=83
+18:26:02.120 remote | [CONTROL] Mode:3 Throttle:10 Packed:83
+18:26:02.548 remote | [CONTROL] Mode:3 Throttle:7 Packed:59
+18:26:02.549 remote | [PROTO TEST] Mode=0 Throttle=0 Packed=0
+18:26:02.549 remote | [CONTROL] Mode:0 Throttle:0 Packed:0
+18:26:02.551 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+18:26:02.996 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:03.125 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:03.795 remote | *** 1 packet(s) lost on WiFi ***
+18:26:03.795 remote | rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+18:26:03.797 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:03.797 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+18:26:03.805 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+18:26:03.805 car    | [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+18:26:03.806 remote | rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+18:26:03.811 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:03.811 car    | [S5 MANUAL] Monitoring forward movement for obstacle takeover
+18:26:03.811 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=-4 R=8
+18:26:03.811 car    | [S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+18:26:03.811 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=-2 R=10
+18:26:03.815 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=0 R=12
+18:26:03.815 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=2 R=18
+18:26:03.819 car    | [ROBOT] Mode=3 Throttle=10 Target L=12 R=20 Applied L=4 R=20
+18:26:03.819 car    | rest: RX POST /cmd from 10.251.99.99 (3 B body) -> replied 204
+18:26:03.819 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=6 R=18
+18:26:03.820 remote | rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+18:26:03.823 car    | [ROBOT] Mode=3 Throttle=7 Target L=8 R=14 Applied L=8 R=16
+18:26:03.825 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:03.844 remote | rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+18:26:03.844 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:03.852 car    | [ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+18:26:03.874 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:04.816 remote | *** 1 packet(s) lost on WiFi ***
+18:26:04.816 remote | rest: TX request to 10.251.99.208 timed out, no reply
+18:26:04.899 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:04.899 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:05.052 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.053 remote | rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+18:26:05.064 remote | rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+18:26:05.067 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.820 remote | rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+18:26:05.827 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.827 remote | rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+18:26:05.830 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.832 remote | rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+18:26:05.835 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.836 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:05.839 remote | rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+18:26:05.840 car    | [ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+18:26:05.865 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:05.905 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:05.954 remote | rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+18:26:05.970 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:06.447 car    | rest: RX POST /cmd from 10.251.99.99 (1 B body) -> replied 204
+18:26:06.567 remote | rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+18:26:07.015 car    | rest: RX GET /telemetry from 10.251.99.171 (0 B body) -> replied 200
+18:26:07.065 car    | rest: RX GET /telemetry from 10.251.99.99 (0 B body) -> replied 200
+18:26:07.232 remote | rest: TX POST /cmd DRIVE seq=16 -> car replied 204
