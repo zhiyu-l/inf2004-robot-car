@@ -181,14 +181,14 @@ limit there. Each owner fills in their own column.
 | Object | Limit | S1 | S2 | S3 | S4 | S5 |
 |---|---|---|---|---|---|---|
 | Task | 32 | 1 | | | 1 | |
-| Semaphore | 16 | | | | 0 | |
-| Event flag | 16 | | | | 0 | 1 |
-| Mailbox | 12 | | | | 0 | |
-| Mutex | 12 | 1 | | | 0 | |
-| Message buffer | 12 | 2 | | | 0 | |
-| Fixed memory pool | 12 | | | | 0 | |
-| Variable memory pool | 12 | | | | 0 | |
-| Cyclic handler | 12 | | | | 0 | |
-| Alarm handler | 12 | | | | 0 | |
+| Semaphore | 16 | | | |  | |
+| Event flag | 16 | | | |  | 1 |
+| Mailbox | 12 | | | |  | |
+| Mutex | 12 | 1 | | |  | |
+| Message buffer | 12 | 2 | | |  | |
+| Fixed memory pool | 12 | | | |  | |
+| Variable memory pool | 12 | | | |  | |
+| Cyclic handler | 12 | | | |  | |
+| Alarm handler | 12 | | | |  | |
 
 (The kernel's USB and WiFi service tasks also use a few of these.)
