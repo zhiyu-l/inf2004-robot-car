@@ -293,7 +293,7 @@ Add `TEST=1` to either command for the self-test image (`_test` suffix).
 **Boot and handover.** The car boots with MANUAL as owner but **disarmed**:
 it ignores `DRIVE` until `START`. The telemetry `STATE` field reports the
 owner (0 unknown, 1 MANUAL, 2 AUTO); the controller only sends `DRIVE`
-while a telemetry reply less than 3 s old says MANUAL, and its WS2812 LED
+while a telemetry reply less than 5 s old says MANUAL, and its WS2812 LED
 on GP28 shows green (MANUAL), blue (AUTO) or blinking red (unknown/no link).
 While driving forward in MANUAL, the ultrasonic sensor (subsystem 5) keeps
 watch. On an obstacle, AUTO takes over, scans, bypasses it using the
