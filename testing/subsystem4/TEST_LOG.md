@@ -33,19 +33,19 @@ These are hardware/integration tests of manual IMU driving, inversion safety and
 
 **Recorded hardware tests:** The U04/U05/U06 observations below use the same latest pair of serial recordings. The Wi-Fi test demonstrates a loss of the **shared link**, not an isolated controller-only outage. The earlier inversion recording supports U02 and U03; restart rejection was additionally confirmed by the tester's physical observation. Exact command latency, wheel speed, inversion angle and inversion confirmation duration were not measured in these recordings.
 
-| Test ID | Tester | Result | Log / evidence | Observed result |
-|---|---|---|---|---|
-| S4-U01 | Andrew | PASS | `logs/S4-U02_manual_controller.txt`, `logs/S4-U01_manual_car.txt` | Controller generated modes 0–6 and car logged matching commanded motor output, including STOP. |
-| S4-U02 | Andrew | PASS | `logs/S4-U03_inversion.txt` | `[LIFT] overturned; end-of-run stop` observed during physical inversion. |
-| S4-U03 | Andrew | PASS | `logs/S4-U03_inversion.txt` and tester observation | Motors went to zero and car disarmed; tester attempted restart before reboot and movement remained inhibited. |
-| S4-U04 | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Repeated Mode 0 / throttle 0 commands and zero car motor outputs after movement. |
-| S4-U05 | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Multiple movement-mode changes and neutral STOP outputs observed. Exact number of complete prescribed cycles not verified. |
-| S4-U06 | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Both Wi-Fi link states changed from CONNECTED to JOINING; handheld logged `Connection lost; DRIVE paused`, and car logged zero motor outputs and `Armed=0`. |
-| S4-U07 | Andrew | PASS | `logs/S4-U07_controller_excerpt.txt`, `logs/S4-U07_car_excerpt.txt` | Mode 1 throttle progression from 3 to 15 was observed; car forward target duty increased accordingly. |
-| S4-U08 | Andrew | PASS | `logs/S4-U08_controller_excerpt.txt`, `logs/S4-U08_car_excerpt.txt` | Controller reached maximum throttle 15 (`Packed:121`), and car received Mode 1 throttle 15. No throttle value exceeded 15 in the recorded test. |
-| S4-U09 | Andrew | PASS | `logs/S4-U09_controller_excerpt.txt`, `logs/S4-U09_car_excerpt.txt` | Controller generated Modes 2 and 4; car confirmed opposite wheel directions with targets `L=-16 R=16` and `L=16 R=-16`. |
-| S4-U10 | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, COM6 controller recording | Controller generated Mode 6 with throttle values 1 and 3; car produced corresponding negative left and right motor targets. |
-| S4-U11 | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, COM6 controller recording | Controller generated forward, neutral and reverse commands; car motor targets transitioned from positive to zero to negative. |
-| S4-U12 | Andrew | PASS | COM6 controller recording | Multiple DRIVE POST requests received HTTP 204 responses, confirming successful request handling by the car. |
-| S4-U13 | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt` | Forward throttle decreased from 15 to 12; car target motor duty decreased from L=30/R=34 to L=24/R=27. |
-| S4-U14     | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, COM6 controller recording | Mode 2 and Mode 4 spin commands were followed by Mode 0 STOP, with both motor outputs returning to zero. |
+| Date | Test ID | Commit | Tester | Result | Log / evidence | Observed result |
+|---|---|---|---|---|---|---|
+| 2026-11-25 | S4-U01 | '4323138' | Andrew | PASS | `logs/S4-U02_manual_controller.txt`, `logs/S4-U01_manual_car.txt` | Controller generated modes 0–6 and car logged matching commanded motor output, including STOP. |
+| 2026-11-25 | S4-U02 | '4323138' | Andrew | PASS | `logs/S4-U03_inversion.txt` | `[LIFT] overturned; end-of-run stop` observed during physical inversion. |
+| 2026-11-25 | S4-U03 | '4323138' | Andrew | PASS | `logs/S4-U03_inversion.txt` and tester observation | Motors went to zero and car disarmed; tester attempted restart before reboot and movement remained inhibited. |
+| 2026-11-25 | S4-U04 | '4323138' | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Repeated Mode 0 / throttle 0 commands and zero car motor outputs after movement. |
+| 2026-11-25 | S4-U05 | '4323138' | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Multiple movement-mode changes and neutral STOP outputs observed. Exact number of complete prescribed cycles not verified. |
+| 2026-11-25 | S4-U06 | '4323138' | Andrew | PASS | `logs/S4_additional_controller.txt`, `logs/S4_additional_car.txt` | Both Wi-Fi link states changed from CONNECTED to JOINING; handheld logged `Connection lost; DRIVE paused`, and car logged zero motor outputs and `Armed=0`. |
+| 2026-11-25 | S4-U07 | '4323138' | Andrew | PASS | `logs/S4-U07_controller_excerpt.txt`, `logs/S4-U07_car_excerpt.txt` | Mode 1 throttle progression from 3 to 15 was observed; car forward target duty increased accordingly. |
+| 2026-11-25 | S4-U08 | '4323138' | Andrew | PASS | `logs/S4-U08_controller_excerpt.txt`, `logs/S4-U08_car_excerpt.txt` | Controller reached maximum throttle 15 (`Packed:121`), and car received Mode 1 throttle 15. No throttle value exceeded 15 in the recorded test. |
+| 2026-11-25 | S4-U09 | '4323138' | Andrew | PASS | `logs/S4-U09_controller_excerpt.txt`, `logs/S4-U09_car_excerpt.txt` | Controller generated Modes 2 and 4; car confirmed opposite wheel directions with targets `L=-16 R=16` and `L=16 R=-16`. |
+| 2026-11-25 | S4-U10 | '4323138' | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, `logs/S4_additional_controller.txt` | Controller generated Mode 6 with throttle values 1 and 3; car produced corresponding negative left and right motor targets. |
+| 2026-11-25 | S4-U11 | '4323138' | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, `logs/S4_additional_controller.txt` | Controller generated forward, neutral and reverse commands; car motor targets transitioned from positive to zero to negative. |
+| 2026-11-25 | S4-U12 | '4323138' | Andrew | PASS | `logs/S4_additional_controller.txt` | Multiple DRIVE POST requests received HTTP 204 responses, confirming successful request handling by the car. |
+| 2026-11-25 | S4-U13 | '4323138' | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt` | Forward throttle decreased from 15 to 12; car target motor duty decreased from L=30/R=34 to L=24/R=27. |
+| 2026-11-25 | S4-U14 | '4323138' | Andrew | PASS | `logs/S4_U07-U09_original_car_log.txt`, `logs/S4_additional_controller.txt` | Mode 2 and Mode 4 spin commands were followed by Mode 0 STOP, with both motor outputs returning to zero. |
