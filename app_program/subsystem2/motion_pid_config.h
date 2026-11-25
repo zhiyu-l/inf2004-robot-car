@@ -1,5 +1,22 @@
 #ifndef MOTION_PID_CONFIG_H
 #define MOTION_PID_CONFIG_H
+/* Default is legacy duty control. Opt in only for commissioning builds. */
+#ifndef S2_PID_ENABLED
+#define S2_PID_ENABLED 0
+#endif
+#if S2_PID_ENABLED != 0 && S2_PID_ENABLED != 1
+#error S2_PID_ENABLED_must_be_0_or_1
+#endif
+/* Engineering guard, NOT a measured minimum sustainable speed. */
+#define S2_PID_MIN_SPEED_MM_S 100U
+/* Candidate informed by unloaded endpoint ratios, NOT an identified slope. */
+#define S2_PID_FF_DUTY_PER_MM_S 0.11f
+/* Starting assistance only, removed on first observed encoder progress or expiry.
+ * Values inherited from old duty settings, not measured breakaway thresholds. */
+#define S2_PID_STARTUP_MS 200U
+#define S2_PID_START_LEFT_DUTY 20.0f
+#define S2_PID_START_RIGHT_FORWARD_DUTY 22.0f
+#define S2_PID_START_RIGHT_REVERSE_DUTY 36.0f
 /* Initial, UNCALIBRATED gains, not measured/tuned performance claims.
  * Units: P duty/(mm/s), I duty/mm, D duty*s/(mm/s).
  * Set KD to zero to use PI. Derivative is filtered and taken on measurement.

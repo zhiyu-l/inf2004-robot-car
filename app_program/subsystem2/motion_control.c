@@ -11,7 +11,8 @@ typedef struct {
     UINT faults;
     bool busy, sample_valid;
     int16_t last_left, last_right;
-    uint32_t last_ms, left_edge_ms, right_edge_ms;
+    uint32_t last_ms, left_edge_ms, right_edge_ms, start_ms;
+    bool left_started, right_started;
     float measured_left, measured_right, target_left, target_right;
     int left_duty, right_duty;
     s2_pid_t left_pid, right_pid;
@@ -37,6 +38,7 @@ static void reset_loop(void)
 {
     s2_pid_reset(&m.left_pid); s2_pid_reset(&m.right_pid);
     m.sample_valid=false;
+    m.left_started=false; m.right_started=false;
     m.measured_left=0.0f; m.measured_right=0.0f;
     m.target_left=0.0f; m.target_right=0.0f;
     m.left_duty=0; m.right_duty=0;
@@ -77,8 +79,7 @@ static void directions(int *left,int *right)
 }
 static float feedforward(float target,int sign,bool left)
 {
-    float duty=target*0.30f;
-    if (duty<20.0f) duty=20.0f;
+    float duty=target*S2_PID_FF_DUTY_PER_MM_S;
     if (left) duty+=sign>0 ? S2_PID_FORWARD_LEFT_TRIM : S2_PID_REVERSE_LEFT_TRIM;
     else duty+=sign>0 ? S2_PID_FORWARD_RIGHT_TRIM : S2_PID_REVERSE_RIGHT_TRIM;
     return s2_limit(duty,0.0f,S2_PID_MAX_DUTY);
@@ -88,7 +89,7 @@ static void targets(uint32_t remaining,int dl,int dr)
     float speed=(float)m.speed_mm_s;
     /* Slow target near turn completion. No speed-up for already low targets. */
     if ((m.state==MOTION_TURN_LEFT || m.state==MOTION_TURN_RIGHT) && remaining<25U) {
-        float floor=speed<10.0f ? speed : 10.0f;
+        float floor=speed<(float)S2_PID_MIN_SPEED_MM_S ? speed : (float)S2_PID_MIN_SPEED_MM_S;
         speed=floor+(speed-floor)*(float)remaining/25.0f;
     }
     m.target_left=(float)dl*speed;
@@ -96,6 +97,57 @@ static void targets(uint32_t remaining,int dl,int dr)
 }
 static int round_duty(float value)
 { return (int)(value+0.5f); }
+
+/* Compatibility path: preserve the former duty mapping and corrections. */
+static int legacy_base(void)
+{
+    int duty=(int)(m.speed_mm_s*3U/10U);
+    return duty<20 ? 20 : (duty>100 ? 100 : duty);
+}
+static int legacy_trim(int sign, bool left)
+{
+    if (left) return (int)(sign>0 ? S2_PID_FORWARD_LEFT_TRIM : S2_PID_REVERSE_LEFT_TRIM);
+    return (int)(sign>0 ? S2_PID_FORWARD_RIGHT_TRIM : S2_PID_REVERSE_RIGHT_TRIM);
+}
+static void legacy_apply(const ENCODER_COUNTS *c, bool correction_enabled)
+{
+    int dl,dr,base=legacy_base(),ul,ur,correction=0;
+    int32_t error=(int32_t)travel_um(c->left,S2_PID_LEFT_CPR)-
+                  (int32_t)travel_um(c->right,S2_PID_RIGHT_CPR);
+    bool turning=m.state==MOTION_TURN_LEFT || m.state==MOTION_TURN_RIGHT;
+    directions(&dl,&dr);
+    ul=base+legacy_trim(dl,true); ur=base+legacy_trim(dr,false);
+    if (ul>100) ul=100;
+    if (ur>100) ur=100;
+    if (correction_enabled && turning) {
+        uint32_t remaining=m.target_mm-m.distance_mm;
+        int fl=16+legacy_trim(dl,true),fr=16+legacy_trim(dr,false);
+        if (remaining<25U) {
+            if (ul>fl) ul=fl+(ul-fl)*(int)remaining/25;
+            if (ur>fr) ur=fr+(ur-fr)*(int)remaining/25;
+        }
+        correction=(int)(((int64_t)error*12)/1000000);
+        ul=dl*ul-correction; ur=dr*ur+correction;
+    } else {
+        if (correction_enabled) {
+            correction=(int)(error/5000);
+            if (correction>8) correction=8;
+            if (correction< -8) correction= -8;
+        }
+        ul=dl*(ul-correction); ur=dr*(ur+correction);
+    }
+    (void)apply((int)s2_limit((float)ul,-100,100),
+                (int)s2_limit((float)ur,-100,100));
+}
+static int startup_output(float output, int sign, bool left, bool started, uint32_t now)
+{
+    if (!started && now-m.start_ms<S2_PID_STARTUP_MS) {
+        float floor=left ? S2_PID_START_LEFT_DUTY :
+            (sign>0 ? S2_PID_START_RIGHT_FORWARD_DUTY : S2_PID_START_RIGHT_REVERSE_DUTY);
+        if (output<floor) output=floor;
+    }
+    return round_duty(s2_limit(output,0.0f,S2_PID_MAX_DUTY));
+}
 
 static motion_status_t begin(motion_state_t state,uint32_t target)
 {
@@ -105,18 +157,24 @@ static motion_status_t begin(motion_state_t state,uint32_t target)
     read_counts(&c);
     if (m.faults) return MOTION_FAULTED;
     if (m.busy) return MOTION_BUSY;
+    if (S2_PID_ENABLED && m.speed_mm_s<S2_PID_MIN_SPEED_MM_S) return MOTION_INVALID_PARAM;
     if (motor_stop_all()!=E_OK) { latch(MOTION_FAULT_MOTOR_IO); return MOTION_FAULTED; }
     reset_loop();
     encoder_reset_counts(); read_counts(&c);
     if (m.faults) return MOTION_FAULTED;
+    if (!S2_PID_ENABLED) {
+        m.distance_mm=0U; m.target_mm=target; m.state=state; m.busy=true;
+        legacy_apply(&c,false);
+        return m.faults ? MOTION_FAULTED : MOTION_OK;
+    }
     if (!now_ms(&now)) { latch(MOTION_FAULT_CONTROL); return MOTION_FAULTED; }
     m.last_left=c.left; m.last_right=c.right;
-    m.last_ms=now; m.left_edge_ms=now; m.right_edge_ms=now;
+    m.start_ms=now; m.last_ms=now; m.left_edge_ms=now; m.right_edge_ms=now;
     m.distance_mm=0U; m.target_mm=target; m.state=state; m.busy=true;
     directions(&dl,&dr); targets(target,dl,dr);
     /* Initial feedforward is capped; feedback becomes valid after a sample. */
-    if (!apply(dl*round_duty(feedforward((float)m.speed_mm_s,dl,true)),
-               dr*round_duty(feedforward((float)m.speed_mm_s,dr,false))))
+    if (!apply(dl*startup_output(feedforward((float)m.speed_mm_s,dl,true),dl,true,false,now),
+               dr*startup_output(feedforward((float)m.speed_mm_s,dr,false),dr,false,false,now)))
         return MOTION_FAULTED;
     return MOTION_OK;
 }
@@ -140,14 +198,15 @@ void motion_update(void)
     read_counts(&c);
     if (m.faults) return;
     if (m.distance_mm>=m.target_mm) { motion_stop(); return; }
+    if (!S2_PID_ENABLED) { legacy_apply(&c,true); return; }
     if (!now_ms(&now)) { latch(MOTION_FAULT_CONTROL); return; }
     elapsed=now-m.last_ms;
     if (elapsed>S2_PID_MAX_GAP_MS) { latch(MOTION_FAULT_CONTROL); return; }
     if (elapsed<S2_PID_PERIOD_MS) return;
     delta_l=(int32_t)c.left-(int32_t)m.last_left;
     delta_r=(int32_t)c.right-(int32_t)m.last_right;
-    if (delta_l) m.left_edge_ms=now;
-    if (delta_r) m.right_edge_ms=now;
+    if (delta_l) { m.left_edge_ms=now; m.left_started=true; }
+    if (delta_r) { m.right_edge_ms=now; m.right_started=true; }
     if ((now-m.left_edge_ms>=S2_PID_NO_EDGE_MS) ||
         (now-m.right_edge_ms>=S2_PID_NO_EDGE_MS)) {
         latch(MOTION_FAULT_CONTROL); return;
@@ -170,7 +229,8 @@ void motion_update(void)
                          feedforward(speed_l,dl,true));
     output_r=s2_pid_step(&m.right_pid,speed_r,m.measured_right*(float)dr,dt,
                          feedforward(speed_r,dr,false));
-    (void)apply(dl*round_duty(output_l),dr*round_duty(output_r));
+    (void)apply(dl*startup_output(output_l,dl,true,m.left_started,now),
+                dr*startup_output(output_r,dr,false,m.right_started,now));
 }
 static motion_status_t straight(float value,motion_state_t state)
 {
@@ -214,7 +274,13 @@ motion_status_t motion_set_base_speed(float value)
     uint32_t speed;
     if (!quantise(value,0.1f,50.0f,10.0f,&speed)) return MOTION_INVALID_PARAM;
     if (m.faults) return MOTION_FAULTED;
+    if (S2_PID_ENABLED && speed<S2_PID_MIN_SPEED_MM_S) return MOTION_INVALID_PARAM;
     m.speed_mm_s=speed;
+    if (!S2_PID_ENABLED && m.busy) {
+        ENCODER_COUNTS c; read_counts(&c);
+        if (!m.faults) legacy_apply(&c,false);
+        if (m.faults) return MOTION_FAULTED;
+    }
     return MOTION_OK;
 }
 float motion_get_base_speed(void) { return (float)m.speed_mm_s/10.0f; }

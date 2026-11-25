@@ -1,10 +1,15 @@
-Host GCC; -std=c99 -Wall -Wextra -Werror; undefined-behaviour sanitizer enabled.
+Host regression run: GCC C99, -Wall -Wextra -Werror, UBSan
+Both default legacy and experimental PID builds executed.
+
+PASS legacy duty mapping, trims, balance, speed update, completion, stop and clock independence
 PASS init, validation, busy, active-reset refusal, stop-no-restart
 PASS signed reverse speed and both turn directions
+PASS bounded startup assistance and low-speed guard
 PASS distance completion and latched overflow recovery
 PASS motor/time errors, overdue update, missing-edge timeout
 PASS time wrap, stale sample, odometer forward/reverse/spin
 PASS saturation anti-windup, overspeed response, integral reset
 PASS illustrative first-order model convergence (not hardware evidence)
+PASS assumed fast/weak asymmetric model bounds and convergence (not car validation)
 
-No target firmware build, flash, floor test, or real-car tuning performed.
+Not a Pico build, hardware test or measured motor calibration.
