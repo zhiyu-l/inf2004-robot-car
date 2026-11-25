@@ -1,0 +1,43 @@
+# S4-U07 — forward tilt throttle progression
+# Source: COM5 car log, Pasted text(20261125-015851).txt
+# Extracted original lines are prefixed by source line number; full log is kept separately.
+
+L012 [ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=2 R=2
+L015 [ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=4 R=4
+L020 [ROBOT] Mode=1 Throttle=4 Target L=8 R=9 Applied L=6 R=6
+L021 [ROBOT] Mode=1 Throttle=4 Target L=8 R=9 Applied L=8 R=8
+L023 [ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=10 R=11
+L024 [ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=12 R=13
+L026 [ROBOT] Mode=1 Throttle=8 Target L=16 R=18 Applied L=16 R=17
+L028 [ROBOT] Mode=1 Throttle=9 Target L=18 R=20 Applied L=18 R=20
+L031 [ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=16 R=18
+L032 [ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=14 R=16
+L035 [ROBOT] Mode=1 Throttle=8 Target L=16 R=18 Applied L=16 R=17
+L038 [ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=14 R=16
+L040 [ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=16 R=17
+L041 [ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=18 R=19
+L042 [ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=20 R=21
+L044 [ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=22 R=24
+L046 [ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=24 R=26
+L047 [ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=26 R=28
+L049 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=28 R=31
+L050 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=33
+L061 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=33
+L068 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=2 R=2
+L070 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=4 R=4
+L072 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=6 R=6
+L073 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=8 R=8
+L074 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=10 R=10
+L075 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=12 R=12
+L077 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=14 R=14
+L078 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=16 R=16
+L079 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=18 R=18
+L080 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=20 R=20
+L081 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=22 R=22
+L082 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=24 R=24
+L084 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=26 R=26
+L085 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=28 R=28
+L086 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=30
+L087 [ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=32
+L120 [ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=2 R=2
+L122 [ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=4 R=4

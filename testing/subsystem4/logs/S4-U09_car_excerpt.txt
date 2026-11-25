@@ -1,0 +1,32 @@
+# S4-U09 — opposite spin motor targets
+# Source: COM5 car log, Pasted text(20261125-015851).txt
+# Extracted original lines are prefixed by source line number; full log is kept separately.
+
+L134 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+L135 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+L136 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+L137 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+L139 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+L140 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+L141 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+L169 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=2 R=-2
+L170 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=4 R=-4
+L171 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=6 R=-6
+L173 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=8 R=-8
+L174 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=10 R=-10
+L175 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=12 R=-12
+L177 [ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=14 R=-14
+L200 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+L201 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+L202 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+L203 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+L204 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+L205 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+L206 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+L211 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+L212 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+L213 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+L215 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+L216 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+L217 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+L218 [ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14

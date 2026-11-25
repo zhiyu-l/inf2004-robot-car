@@ -1,0 +1,7 @@
+# Selected verbatim lines from COM6 controller log pasted in chat
+# These are excerpts, not the complete original COM6 recording.
+
+[PROTO TEST] Mode=2 Throttle=8 Packed=66
+[CONTROL] Mode:2 Throttle:8 Packed:66
+[PROTO TEST] Mode=4 Throttle=8 Packed=68
+[CONTROL] Mode:4 Throttle:8 Packed:68

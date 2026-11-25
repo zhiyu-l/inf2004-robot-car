@@ -1,0 +1,7 @@
+---- Opened the serial port COM5 ----
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+[LIFT] overturned; end-of-run stop
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+[ROBOT DEBUG] Owner=1 Armed=0 Mode=0 Throttle=0
+
+

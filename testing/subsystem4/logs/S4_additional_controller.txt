@@ -1,0 +1,478 @@
+---- Opened the serial port COM6 ----
+
+
+microT-Kernel Version 3.00
+
+
+=== micro T-Kernel on Raspberry Pi Pico W (spec 0x6300, product 0x0003) ===
+single-core build
+WIFI_ONLY build: application tasks started
+
+wifi: cyw43_utk_task starting (proc 1)
+wifi: cyw43_init() ...
+wifi: cyw43_init() returned, bringing interface up ...
+wifi: joining "poodle" ...
+wifi: link status -> joined AP, waiting for IP (1)
+wifi: state INIT -> JOINING
+wifi: link status -> joined AP, no IP yet (2)
+wifi: link up, ip=172.20.10.10
+rest: client -> http://172.20.10.12:8080
+rest: listening for car beacon on UDP 5141
+wifi: state JOINING -> CONNECTING
+rest: server 172.20.10.12 reachable
+[IMU MODE] car=MANUAL; DRIVE allowed
+wifi: state CONNECTING -> CONNECTED
+[GATE] START queued for car: 0
+[IMU] Starting initialization
+[RGB] Maker Pi Pico GP28 ready
+[I2C CHECK] SDA(GP4)=1 SCL(GP5)=1  (1 = OK idle, 0 = held low: module unpowered/short/wrong pin)
+[IMU] Initialization completed
+[MAG PROBE] ACK=0 ID=00-00-00 H43=0
+[IMU] Implausible acceleration; requesting STOP
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[IMU] Car connection established
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd START seq=0 -> car replied 204
+[PROTO TEST] Mode=3 Throttle=12 Packed=99
+[CONTROL] Mode:3 Throttle:12 Packed:99
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=13 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+[CONTROL] Mode:3 Throttle:15 Packed:123
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=13 Packed=105
+[CONTROL] Mode:1 Throttle:13 Packed:105
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+[PROTO TEST] Mode=3 Throttle=15 Packed=123
+[CONTROL] Mode:3 Throttle:15 Packed:123
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=3 Packed=30
+[CONTROL] Mode:6 Throttle:3 Packed:30
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=42 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+---- Closed the serial port COM6 ----
+---- Opened the serial port COM6 ----
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=3 Packed=25
+[CONTROL] Mode:1 Throttle:3 Packed:25
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=70 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=95 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=2 Packed=17
+[CONTROL] Mode:1 Throttle:2 Packed:17
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+[CONTROL] Mode:1 Throttle:3 Packed:25
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+[CONTROL] Mode:1 Throttle:4 Packed:33
+[CONTROL] Mode:1 Throttle:5 Packed:41
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+[CONTROL] Mode:1 Throttle:3 Packed:25
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+[CONTROL] Mode:1 Throttle:2 Packed:17
+[CONTROL] Mode:1 Throttle:1 Packed:9
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rerest: TX POST /cmd DRIVE seq=12 -> car replied 204
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=2 Packed=17
+[CONTROL] Mode:1 Throttle:2 Packed:17
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+[CONTROL] Mode:1 Throttle:5 Packed:41
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+[CONTROL] Mode:1 Throttle:8 Packed:65
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+[CONTROL] Mode:1 Throttle:11 Packed:89
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+[CONTROL] Mode:1 Throttle:13 Packed:105
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=153 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+[CONTROL] Mode:1 Throttle:12 Packed:97
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=5 Packed=46
+[CONTROL] Mode:6 Throttle:5 Packed:46
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=9 Packed=78
+[CONTROL] Mode:6 Throttle:9 Packed:78
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+[IMU] Implausible acceleration; requesting STOP
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+[PROTO TEST] Mode=6 Throttle=13 Packed=110
+[CONTROL] Mode:6 Throttle:13 Packed:110
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+[CONTROL] Mode:6 Throttle:15 Packed:126
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+[CONTROL] Mode:6 Throttle:13 Packed:110
+[CONTROL] Mode:6 Throttle:12 Packed:102
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+[CONTROL] Mode:6 Throttle:11 Packed:94
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+[CONTROL] Mode:6 Throttle:12 Packed:102
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+[CONTROL] Mode:6 Throttle:11 Packed:94
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+[CONTROL] Mode:6 Throttle:14 Packed:118
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+[CONTROL] Mode:6 Throttle:11 Packed:94
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+[CONTROL] Mode:6 Throttle:8 Packed:70
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=9 Packed=78
+[CONTROL] Mode:6 Throttle:9 Packed:78
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+[PROTO TEST] Mode=2 Throttle=8 Packed=66
+[CONTROL] Mode:2 Throttle:8 Packed:66
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=188 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+[PROTO TEST] Mode=5 Throttle=9 Packed=77
+[CONTROL] Mode:5 Throttle:9 Packed:77
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+[CONTROL] Mode:5 Throttle:7 Packed:61
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+[PROTO TEST] Mode=4 Throttle=8 Packed=68
+[CONTROL] Mode:4 Throttle:8 Packed:68
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX request to 172.20.10.12 timed out, no reply
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+[PROTO TEST] Mode=5 Throttle=8 Packed=69
+[CONTROL] Mode:5 Throttle:8 Packed:69
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX request to 172.20.10.12 timed out, no reply
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=216 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+---- Closed the serial port COM6 ----
+---- Opened the serial port COM6 ----
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=243 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=269 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=295 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+rest: TX POST /cmd DRIVE seq=14rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+rest: TX POST /cmd DRIVE seq=1 -> car replied 204
+wifi: CONNECTED published=0 range_err=0 sent=322 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: TX POST /cmd DRIVE seq=2 -> car replied 204
+rest: TX POST /cmd DRIVE seq=3 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=1 Packed=14
+[CONTROL] Mode:6 Throttle:1 Packed:14
+rest: TX POST /cmd DRIVE seq=4 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=5 -> car replied 204
+rest: TX POST /cmd DRIVE seq=6 -> car replied 204
+rest: TX POST /cmd DRIVE seq=7 -> car replied 204
+[PROTO TEST] Mode=6 Throttle=1 Packed=14
+[CONTROL] Mode:6 Throttle:1 Packed:14
+rest: TX POST /cmd DRIVE seq=8 -> car replied 204
+rest: TX POST /cmd DRIVE seq=9 -> car replied 204
+rest: TX POST /cmd DRIVE seq=10 -> car replied 204
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[CONTROL] Mode:0 Throttle:0 Packed:0
+rest: TX POST /cmd DRIVE seq=11 -> car replied 204
+rest: TX POST /cmd DRIVE seq=12 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=6 Packed=49
+[CONTROL] Mode:1 Throttle:6 Packed:49
+rest: TX POST /cmd DRIVE seq=13 -> car replied 204
+[CONTROL] Mode:1 Throttle:9 Packed:73
+rest: TX POST /cmd DRIVE seq=14 -> car replied 204
+[CONTROL] Mode:1 Throttle:12 Packed:97
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=15 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=16 -> car replied 204
+rest: TX POST /cmd DRIVE seq=17 -> car replied 204
+rest: TX POST /cmd DRIVE seq=18 -> car replied 204
+rest: TX POST /cmd DRIVE seq=19 -> car replied 204
+rest: TX POST /cmd DRIVE seq=20 -> car replied 204
+rest: TX POST /cmd DRIVE seq=21 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+rest: TX POST /cmd DRIVE seq=22 -> car replied 204
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=23 -> car replied 204
+[PROTO TEST] Mode=5 Throttle=15 Packed=125
+[CONTROL] Mode:5 Throttle:15 Packed:125
+rest: TX POST /cmd DRIVE seq=24 -> car replied 204
+[PROTO TEST] Mode=1 Throttle=15 Packed=121
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=25 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+rest: TX POST /cmd DRIVE seq=26 -> car replied 204
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=27 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+rest: TX POST /cmd DRIVE seq=28 -> car replied 204
+rest: TX POST /cmd DRIVE seq=29 -> car replied 204
+rest: TX POST /cmd DRIVE seq=30 -> car replied 204
+[CONTROL] Mode:1 Throttle:15 Packed:121
+rest: TX POST /cmd DRIVE seq=31 -> car replied 204
+[CONTROL] Mode:1 Throttle:14 Packed:113
+rest: TX POST /cmd DRIVE seq=0 -> car replied 204
+wifi: link status -> joined AP, waiting for IP (1)
+wifi: state CONNECTED -> JOINING
+[IMU] Connection lost; DRIVE paused
+rest: TX request to 172.20.10.12 timed out, no reply
+wifi: JOINING published=0 range_err=0 sent=353 failed=0 cmds=0 rejected=0 cmd_dropped=0 reconnects=1 flag_err=0
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[PROTO TEST] Mode=1 Throttle=9 Packed=73
+[PROTO TEST] Mode=3 Throttle=8 Packed=67
+[PROTO TEST] Mode=0 Throttle=0 Packed=0
+[PROTO TEST] Mode=2 Throttle=8 Packed=66
+[PROTO TEST] Mode=3 Throttle=7 Packed=59
+---- Closed the serial port COM6 ----

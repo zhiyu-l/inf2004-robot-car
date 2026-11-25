@@ -428,6 +428,8 @@ static void robot_publish_heading_error(int32_t error_x10)
 }
 
 #define ROBOT_DRIVE_DUTY       30
+/* Handheld straight-forward right-wheel calibration; start with 2 duty points. */
+#define ROBOT_MANUAL_FORWARD_RIGHT_TRIM_DUTY 4
 #define ROBOT_TURN_DUTY        18
 #define ROBOT_SPIN_DUTY        30
 #define ROBOT_CMD_TIMEOUT_MS   700U
@@ -1085,6 +1087,15 @@ static void robot_cmd_test_task(INT stacd, void *exinf)
 
         target_right_duty =
             (target_right_duty * (INT)desired_throttle) / 15;
+
+        /* Only manual straight FORWARD: leave STOP, reverse, spins and
+         * diagonals unchanged. Scale the correction with throttle. */
+        if (desired_mode == WIFI_DRIVE_MODE_FORWARD && desired_throttle > 0U)
+        {
+            target_right_duty +=
+                (ROBOT_MANUAL_FORWARD_RIGHT_TRIM_DUTY *
+                 (INT)desired_throttle) / 15;
+        }
 
         if (desired_mode == WIFI_DRIVE_MODE_STOP)
         {

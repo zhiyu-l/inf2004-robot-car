@@ -1,0 +1,11 @@
+# Selected verbatim lines from COM6 controller log pasted in chat
+# These are excerpts, not the complete original COM6 recording.
+
+[CONTROL] Mode:1 Throttle:3 Packed:25
+[CONTROL] Mode:1 Throttle:4 Packed:33
+[CONTROL] Mode:1 Throttle:7 Packed:57
+[CONTROL] Mode:1 Throttle:8 Packed:65
+[CONTROL] Mode:1 Throttle:9 Packed:73
+[CONTROL] Mode:1 Throttle:10 Packed:81
+[CONTROL] Mode:1 Throttle:13 Packed:105
+[CONTROL] Mode:1 Throttle:15 Packed:121

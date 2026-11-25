@@ -1,0 +1,222 @@
+---- Opened the serial port COM5 ----
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[S5 MANUAL] Monitoring forward movement for obstacle takeover
+[ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=2 R=2
+[S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=1 Throttle=3
+[ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=4 R=4
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=2 Target L=4 R=4 Applied L=4 R=4
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=4 Target L=8 R=9 Applied L=6 R=6
+[ROBOT] Mode=1 Throttle=4 Target L=8 R=9 Applied L=8 R=8
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=10 R=11
+[ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=12 R=13
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=8 Target L=16 R=18 Applied L=16 R=17
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=9 Target L=18 R=20 Applied L=18 R=20
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=16 R=18
+[ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=14 R=16
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=8 Target L=16 R=18 Applied L=16 R=17
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=7 Target L=14 R=15 Applied L=14 R=16
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=16 R=17
+[ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=18 R=19
+[ROBOT] Mode=1 Throttle=10 Target L=20 R=22 Applied L=20 R=21
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=22 R=24
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=1 Throttle=13
+[ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=24 R=26
+[ROBOT] Mode=1 Throttle=13 Target L=26 R=29 Applied L=26 R=28
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=28 R=31
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=33
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+wifi: CONNECTED published=663 range_err=0 sent=26 failed=0 cmds=71 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=14 Target L=28 R=31 Applied L=28 R=32
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=33
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=1 Throttle=15
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[S5 MANUAL] Monitoring forward movement for obstacle takeover
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=2 R=2
+[S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=4 R=4
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=6 R=6
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=8 R=8
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=10 R=10
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=12 R=12
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=14 R=14
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=16 R=16
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=18 R=18
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=20 R=20
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=22 R=22
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=24 R=24
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=26 R=26
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=28 R=28
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=30
+[ROBOT] Mode=1 Throttle=15 Target L=30 R=34 Applied L=30 R=32
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=1 Throttle=12 Target L=24 R=27 Applied L=28 R=32
+[ROBOT] Mode=1 Throttle=12 Target L=24 R=27 Applied L=26 R=30
+[ROBOT] Mode=1 Throttle=12 Target L=24 R=27 Applied L=24 R=28
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=6 Throttle=1 Target L=-2 R=-2 Applied L=-2 R=-2
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=6 Throttle=3 Target L=-6 R=-6 Applied L=-4 R=-4
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=6 Throttle=1 Target L=-2 R=-2 Applied L=-4 R=-4
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[S5 MANUAL] Monitoring forward movement for obstacle takeover
+[ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=2 R=2
+[S5] scan task ready; TRIG=GP6 ECHO=GP7 SERVO=GP15
+[ROBOT] Mode=1 Throttle=3 Target L=6 R=6 Applied L=4 R=4
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+wifi: CONNECTED published=753 range_err=0 sent=36 failed=0 cmds=100 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=2 Throttle=8
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=0 Throttle=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=2 R=-2
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=4 R=-4
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=6 R=-6
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=8 R=-8
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=10 R=-10
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=12 R=-12
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=4 Throttle=8 Target L=16 R=-16 Applied L=14 R=-14
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=4 Throttle=8
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+wifi: CONNECTED published=835 range_err=0 sent=47 failed=0 cmds=129 rejected=0 cmd_dropped=0 reconnects=0 flag_err=0
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT DEBUG] Owner=1 Armed=1 Mode=4 Throttle=8
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX GET /telemetry from 172.20.10.10 (0 B body) -> replied 200
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-2 R=2
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-4 R=4
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-6 R=6
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-8 R=8
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-10 R=10
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-12 R=12
+[ROBOT] Mode=2 Throttle=8 Target L=-16 R=16 Applied L=-14 R=14
+rest: RX POST /cmd from 172.20.10.10 (3 B body) -> replied 204
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -> replied 204
+[ROBOT] Mode=0 Throttle=0 Target L=0 R=0 Applied L=0 R=0
+rest: RX POST /cmd from 172.20.10.10 (1 B body) -
