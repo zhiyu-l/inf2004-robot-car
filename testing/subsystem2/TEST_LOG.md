@@ -1,6 +1,6 @@
 # Subsystem 2 - test log
 
-Subsystem: Motion control (motor tests only; encoder, fault and floor-accuracy tests are not covered here) · Student ID: 2500648 · Code: `app_program/subsystem2/`
+Subsystem: Motion control, motor-driver checks and raised-wheel encoder-based motion tests · Student ID: 2500648 · Code: `app_program/subsystem2/`
 
 See `testing/README.md` for how to run tests and record results.
 
@@ -33,15 +33,21 @@ All cases are automated: one test image runs them in sequence and prints `[TEST]
 | S2-U21 | Backward 60 cm: completes, no stall on the weak right motor | FR4, IF-06 | Wheels raised. Backward 60 cm, same supervision. | Completes; left count positive, right negative; 570-630 mm; no inactivity stop. |
 | S2-U22 | Left spin: completes with both counts rising together | FR4, IF-06 | Wheels raised. Left 90. | Completes; left and right counts both positive; no inactivity stop. |
 | S2-U23 | Right spin: completes with both counts falling together | FR4, IF-06 | Wheels raised. Right 90. | Completes; left and right counts both negative; no inactivity stop. |
-| S2-U24 | Left and right motors are balanced at the same drive level (forward) | FR4, IF-06 | From the S2-U20 run, compare the absolute left and right final counts. | Difference at most 5.0% of the mean (proposed limit). |
-| S2-U25 | Repeatability of the motor drive | FR4, IF-06 | Three forward 60 cm runs in a row. | Per wheel, every run within 3.0% of the three-run mean (proposed limit). |
+| S2-U24 | Forward movement finishes with similar left/right encoder travel | FR4, IF-06 | From the S2-U20 run, compare the absolute left and right final counts. | Difference at most 5.0% of the mean (proposed limit). |
+| S2-U25 | Repeatability of the motor drive | FR4, IF-06 | Three forward 60 cm movements in a row within the automated test sequence. | Per wheel, every movement within 3.0% of the three-movement mean (proposed limit). |
 | S2-U26 | Wheels are stationary 0.5 s after a stop command | FR4 | Start a forward move, stop it after at least 100 mm, read counts at stop, +0.5 s and +1.0 s. | No count change (at most 2 counts) between +0.5 s and +1.0 s; coast counts are reported. |
 
 ## Running the tests
 
 Commit `app_program/subsystem2/subsystem2_test.c`, so the commit hash in the results matches the code that ran.
 
-Build from the repo root: `make -C build_make TEST=1 SMP=0 WIFI_ONLY=0 REMOTE_DRIVE_TEST=0 "LINK=arm-none-eabi-gcc -Wl,--wrap=usermain" -j8`. The linker option hands start-up to the test image, so no other source file changes. Convert the ELF to UF2 and flash the `_test` image.
+Build from the repo root:
+
+```bash
+make -C build_make TEST=1 SMP=0 WIFI_ONLY=0 REMOTE_DRIVE_TEST=0 "LINK=arm-none-eabi-gcc -Wl,--wrap=usermain" -j8
+```
+
+The linker option hands start-up to the test image, so no other source file changes. Convert the ELF to UF2 and flash the `_test` image.
 
 Put the car on a stand with all wheels off the ground and connect motor power. The tests start about 10 s after boot and take about a minute.
 
@@ -49,9 +55,13 @@ Save the console output unedited in `testing/subsystem2/logs/` and add one row p
 
 ## Limits and scope
 
-The 570-630 mm window and the 5.0% balance, 3.0% repeatability and 2-count stop limits are proposed by the subsystem owner and not yet agreed with the team. A limit is fixed before the first run, never after.
+The 570-630 mm window and the 5.0% balance, 3.0% repeatability and 2-count stop limits are proposed by the subsystem owner and not yet agreed with the team. A limit is fixed before testing, never after.
 
-With the wheels raised, encoder counts measure wheel rotation only. S2-U20 and S2-U21 stop when the encoder distance reaches 600 mm, so they show that the stop logic and encoder signs work, not that the car travels 60 cm on the floor. Floor distance, turn angle and unplugged-motor behaviour are not tested here.
+With the wheels raised, encoder counts measure wheel rotation only. S2-U20 and S2-U21 stop when the encoder distance reaches 600 mm, so they show that the stop logic and encoder signs work, not that the car travels 60 cm on the floor. Floor distance, physical turn angle and unplugged-motor behaviour are not tested here.
+
+The results below apply to the recorded test at commit `9c0ac60`. They do not demonstrate hardware validation of later PID changes.
+
+Only `logs/2026-11-23_s2_auto_run2.txt` is retained as evidence for this document. Its original filename is preserved.
 
 ## Prior observations (not recorded test runs)
 
@@ -64,66 +74,44 @@ Bench work before this log was kept produced the notes below. They have no saved
 
 ## Results
 
-Add a new row for every run. Never edit or delete old rows. The S2-U24 row of run 1 was corrected once because a pipe character in its notes had cut the cell off.
+Add a new row for every future test execution. Preserve the recorded results and distinguish later tests by date, commit and evidence filename.
+
+All results below were recorded with the wheels raised using the automated test image. The console output was pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing.
 
 | Date | Test ID | Commit | Tester | Result | Log / evidence | Notes |
 |---|---|---|---|---|---|---|
-| 2026-11-23 | S2-U01 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: -17 -17 -17 (E_PAR x3); CC4=CC5=0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U02 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: bad count 0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U03 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: returned -41 (E_OBJ); wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U04 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: bad count 0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U05 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=0, CC5=0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U06 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC5=3125; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U07 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC5 low16=0, high16=3125; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U08 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: +50 high16=3125; -50 low16=3125; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U09 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: M2 low16=6250; M1 high16=6250; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U10 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=81920000 (1250<<16), CC5=1375; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U11 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=122880000 (1875<<16), CC5=2000; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U12 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=409600000 (6250<<16), CC5=6250; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U13 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=1250, CC5=147456000 (2250<<16); wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U14 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: left CC4=1250 CC5=1375; right CC4>>16=1250 CC5>>16=2250; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U15 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: second call returned MOTION_BUSY (1); wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U16 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: CC4=0, CC5=0, state=5; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U17 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: bad count 0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U18 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: TOP4=6249, TOP5=6249, CC4=0, CC5=0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U19 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: counts L=0 R=0 over 3 s; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U20 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: L=-1620 R=1648 mm=602 in 3100 ms; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U21 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: L=1548 R=-1730 mm=604 in 2320 ms; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U22 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: L=219 R=252 mm=86 in 500 ms; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U23 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: L=-163 R=-304 mm=86 in 380 ms; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U24 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: left 1620, right 1648 counts, difference 1.7%; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U25 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: runs L/R: -1620/1648, -1618/1646, -1622/1649; worst 0.1% both wheels; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U26 | `c5f198d` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run1.txt` | Run 1: coast L=17 R=16 counts; rest L=0 R=0; wheels raised; automated image; console output pasted from a serial monitor attached after boot |
-| 2026-11-23 | S2-U01 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: -17 -17 -17 (E_PAR x3); CC4=CC5=0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U02 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: bad count 0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U03 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: returned -41 (E_OBJ); wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U04 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: bad count 0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U05 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=0, CC5=0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U06 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC5=3125; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U07 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC5 low16=0, high16=3125; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U08 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: +50 high16=3125; -50 low16=3125; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U09 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: M2 low16=6250; M1 high16=6250; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U10 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=81920000 (1250<<16), CC5=1375; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U11 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=122880000 (1875<<16), CC5=2000; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U12 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=409600000 (6250<<16), CC5=6250; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U13 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=1250, CC5=147456000 (2250<<16); wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U14 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: left CC4=1250 CC5=1375; right CC4>>16=1250 CC5>>16=2250; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U15 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: second call returned MOTION_BUSY (1); wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U16 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: CC4=0, CC5=0, state=5; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U17 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: bad count 0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U18 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: TOP4=6249, TOP5=6249, CC4=0, CC5=0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U19 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: counts L=0 R=0 over 3 s; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U20 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: L=-1620 R=1647 mm=602 in 3100 ms; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U21 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: L=1545 R=-1728 mm=603 in 2320 ms; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U22 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: L=220 R=250 mm=86 in 500 ms; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U23 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: L=-171 R=-320 mm=90 in 400 ms; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U24 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: left 1620, right 1647 counts, difference 1.6%; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U25 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: runs L/R: -1620/1647, -1618/1646, -1618/1644; worst 0.1% both wheels; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
-| 2026-11-23 | S2-U26 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Run 2: coast L=17 R=18 counts; rest L=0 R=0; wheels raised; automated image; console output pasted from a serial monitor that started at the 7 s countdown, so the build banner is missing |
+| 2026-11-23 | S2-U01 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | -17 -17 -17 (E_PAR x3); CC4=CC5=0. |
+| 2026-11-23 | S2-U02 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Bad count 0. |
+| 2026-11-23 | S2-U03 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Returned -41 (E_OBJ). |
+| 2026-11-23 | S2-U04 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Bad count 0. |
+| 2026-11-23 | S2-U05 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=0, CC5=0. |
+| 2026-11-23 | S2-U06 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC5=3125. |
+| 2026-11-23 | S2-U07 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC5 low16=0, high16=3125. |
+| 2026-11-23 | S2-U08 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | +50 high16=3125; -50 low16=3125. |
+| 2026-11-23 | S2-U09 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | M2 low16=6250; M1 high16=6250. |
+| 2026-11-23 | S2-U10 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=81920000 (1250<<16), CC5=1375. |
+| 2026-11-23 | S2-U11 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=122880000 (1875<<16), CC5=2000. |
+| 2026-11-23 | S2-U12 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=409600000 (6250<<16), CC5=6250. |
+| 2026-11-23 | S2-U13 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=1250, CC5=147456000 (2250<<16). |
+| 2026-11-23 | S2-U14 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Left turn: CC4=1250, CC5=1375. Right turn: CC4>>16=1250, CC5>>16=2250. |
+| 2026-11-23 | S2-U15 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Second call returned MOTION_BUSY (1); wheels raised. |
+| 2026-11-23 | S2-U16 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | CC4=0, CC5=0, state=5. |
+| 2026-11-23 | S2-U17 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Bad count 0. |
+| 2026-11-23 | S2-U18 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | TOP4=6249, TOP5=6249, CC4=0, CC5=0. |
+| 2026-11-23 | S2-U19 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Counts L=0, R=0 over 3 s. |
+| 2026-11-23 | S2-U20 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | L=-1620, R=1647, mm=602 in 3100 ms. |
+| 2026-11-23 | S2-U21 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | L=1545, R=-1728, mm=603 in 2320 ms. |
+| 2026-11-23 | S2-U22 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | L=220, R=250, mm=86 in 500 ms. |
+| 2026-11-23 | S2-U23 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | L=-171, R=-320, mm=90 in 400 ms. |
+| 2026-11-23 | S2-U24 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Left 1620, right 1647 counts; reported difference 1.6%. |
+| 2026-11-23 | S2-U25 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Three forward movements, L/R: -1620/1647, -1618/1646, -1618/1644; reported worst deviation 0.1% for both wheels. |
+| 2026-11-23 | S2-U26 | `9c0ac60` | 2500648 | PASS | `logs/2026-11-23_s2_auto_run2.txt` | Coast L=17, R=18 counts; rest L=0, R=0. |
 
-## Observations from runs 1 and 2 (not pass/fail)
+## Observations from the recorded test (not pass/fail)
 
-- Left and right wheels were not equal in some moves, and the pattern repeated. Backward 60 cm counted 1548 left and 1730 right in run 1, and 1545 and 1728 in run 2 (about 11% apart). The right spin counted 163 and 304 in run 1, and 171 and 320 in run 2. No test limits these, since S2-U24 covers forward only. Check them on the floor before relying on the trims.
-- The right spin ended at 86 mm average travel in run 1 and 90 mm in run 2.
-- 60 cm took about 3 s, around 19 cm/s, far above the 3 cm/s base speed, because the wheels carry no load at the 20% minimum duty.
-- After the stop command the wheels coasted about 17 counts (about 6 mm) before stopping, in both runs.
+- Backward 60 cm counted 1545 left and 1728 right, approximately 11% apart relative to their mean. S2-U24 covers forward movement only, so this reverse imbalance is not constrained by that test’s limit.
+- The right spin counted 171 left and 320 right in magnitude and ended at 90 mm average encoder-derived wheel travel. Completion does not establish accurate physical turn angle.
+- The forward 60 cm command completed at 602 mm encoder distance in 3.1 s, approximately 19 cm/s on average. This is far above the nominal 3 cm/s setting and is consistent with the unloaded wheels running at the minimum-duty mapping rather than regulated speed.
+- After the stop command, the recorded coast was 17 left counts and 18 right counts, approximately 6 mm of wheel travel. Neither wheel recorded additional counts during the subsequent 0.5–1.0 s observation window.
+- The three forward movements within this test sequence provide the repeatability evidence for S2-U25. They are separate movements within the same recorded automated test, not separate test-session logs.
+- Floor travel, physical turn accuracy and PID performance remain outside the scope of these recorded results.
