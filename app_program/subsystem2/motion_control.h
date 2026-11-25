@@ -49,7 +49,9 @@ typedef struct {
 /* Drivers must already be initialised. All calls belong to the same owner
  * task/core, SMP=0. No ISR calls. Other tasks consume synchronised copies.
  * Init and stop preserve faults. Explicit stopped-state reset clears faults.
- * Call motion_update every 10-20 ms while busy. The inner speed loop samples
+ * In experimental PID mode call motion_update every 10-20 ms while busy.
+ * The default legacy path has no new clock/no-progress faults.
+ * The inner speed loop samples
  * at >=50 ms; gaps over 250 ms latch MOTION_FAULT_CONTROL when observed.
  * No software polling loop guarantees a stop while its task cannot execute.
  */
@@ -61,8 +63,11 @@ motion_status_t move_forward(float distance_cm);
 motion_status_t move_backward(float distance_cm);
 motion_status_t turn_left(float angle_deg);
 motion_status_t turn_right(float angle_deg);
-/* 0.1..50 cm/s requested wheel speed. Not a promise of achievable speed.
- * Applied on the next due update. Invalid input leaves setting unchanged. */
+/* Default legacy mode: 0.1..50 cm/s labels retain duty-mapping semantics.
+ * Experimental S2_PID_ENABLED=1: actual speed targets, minimum 10 cm/s;
+ * smaller requests fail without changing the previous setting. This is an
+ * engineering restriction, not a measured supported operating range.
+ * No automatic conversion of AUTO labels into faster physical targets. */
 motion_status_t motion_set_base_speed(float speed_cms);
 float motion_get_base_speed(void);
 int32_t motion_get_left_ticks(void);
