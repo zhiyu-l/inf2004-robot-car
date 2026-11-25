@@ -75,9 +75,13 @@ After a stop request, a fresh stopped scan is required before route planning. Th
     #define S5_FORWARD_SAMPLE_COUNT        (3U)
     #define S5_FORWARD_MIN_VALID_SAMPLES   (2U)
     #define S5_APPROACH_SIDE_PROBE_COUNT  (6U)
-    #define S5_APPROACH_SIDE_TRIGGER_DISTANCE_CM_X10 (300U)
+    #define S5_APPROACH_SIDE_TRIGGER_DISTANCE_CM_X10 \
+        (S5_PROFILE_NEAR_DISTANCE_X10)
 
 The strict 20 cm value is `S5_DETECT_DISTANCE_X10` in [`obstacle_scan.h`](./obstacle_scan.h).
+The shared 30 cm value is `S5_PROFILE_NEAR_DISTANCE_X10` in the same header;
+the forward flank probe and coarse side classifier use local names that point
+to this common constant.
 
 ## 4. Obstacle scan and width measurement
 
@@ -116,7 +120,8 @@ The planner also records edge confidence. Low confidence or a side near run of o
 
 **Implemented in:** [`obstacle_scan.c`](./obstacle_scan.c).
 
-    #define S5_COARSE_DIRECTION_MIN_FAR_RANGE_CM_X10 (300U)
+    #define S5_COARSE_DIRECTION_MIN_FAR_RANGE_CM_X10 \
+        (S5_PROFILE_NEAR_DISTANCE_X10)
     #define S5_COARSE_DIRECTION_MIN_ADVANTAGE_CM_X10 (200U)
     #define S5_SCAN_DIRECTION_MIN_FAR_RUN            (3U)
     #define S5_SCAN_DIRECTION_MIN_ADVANTAGE          (3U)

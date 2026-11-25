@@ -11,7 +11,8 @@
 #define S5_EDGE_CONSECUTIVE_SAMPLES (3U)
 #define S5_SCAN_DIRECTION_MIN_FAR_RUN (3U)
 #define S5_SCAN_DIRECTION_MIN_ADVANTAGE (3U)
-#define S5_COARSE_DIRECTION_MIN_FAR_RANGE_CM_X10 (300U)
+#define S5_COARSE_DIRECTION_MIN_FAR_RANGE_CM_X10 \
+	(S5_PROFILE_NEAR_DISTANCE_X10)
 #define S5_COARSE_DIRECTION_MIN_ADVANTAGE_CM_X10 (200U)
 /* Two-ping coarse positions are admitted only after the scanner's agreement
  * checks; otherwise it takes a third ping or marks the position incomplete. */

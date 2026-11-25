@@ -296,8 +296,11 @@ owner (0 unknown, 1 MANUAL, 2 AUTO); the controller only sends `DRIVE`
 while a telemetry reply less than 5 s old says MANUAL, and its WS2812 LED
 on GP28 shows green (MANUAL), blue (AUTO) or blinking red (unknown/no link).
 While driving forward in MANUAL, the ultrasonic sensor (subsystem 5) keeps
-watch. On an obstacle, AUTO takes over, scans, bypasses it using the
-compass, then hands the car back to MANUAL.
+monitoring the path. On an obstacle, AUTO takes over, scans, bypasses it
+using the compass, then hands the car back to MANUAL. On the car Pico,
+subsystem 5 uses GP6 for the HC-SR04P trigger, GP7 for echo, and GP15 for
+scan-servo PWM. It uses a strict stop threshold below 20 cm and a shared
+30 cm profile-near threshold for flank and side classification.
 **Car REST server** (port 8080). WiFi is subsystem 1 (Buddy 1); the
 formats are in `app_program/subsystem1/subsystem1.h`.
 

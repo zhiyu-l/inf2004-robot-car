@@ -6,6 +6,8 @@
 
 /* A return below 20.0 cm at any scanned bearing triggers a stop request. */
 #define S5_DETECT_DISTANCE_X10 (200U)
+/* Shared 30.0 cm threshold for profile-near and coarse far-side checks. */
+#define S5_PROFILE_NEAR_DISTANCE_X10 (300U)
 #define S5_SCAN_ANGLE_UNCALIBRATED (1023)
 
 typedef enum
