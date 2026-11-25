@@ -74,10 +74,10 @@ static inline unsigned int robot_manual_imu_stable_step(
     }
 
     if (y > 0.35f && (y >= 0.40f || is_forward)) {
-        if (x > 0.30f ||
+        if (x > 0.45f ||
             (previous == ROBOT_IMU_MODE_FORWARD_LEFT && x > 0.22f)) {
             desired = ROBOT_IMU_MODE_FORWARD_LEFT;
-        } else if (x < -0.30f ||
+        } else if (x < -0.45f ||
                    (previous == ROBOT_IMU_MODE_FORWARD_RIGHT && x < -0.22f)) {
             desired = ROBOT_IMU_MODE_FORWARD_RIGHT;
         } else {
