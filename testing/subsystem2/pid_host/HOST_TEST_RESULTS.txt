@@ -1,0 +1,10 @@
+Host GCC; -std=c99 -Wall -Wextra -Werror; undefined-behaviour sanitizer enabled.
+PASS init, validation, busy, active-reset refusal, stop-no-restart
+PASS signed reverse speed and both turn directions
+PASS distance completion and latched overflow recovery
+PASS motor/time errors, overdue update, missing-edge timeout
+PASS time wrap, stale sample, odometer forward/reverse/spin
+PASS saturation anti-windup, overspeed response, integral reset
+PASS illustrative first-order model convergence (not hardware evidence)
+
+No target firmware build, flash, floor test, or real-car tuning performed.
